@@ -1,0 +1,260 @@
+import { invoke } from "@tauri-apps/api/core";
+import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type {
+  AudioState,
+  DockAppEntry,
+  DockSettings,
+  InstalledAppEntry,
+  MediaState,
+  MonitorInfo,
+  NotificationPayload,
+  PersistedAppState,
+  SystemStatus,
+  TabPreviewPayload,
+} from "./state";
+
+export function isTauri(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export async function safeInvoke<T = void>(cmd: string, args?: Record<string, unknown>): Promise<T | undefined> {
+  if (!isTauri()) return undefined;
+  try {
+    return await invoke<T>(cmd, args);
+  } catch (err) {
+    console.warn(`[tauri-bridge] invoke(${cmd}) failed:`, err);
+    return undefined;
+  }
+}
+
+export async function safeEmit<T>(event: string, payload?: T): Promise<void> {
+  if (!isTauri()) return;
+  try {
+    await emit(event, payload);
+  } catch (err) {
+    console.warn(`[tauri-bridge] emit(${event}) failed:`, err);
+  }
+}
+
+export async function safeListen<T>(event: string, cb: (payload: T) => void): Promise<UnlistenFn> {
+  if (!isTauri()) return () => {};
+  return listen<T>(event, (e) => cb(e.payload));
+}
+
+// High-level window & dock commands
+export function syncDockGeometry(
+  height: number,
+  pos: "top" | "bottom",
+  mini: boolean,
+  width?: number,
+  monitorIndex = 0,
+  widthMode: "compact" | "wide" | "full" = "compact",
+  pinnedBar = false
+): Promise<void> {
+  return safeInvoke("sync_dock_geometry", {
+    height,
+    pos,
+    mini,
+    width: width ?? null,
+    monitorIndex,
+    widthMode,
+    pinnedBar,
+  });
+}
+
+export function setHideTaskbarOnly(hidden: boolean): Promise<void> {
+  return safeInvoke("set_hide_taskbar_only", { hidden });
+}
+
+export function setDockOff(off: boolean, pos: "top" | "bottom", monitorIndex = 0): Promise<void> {
+  return safeInvoke("set_dock_off", { off, pos, monitorIndex });
+}
+
+export function listMonitors(): Promise<MonitorInfo[] | undefined> {
+  return safeInvoke<MonitorInfo[]>("list_monitors");
+}
+
+export function setReplaceTaskbar(
+  enabled: boolean,
+  pos: "top" | "bottom",
+  height: number,
+  monitorIndex = 0
+): Promise<void> {
+  return safeInvoke("set_replace_taskbar", { enabled, pos, height, monitorIndex });
+}
+
+export function setFullscreenAutoHide(enabled: boolean): Promise<void> {
+  return safeInvoke("set_fullscreen_auto_hide", { enabled });
+}
+
+export function restoreSystemTaskbar(): Promise<void> {
+  return safeInvoke("restore_system_taskbar");
+}
+
+export function getDockApps(): Promise<DockAppEntry[] | undefined> {
+  return safeInvoke<DockAppEntry[]>("get_dock_apps");
+}
+
+export function activateApp(hwnd: number | null, path: string, forceFocus = false): Promise<void> {
+  return safeInvoke("activate_app", { hwnd, path, forceFocus });
+}
+
+export function pinApp(name: string, path: string): Promise<DockAppEntry[] | undefined> {
+  return safeInvoke<DockAppEntry[]>("pin_app", { name, path });
+}
+
+export function unpinApp(id: string): Promise<DockAppEntry[] | undefined> {
+  return safeInvoke<DockAppEntry[]>("unpin_app", { id });
+}
+
+export function listInstalledApps(forceRefresh = false): Promise<InstalledAppEntry[] | undefined> {
+  return safeInvoke<InstalledAppEntry[]>("list_installed_apps", { forceRefresh });
+}
+
+export function getMediaState(): Promise<MediaState | undefined> {
+  return safeInvoke<MediaState>("get_media_state");
+}
+
+export function mediaControl(cmd: "toggle" | "next" | "prev" | "seek", seekSecs?: number): Promise<void> {
+  return safeInvoke("media_control", { cmd, seekSecs: seekSecs ?? null });
+}
+
+export function getAudioState(): Promise<AudioState | undefined> {
+  return safeInvoke<AudioState>("get_audio_state");
+}
+
+export function setMasterVolume(volume: number): Promise<AudioState | undefined> {
+  return safeInvoke<AudioState>("set_master_volume", { volume });
+}
+
+export function toggleMute(): Promise<AudioState | undefined> {
+  return safeInvoke<AudioState>("toggle_mute");
+}
+
+export function getBrightness(): Promise<number | undefined> {
+  return safeInvoke<number>("get_brightness");
+}
+
+export function setBrightness(percent: number): Promise<number | undefined> {
+  return safeInvoke<number>("set_brightness", { percent });
+}
+
+export function syncGlobalHotkeys(bindings: Array<{ combo: string; action: string }>): Promise<void> {
+  return safeInvoke("sync_global_hotkeys", { bindings });
+}
+
+export function loadAppState(): Promise<PersistedAppState | undefined> {
+  return safeInvoke<PersistedAppState>("load_app_state");
+}
+
+export function saveAppState(state: PersistedAppState): Promise<void> {
+  return safeInvoke("save_app_state", { state });
+}
+
+export function saveMediaFile(kind: "video" | "img", ext: string, bytes: number[]): Promise<string | undefined> {
+  return safeInvoke<string>("save_media_file", { kind, ext, bytes });
+}
+
+export function setClipboardText(text: string): Promise<void> {
+  return safeInvoke("set_clipboard_text", { text });
+}
+
+export function sendBrowserCommand(payload: Record<string, unknown>): Promise<void> {
+  return safeInvoke("browser_command", { payload });
+}
+
+export function executeMacro(macroType: "app" | "url" | "keys", value: string): Promise<void> {
+  return safeInvoke("execute_macro", { macroType, value });
+}
+
+export function getAutostart(): Promise<boolean | undefined> {
+  return safeInvoke<boolean>("get_autostart");
+}
+
+export function setAutostart(enabled: boolean): Promise<boolean | undefined> {
+  return safeInvoke<boolean>("set_autostart", { enabled });
+}
+
+export function toggleLauncherWindow(open?: boolean): Promise<void> {
+  return safeInvoke("toggle_launcher_window", { open: open ?? null });
+}
+
+export function exportBackup(): Promise<string | undefined> {
+  return safeInvoke<string>("export_backup");
+}
+
+export function importBackup(jsonStr: string): Promise<void> {
+  return safeInvoke("import_backup", { jsonStr });
+}
+
+export function closeAppWindow(hwnd: number): Promise<void> {
+  return safeInvoke("close_app_window", { hwnd });
+}
+
+export function getSystemStatus(): Promise<SystemStatus | undefined> {
+  return safeInvoke<SystemStatus>("get_system_status");
+}
+
+export function openStartMenu(): Promise<void> {
+  return safeInvoke("open_start_menu");
+}
+
+export function switchInputLanguage(): Promise<void> {
+  return safeInvoke("switch_input_language");
+}
+
+export function openWifiSettings(): Promise<void> {
+  return safeInvoke("open_wifi_settings");
+}
+
+export function importLive2dFolder(): Promise<string | undefined> {
+  return safeInvoke<string>("import_live2d_folder");
+}
+
+export function mediaPathUrl(relPath: string): string {
+  const encoded = relPath
+    .split("/")
+    .map((seg) => encodeURIComponent(seg))
+    .join("/");
+  return `http://antiskymedia.localhost/${encoded}`;
+}
+
+export function mediaProtocolUrl(filename: string): string {
+  return `http://antiskymedia.localhost/${encodeURIComponent(filename)}?t=${Date.now()}`;
+}
+
+export function toggleSettingsWindow(open?: boolean): Promise<void> {
+  return safeInvoke("toggle_settings_window", { open: open ?? null });
+}
+
+export function toggleCalendarWindow(anchorX: number, pos: "top" | "bottom", open?: boolean): Promise<void> {
+  return safeInvoke("toggle_calendar_window", { anchorX, pos, open: open ?? null });
+}
+
+export function showTabPreview(payload: TabPreviewPayload, pos: "top" | "bottom"): Promise<void> {
+  return safeInvoke("show_tab_preview", {
+    tabId: payload.tabId ?? null,
+    title: payload.title,
+    url: payload.url,
+    color: payload.color,
+    previewDataUrl: payload.previewDataUrl ?? null,
+    anchorX: payload.x,
+    pos,
+  });
+}
+
+export function hideTabPreview(): Promise<void> {
+  return safeInvoke("hide_tab_preview");
+}
+
+export function pushNotification(payload: NotificationPayload, pos: "top" | "bottom"): Promise<void> {
+  return safeInvoke("push_notification", { title: payload.title, body: payload.body, pos });
+}
+
+export function applyBlurEffect(enabled: boolean, theme: string): Promise<void> {
+  return safeInvoke("apply_blur_effect", { enabled, theme });
+}
+
+export function broadcastSettings(settings: DockSettings): Promise<void> {
+  return safeEmit("settings:sync", settings);
+}

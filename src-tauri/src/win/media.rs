@@ -1,0 +1,197 @@
+use serde::Serialize;
+use std::sync::{Mutex, OnceLock};
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MediaState {
+    pub has_session: bool,
+    pub title: String,
+    pub artist: String,
+    pub playing: bool,
+    pub position: u64,
+    pub duration: u64,
+    pub cover_data_url: Option<String>,
+}
+
+impl Default for MediaState {
+    fn default() -> Self {
+        Self {
+            has_session: false,
+            title: String::new(),
+            artist: String::new(),
+            playing: false,
+            position: 0,
+            duration: 0,
+            cover_data_url: None,
+        }
+    }
+}
+
+static LAST_COVER: OnceLock<Mutex<(String, Option<String>)>> = OnceLock::new();
+
+fn cover_cache() -> &'static Mutex<(String, Option<String>)> {
+    LAST_COVER.get_or_init(|| Mutex::new((String::new(), None)))
+}
+
+#[cfg(target_os = "windows")]
+fn read_thumbnail_data_url(
+    thumb: &windows::Storage::Streams::IRandomAccessStreamReference,
+) -> Option<String> {
+    use base64::Engine;
+    use windows::Storage::Streams::DataReader;
+
+    let stream = thumb.OpenReadAsync().ok()?.get().ok()?;
+    let size = stream.Size().ok()?;
+    if size == 0 || size > 4 * 1024 * 1024 {
+        return None;
+    }
+    let content_type = stream
+        .ContentType()
+        .map(|s| s.to_string())
+        .unwrap_or_else(|_| "image/jpeg".to_string());
+    let mime = if content_type.starts_with("image/") {
+        content_type
+    } else {
+        "image/jpeg".to_string()
+    };
+
+    let input = stream.GetInputStreamAt(0).ok()?;
+    let reader = DataReader::CreateDataReader(&input).ok()?;
+    let loaded = reader.LoadAsync(size as u32).ok()?.get().ok()?;
+    let mut buf = vec![0u8; loaded as usize];
+    reader.ReadBytes(&mut buf).ok()?;
+    let b64 = base64::engine::general_purpose::STANDARD.encode(&buf);
+    Some(format!("data:{mime};base64,{b64}"))
+}
+
+#[cfg(target_os = "windows")]
+pub fn get_media_state() -> MediaState {
+    use windows::Media::Control::{
+        GlobalSystemMediaTransportControlsSessionManager,
+        GlobalSystemMediaTransportControlsSessionPlaybackStatus,
+    };
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+    }
+
+    let Ok(op) = GlobalSystemMediaTransportControlsSessionManager::RequestAsync() else {
+        return MediaState::default();
+    };
+    let Ok(mgr) = op.get() else {
+        return MediaState::default();
+    };
+    let Ok(session) = mgr.GetCurrentSession() else {
+        return MediaState::default();
+    };
+
+    let props = session
+        .TryGetMediaPropertiesAsync()
+        .ok()
+        .and_then(|o| o.get().ok());
+
+    let (title, artist, thumb_ref) = match props {
+        Some(p) => (
+            p.Title().map(|s| s.to_string()).unwrap_or_default(),
+            p.Artist().map(|s| s.to_string()).unwrap_or_default(),
+            p.Thumbnail().ok(),
+        ),
+        None => (String::new(), String::new(), None),
+    };
+
+    if title.is_empty() && artist.is_empty() {
+        return MediaState::default();
+    }
+
+    let playing = session
+        .GetPlaybackInfo()
+        .ok()
+        .and_then(|info| info.PlaybackStatus().ok())
+        .map(|s| s == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing)
+        .unwrap_or(false);
+
+    let (position, duration) = session
+        .GetTimelineProperties()
+        .ok()
+        .map(|tl| {
+            let pos = tl
+                .Position()
+                .map(|t| (t.Duration.max(0) / 10_000_000) as u64)
+                .unwrap_or(0);
+            let dur = tl
+                .EndTime()
+                .map(|t| (t.Duration.max(0) / 10_000_000) as u64)
+                .unwrap_or(0);
+            (pos, dur)
+        })
+        .unwrap_or((0, 0));
+
+    let track_key = format!("{title}|{artist}");
+    let cover_data_url = {
+        let mut cache = cover_cache().lock().unwrap();
+        if cache.0 == track_key && cache.1.is_some() {
+            cache.1.clone()
+        } else {
+            let fetched = thumb_ref.as_ref().and_then(read_thumbnail_data_url);
+            *cache = (track_key, fetched.clone());
+            fetched
+        }
+    };
+
+    MediaState {
+        has_session: true,
+        title,
+        artist,
+        playing,
+        position,
+        duration,
+        cover_data_url,
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub fn media_command(cmd: &str, seek_secs: Option<u64>) -> Result<(), String> {
+    use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager;
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+    }
+
+    let mgr = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+        .map_err(|e| e.to_string())?
+        .get()
+        .map_err(|e| e.to_string())?;
+    let session = mgr.GetCurrentSession().map_err(|e| e.to_string())?;
+
+    match cmd {
+        "toggle" => {
+            let _ = session.TryTogglePlayPauseAsync().and_then(|o| o.get());
+        }
+        "next" => {
+            let _ = session.TrySkipNextAsync().and_then(|o| o.get());
+        }
+        "prev" => {
+            let _ = session.TrySkipPreviousAsync().and_then(|o| o.get());
+        }
+        "seek" => {
+            if let Some(secs) = seek_secs {
+                let ticks = (secs as i64) * 10_000_000;
+                let _ = session.TryChangePlaybackPositionAsync(ticks).and_then(|o| o.get());
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn get_media_state() -> MediaState {
+    MediaState::default()
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn media_command(_cmd: &str, _seek_secs: Option<u64>) -> Result<(), String> {
+    Ok(())
+}

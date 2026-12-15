@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "antiSky Dock Bridge",
+  "version": "1.0.0",
+  "description": "Đồng bộ danh sách tab, favicon và ảnh xem trước trình duyệt về antiSky Dock.",
+  "permissions": ["tabs", "alarms"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js"
+  }
+}

@@ -1,0 +1,620 @@
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Mutex, OnceLock};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppWindowInfo {
+    pub hwnd: isize,
+    pub title: String,
+    pub active: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DockAppEntry {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub icon_data_url: Option<String>,
+    pub running: bool,
+    pub active: bool,
+    pub pinned: bool,
+    pub hwnd: Option<isize>,
+    pub window_count: usize,
+    pub title: String,
+    pub windows: Vec<AppWindowInfo>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledAppEntry {
+    pub name: String,
+    pub path: String,
+    pub icon_data_url: Option<String>,
+}
+
+static ICON_CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+
+fn icon_cache() -> &'static Mutex<HashMap<String, Option<String>>> {
+    ICON_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn friendly_name_from_path(path: &str, fallback_title: &str) -> String {
+    let stem = Path::new(path)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .trim();
+
+    let lower = stem.to_ascii_lowercase();
+    match lower.as_str() {
+        "chrome" => "Chrome".into(),
+        "msedge" => "Edge".into(),
+        "firefox" => "Firefox".into(),
+        "brave" => "Brave".into(),
+        "code" => "VS Code".into(),
+        "windowsterminal" | "wt" => "Terminal".into(),
+        "explorer" => "Explorer".into(),
+        "zalo" => "Zalo".into(),
+        "spotify" => "Spotify".into(),
+        "discord" => "Discord".into(),
+        "telegram" => "Telegram".into(),
+        "figma" => "Figma".into(),
+        "notion" => "Notion".into(),
+        "postman" => "Postman".into(),
+        "slack" => "Slack".into(),
+        "excel" => "Excel".into(),
+        "winword" => "Word".into(),
+        "powerpnt" => "PowerPoint".into(),
+        "photoshop" => "Photoshop".into(),
+        "antigravity" => "Antigravity".into(),
+        "" => fallback_title.chars().take(24).collect(),
+        _ => {
+            let mut chars = stem.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => fallback_title.chars().take(24).collect(),
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub fn extract_icon_data_url(path: &str) -> Option<String> {
+    let key = path.to_ascii_lowercase();
+    if let Ok(cache) = icon_cache().lock() {
+        if let Some(cached) = cache.get(&key) {
+            return cached.clone();
+        }
+    }
+
+    let result = extract_icon_uncached(path);
+    if let Ok(mut cache) = icon_cache().lock() {
+        cache.insert(key, result.clone());
+    }
+    result
+}
+
+#[cfg(target_os = "windows")]
+fn extract_icon_uncached(path: &str) -> Option<String> {
+    use base64::Engine;
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::PCWSTR;
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC,
+        BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HGDIOBJ,
+    };
+    use windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES;
+    use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};
+    use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO};
+
+    let wide: Vec<u16> = OsStr::new(path).encode_wide().chain(Some(0)).collect();
+    let mut sfi = SHFILEINFOW::default();
+
+    unsafe {
+        let ok = SHGetFileInfoW(
+            PCWSTR(wide.as_ptr()),
+            FILE_FLAGS_AND_ATTRIBUTES(0),
+            Some(&mut sfi),
+            std::mem::size_of::<SHFILEINFOW>() as u32,
+            SHGFI_ICON | SHGFI_LARGEICON,
+        );
+        if ok == 0 || sfi.hIcon.0.is_null() {
+            return None;
+        }
+
+        let mut icon_info = ICONINFO::default();
+        if GetIconInfo(sfi.hIcon, &mut icon_info).is_err() {
+            let _ = DestroyIcon(sfi.hIcon);
+            return None;
+        }
+
+        let hbm_color = icon_info.hbmColor;
+        let hbm_mask = icon_info.hbmMask;
+        let mut out: Option<String> = None;
+
+        if !hbm_color.0.is_null() {
+            let mut bmp = BITMAP::default();
+            if GetObjectW(
+                HGDIOBJ(hbm_color.0),
+                std::mem::size_of::<BITMAP>() as i32,
+                Some(&mut bmp as *mut BITMAP as *mut _),
+            ) > 0
+            {
+                let w = bmp.bmWidth.max(1) as u32;
+                let h = bmp.bmHeight.max(1) as u32;
+                let mut bi = BITMAPINFO {
+                    bmiHeader: BITMAPINFOHEADER {
+                        biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                        biWidth: w as i32,
+                        biHeight: -(h as i32), // top-down DIB
+                        biPlanes: 1,
+                        biBitCount: 32,
+                        biCompression: BI_RGB.0,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                };
+
+                let mut pixels = vec![0u8; (w * h * 4) as usize];
+                let screen_dc = GetDC(None);
+                let mem_dc = CreateCompatibleDC(screen_dc);
+                let lines = GetDIBits(
+                    mem_dc,
+                    hbm_color,
+                    0,
+                    h,
+                    Some(pixels.as_mut_ptr() as *mut _),
+                    &mut bi,
+                    DIB_RGB_COLORS,
+                );
+                let _ = DeleteDC(mem_dc);
+                let _ = ReleaseDC(None, screen_dc);
+
+                if lines > 0 {
+                    // Convert BGRA -> RGBA and check if alpha channel is all-zero (legacy icons)
+                    let mut has_alpha = false;
+                    for px in pixels.chunks_exact_mut(4) {
+                        px.swap(0, 2);
+                        if px[3] != 0 {
+                            has_alpha = true;
+                        }
+                    }
+                    if !has_alpha {
+                        for px in pixels.chunks_exact_mut(4) {
+                            if px[0] != 0 || px[1] != 0 || px[2] != 0 {
+                                px[3] = 255;
+                            }
+                        }
+                    }
+
+                    let mut png_bytes = Vec::new();
+                    let encoded_ok = {
+                        let mut enc = png::Encoder::new(&mut png_bytes, w, h);
+                        enc.set_color(png::ColorType::Rgba);
+                        enc.set_depth(png::BitDepth::Eight);
+                        enc.write_header()
+                            .and_then(|mut writer| writer.write_image_data(&pixels))
+                            .is_ok()
+                    };
+                    if encoded_ok {
+                        let b64 = base64::engine::general_purpose::STANDARD.encode(&png_bytes);
+                        out = Some(format!("data:image/png;base64,{b64}"));
+                    }
+                }
+            }
+        }
+
+        if !hbm_color.0.is_null() {
+            let _ = DeleteObject(HGDIOBJ(hbm_color.0));
+        }
+        if !hbm_mask.0.is_null() {
+            let _ = DeleteObject(HGDIOBJ(hbm_mask.0));
+        }
+        let _ = DestroyIcon(sfi.hIcon);
+        out
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn extract_icon_data_url(_path: &str) -> Option<String> {
+    None
+}
+
+#[cfg(target_os = "windows")]
+pub fn scan_running_windows() -> Vec<DockAppEntry> {
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM};
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongW,
+        GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+        GWL_EXSTYLE, GW_OWNER, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    };
+
+    struct RawWin {
+        hwnd: isize,
+        path: String,
+        title: String,
+        active: bool,
+    }
+
+    struct EnumCtx {
+        self_pid: u32,
+        fg_hwnd: isize,
+        items: Vec<RawWin>,
+    }
+
+    unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let ctx = &mut *(lparam.0 as *mut EnumCtx);
+        if !IsWindowVisible(hwnd).as_bool() {
+            return BOOL(1);
+        }
+
+        let title_len = GetWindowTextLengthW(hwnd);
+        if title_len <= 0 {
+            return BOOL(1);
+        }
+
+        // Skip owned windows unless explicitly marked as WS_EX_APPWINDOW
+        let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        let is_tool = (ex_style & WS_EX_TOOLWINDOW.0) != 0;
+        let is_app = (ex_style & WS_EX_APPWINDOW.0) != 0;
+        if is_tool && !is_app {
+            return BOOL(1);
+        }
+        if !is_app {
+            if let Ok(owner) = GetWindow(hwnd, GW_OWNER) {
+                if !owner.0.is_null() {
+                    return BOOL(1);
+                }
+            }
+        }
+
+        // Skip cloaked UWP background windows (Settings, Photos, etc.)
+        let mut cloaked: u32 = 0;
+        let _ = DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            &mut cloaked as *mut u32 as *mut _,
+            std::mem::size_of::<u32>() as u32,
+        );
+        if cloaked != 0 {
+            return BOOL(1);
+        }
+
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 || pid == ctx.self_pid {
+            return BOOL(1);
+        }
+
+        // Skip Windows shell desktop/taskbar classes
+        let mut cls_buf = [0u16; 128];
+        let cls_len = GetClassNameW(hwnd, &mut cls_buf);
+        if cls_len > 0 {
+            let cls = String::from_utf16_lossy(&cls_buf[..cls_len as usize]);
+            if matches!(
+                cls.as_str(),
+                "Progman"
+                    | "WorkerW"
+                    | "Shell_TrayWnd"
+                    | "Shell_SecondaryTrayWnd"
+                    | "Windows.UI.Core.CoreWindow"
+                    | "ApplicationFrameWindow"
+            ) {
+                // Allow ApplicationFrameWindow only if it has a real title & isn't cloaked
+                if cls != "ApplicationFrameWindow" {
+                    return BOOL(1);
+                }
+            }
+        }
+
+        let mut title_buf = vec![0u16; (title_len + 1) as usize];
+        let actual_len = GetWindowTextW(hwnd, &mut title_buf);
+        let title = String::from_utf16_lossy(&title_buf[..actual_len as usize])
+            .trim()
+            .to_string();
+        if title.is_empty() {
+            return BOOL(1);
+        }
+
+        let mut exe_path = String::new();
+        if let Ok(proc_h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+            let mut path_buf = [0u16; 1024];
+            let mut sz = path_buf.len() as u32;
+            if QueryFullProcessImageNameW(
+                proc_h,
+                PROCESS_NAME_WIN32,
+                PWSTR(path_buf.as_mut_ptr()),
+                &mut sz,
+            )
+            .is_ok()
+            {
+                exe_path = String::from_utf16_lossy(&path_buf[..sz as usize]);
+            }
+            let _ = CloseHandle(proc_h);
+        }
+
+        if exe_path.is_empty() {
+            return BOOL(1);
+        }
+
+        // Skip Windows internal system host processes
+        let lower_path = exe_path.to_ascii_lowercase();
+        if lower_path.ends_with("\\textinputhost.exe")
+            || lower_path.ends_with("\\searchhost.exe")
+            || lower_path.ends_with("\\startmenuexperiencehost.exe")
+            || lower_path.ends_with("\\shellexperiencehost.exe")
+            || lower_path.ends_with("\\lockapp.exe")
+        {
+            return BOOL(1);
+        }
+
+        ctx.items.push(RawWin {
+            hwnd: hwnd.0 as isize,
+            path: exe_path,
+            title,
+            active: hwnd.0 as isize == ctx.fg_hwnd,
+        });
+        BOOL(1)
+    }
+
+    let fg = unsafe { GetForegroundWindow().0 as isize };
+    let mut ctx = EnumCtx {
+        self_pid: std::process::id(),
+        fg_hwnd: fg,
+        items: Vec::new(),
+    };
+
+    unsafe {
+        let _ = EnumWindows(Some(enum_proc), LPARAM(&mut ctx as *mut EnumCtx as isize));
+    }
+
+    // Group windows by executable path (case-insensitive)
+    let mut order: Vec<String> = Vec::new();
+    let mut grouped: HashMap<String, DockAppEntry> = HashMap::new();
+
+    for w in ctx.items {
+        let key = w.path.to_ascii_lowercase();
+        let win_info = AppWindowInfo {
+            hwnd: w.hwnd,
+            title: w.title.clone(),
+            active: w.active,
+        };
+        if let Some(entry) = grouped.get_mut(&key) {
+            entry.window_count += 1;
+            entry.windows.push(win_info);
+            if w.active {
+                entry.active = true;
+                entry.hwnd = Some(w.hwnd);
+                entry.title = w.title;
+            }
+        } else {
+            let name = friendly_name_from_path(&w.path, &w.title);
+            let icon_data_url = extract_icon_data_url(&w.path);
+            order.push(key.clone());
+            grouped.insert(
+                key.clone(),
+                DockAppEntry {
+                    id: key,
+                    name,
+                    path: w.path,
+                    icon_data_url,
+                    running: true,
+                    active: w.active,
+                    pinned: false,
+                    hwnd: Some(w.hwnd),
+                    window_count: 1,
+                    title: w.title,
+                    windows: vec![win_info],
+                },
+            );
+        }
+    }
+
+    order.into_iter().filter_map(|k| grouped.remove(&k)).collect()
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn scan_running_windows() -> Vec<DockAppEntry> {
+    Vec::new()
+}
+
+#[cfg(target_os = "windows")]
+pub fn close_window(hwnd_raw: isize) -> Result<(), String> {
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{IsWindow, PostMessageW, WM_CLOSE};
+
+    let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
+    unsafe {
+        if IsWindow(hwnd).as_bool() {
+            let _ = PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn close_window(_hwnd_raw: isize) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+pub fn activate_or_launch_app(
+    hwnd_raw: Option<isize>,
+    path: &str,
+    force_focus: bool,
+) -> Result<(), String> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        AllowSetForegroundWindow, BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId,
+        IsIconic, IsWindow, SetForegroundWindow, ShowWindow, ASFW_ANY, SW_MINIMIZE, SW_RESTORE,
+        SW_SHOW, SW_SHOWNORMAL,
+    };
+
+    if let Some(raw) = hwnd_raw {
+        let hwnd = HWND(raw as *mut core::ffi::c_void);
+        unsafe {
+            if IsWindow(hwnd).as_bool() {
+                let fg = GetForegroundWindow();
+                if !force_focus && fg == hwnd && !IsIconic(hwnd).as_bool() {
+                    let _ = ShowWindow(hwnd, SW_MINIMIZE);
+                    return Ok(());
+                }
+
+                // Reliably bring target window to foreground on Windows 10/11
+                let cur_tid = GetCurrentThreadId();
+                let fg_tid = if !fg.0.is_null() {
+                    GetWindowThreadProcessId(fg, None)
+                } else {
+                    0
+                };
+                let target_tid = GetWindowThreadProcessId(hwnd, None);
+                let _ = AllowSetForegroundWindow(ASFW_ANY);
+
+                if fg_tid != 0 && fg_tid != cur_tid {
+                    let _ = AttachThreadInput(cur_tid, fg_tid, true);
+                }
+                if target_tid != 0 && target_tid != cur_tid && target_tid != fg_tid {
+                    let _ = AttachThreadInput(cur_tid, target_tid, true);
+                }
+
+                if IsIconic(hwnd).as_bool() {
+                    let _ = ShowWindow(hwnd, SW_RESTORE);
+                } else {
+                    let _ = ShowWindow(hwnd, SW_SHOW);
+                }
+                let _ = BringWindowToTop(hwnd);
+                let _ = SetForegroundWindow(hwnd);
+
+                if target_tid != 0 && target_tid != cur_tid && target_tid != fg_tid {
+                    let _ = AttachThreadInput(cur_tid, target_tid, false);
+                }
+                if fg_tid != 0 && fg_tid != cur_tid {
+                    let _ = AttachThreadInput(cur_tid, fg_tid, false);
+                }
+                return Ok(());
+            }
+        }
+    }
+
+    if path.is_empty() {
+        return Err("Empty app path".into());
+    }
+
+    let wide: Vec<u16> = OsStr::new(path).encode_wide().chain(Some(0)).collect();
+    unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            PCWSTR(wide.as_ptr()),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        );
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn activate_or_launch_app(
+    _hwnd_raw: Option<isize>,
+    _path: &str,
+    _force_focus: bool,
+) -> Result<(), String> {
+    Ok(())
+}
+
+/// Scans Start Menu shortcuts (.lnk) so the user can pin real installed apps via the `+` button.
+pub fn scan_start_menu_apps() -> Vec<InstalledAppEntry> {
+    let mut dirs = Vec::new();
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        dirs.push(
+            Path::new(&appdata)
+                .join("Microsoft")
+                .join("Windows")
+                .join("Start Menu")
+                .join("Programs"),
+        );
+    }
+    if let Some(progdata) = std::env::var_os("ProgramData") {
+        dirs.push(
+            Path::new(&progdata)
+                .join("Microsoft")
+                .join("Windows")
+                .join("Start Menu")
+                .join("Programs"),
+        );
+    }
+
+    let mut seen = HashMap::<String, InstalledAppEntry>::new();
+    for root in dirs {
+        collect_lnk_recursive(&root, 0, &mut seen);
+    }
+
+    let mut list: Vec<InstalledAppEntry> = seen.into_values().collect();
+    list.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    list
+}
+
+fn collect_lnk_recursive(dir: &Path, depth: usize, seen: &mut HashMap<String, InstalledAppEntry>) {
+    if depth > 3 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_lnk_recursive(&path, depth + 1, seen);
+            continue;
+        }
+        let is_lnk = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("lnk"))
+            .unwrap_or(false);
+        if !is_lnk {
+            continue;
+        }
+        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let lower = stem.to_ascii_lowercase();
+        if lower.contains("uninstall")
+            || lower.contains("readme")
+            || lower.contains("help")
+            || lower.contains("website")
+            || lower.contains("documentation")
+        {
+            continue;
+        }
+        if seen.contains_key(&lower) {
+            continue;
+        }
+        let path_str = path.to_string_lossy().to_string();
+        let icon_data_url = extract_icon_data_url(&path_str);
+        seen.insert(
+            lower,
+            InstalledAppEntry {
+                name: stem.to_string(),
+                path: path_str,
+                icon_data_url,
+            },
+        );
+    }
+}

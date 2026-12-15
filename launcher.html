@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="vi" data-th="night" data-pos="bottom">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>antiSky Quick Launcher</title>
+</head>
+<body>
+  <div class="ln-wrap">
+    <div class="ln-card" id="ln">
+      <div class="ln-head">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input id="ln-q" placeholder="Tìm ứng dụng, tab trình duyệt, macro, tính toán (vd: 25*4) hoặc gõ URL…" autocomplete="off" />
+        <span class="kb">Esc</span>
+      </div>
+      <div class="ln-list" id="ln-list"></div>
+    </div>
+  </div>
+  <script type="module" src="/src/windows/launcher/main.ts"></script>
+</body>
+</html>

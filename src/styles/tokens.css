@@ -1,0 +1,215 @@
+/* Shared theme tokens & base styles — faithful to Dock - giao diện.html */
+:root {
+  --sf: #e9edf7;
+  --sm: #97a1ba;
+  --acc: #3ddbb0;
+  --gl: rgba(20, 25, 38, 0.72);
+  --bd: #ffffff2b;
+  --pn: #0000003f;
+  --ov: #ffffff14;
+  --ov2: #ffffff2b;
+  --cd: #141926;
+  --lb: 20px;
+}
+
+:root[data-th="light"] {
+  --sf: #1b2130;
+  --sm: #586178;
+  --acc: #0b8f7e;
+  --gl: rgba(255, 255, 255, 0.72);
+  --bd: #ffffffc0;
+  --pn: #ffffff94;
+  --ov: #0000000f;
+  --ov2: #00000024;
+  --cd: #f4f6fb;
+}
+
+:root[data-th="graphite"] {
+  --sf: #e9edf7;
+  --sm: #97a1ba;
+  --acc: #ffb454;
+  --gl: rgba(32, 35, 43, 0.88);
+  --bd: #ffffff1f;
+  --pn: #2b2f3a;
+  --ov: #ffffff12;
+  --ov2: #ffffff26;
+  --cd: #1c1f26;
+}
+
+:root[data-th="aurora"] {
+  --sf: #efeaff;
+  --sm: #b7abd9;
+  --acc: #b79cff;
+  --gl: rgba(42, 31, 77, 0.68);
+  --bd: #c4b5fd45;
+  --pn: #1a12384d;
+  --ov: #ffffff17;
+  --ov2: #ffffff30;
+  --cd: #1a1233;
+}
+
+:root[data-th="dark-glass"] {
+  --sf: #f4f7ff;
+  --sm: #b0bcd6;
+  --acc: #6ee7f5;
+  --gl: rgba(10, 12, 18, 0.62);
+  --bd: rgba(255, 255, 255, 0.26);
+  --pn: rgba(14, 18, 28, 0.56);
+  --ov: rgba(255, 255, 255, 0.09);
+  --ov2: rgba(255, 255, 255, 0.19);
+  --cd: rgba(11, 14, 22, 0.9);
+}
+
+/* #2 Crisp text legibility over bright wallpapers on dark/glass themes */
+:root:not([data-th="light"]) .dock {
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+
+/* Global Liquid Glass Scrollbars */
+* {
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--sf) 26%, transparent) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 6px 0;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--sf) 34%, transparent),
+    color-mix(in srgb, var(--sf) 16%, transparent)
+  );
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--sf) 24%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--acc) 75%, transparent),
+    color-mix(in srgb, var(--acc) 40%, transparent)
+  );
+  border-color: color-mix(in srgb, var(--acc) 70%, transparent);
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  color: var(--sf);
+  font: 14px/1.4 "Segoe UI", system-ui, sans-serif;
+  overflow: hidden;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Liquid Glass overrides */
+:root.lg .dock {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.06) 55%, rgba(255, 255, 255, 0.14)),
+    color-mix(in srgb, var(--cd) 42%, transparent);
+  backdrop-filter: blur(var(--lb, 20px)) saturate(1.9) brightness(1.08);
+  -webkit-backdrop-filter: blur(var(--lb, 20px)) saturate(1.9) brightness(1.08);
+  border: 1px solid #ffffff4d;
+  border-radius: 28px;
+  box-shadow:
+    inset 0 1.5px 0 #ffffffa6,
+    inset 0 -1px 0 #ffffff26,
+    inset 1px 0 0 #ffffff40,
+    inset -1px 0 0 #ffffff1a,
+    0 24px 48px #0006,
+    0 2px 6px #0004;
+}
+
+:root.lg .p,
+:root.lg .ctl {
+  background: linear-gradient(160deg, #ffffff26, #ffffff0a);
+  border: 1px solid #ffffff2e;
+  border-radius: 20px;
+  box-shadow: inset 0 1px 0 #ffffff59, inset 0 -1px 0 #ffffff12;
+}
+
+:root.lg .cal-card,
+:root.lg .nc,
+:root.lg .cd {
+  background: linear-gradient(135deg, #ffffff2e, #ffffff12), var(--cd);
+  backdrop-filter: blur(24px) saturate(1.8);
+  border-color: #ffffff4d;
+  box-shadow: inset 0 1px 0 #ffffff80, 0 18px 44px #0008;
+}
+
+/* Dark Liquid Glass enhanced specular depth */
+:root[data-th="dark-glass"].lg .dock,
+:root[data-th="dark-glass"] .dock {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.13), rgba(14, 18, 28, 0.62) 45%, rgba(255, 255, 255, 0.06)),
+    rgba(8, 10, 16, 0.66);
+  backdrop-filter: blur(var(--lb, 24px)) saturate(1.75) contrast(1.06);
+  -webkit-backdrop-filter: blur(var(--lb, 24px)) saturate(1.75) contrast(1.06);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.42),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.1),
+    inset 1px 0 0 rgba(255, 255, 255, 0.16),
+    0 24px 48px rgba(0, 0, 0, 0.65),
+    0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+:root[data-th="dark-glass"] .p,
+:root[data-th="dark-glass"] .ctl {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.09), rgba(12, 16, 24, 0.48));
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+}
+
+:root[data-th="dark-glass"] .cd,
+:root[data-th="dark-glass"] .cal-card,
+:root[data-th="dark-glass"] .nc {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.11), rgba(10, 13, 20, 0.88) 42%),
+    rgba(8, 10, 16, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 22px 48px rgba(0, 0, 0, 0.7);
+}
+
+.sb {
+  background: var(--ov);
+  color: inherit;
+  border: 1px solid var(--ov2);
+  border-radius: 8px;
+  padding: 4px 12px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.sb:hover {
+  background: var(--ov2);
+}
+
+.sb.on {
+  background: var(--acc);
+  color: #06201a;
+  border-color: var(--acc);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

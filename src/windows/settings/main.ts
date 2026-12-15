@@ -1,0 +1,556 @@
+import "../../styles/tokens.css";
+import "../../styles/popups.css";
+import "../../styles/widgets.css";
+
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import {
+  applyThemeTokens,
+  DEFAULT_SETTINGS,
+  esc,
+  INITIAL_SCENES,
+  type DockSettings,
+  type InstalledAppEntry,
+  type MacroType,
+  type MonitorInfo,
+  type SceneItem,
+  type ShortcutItem,
+} from "../../core/state";
+import {
+  exportBackup,
+  getAutostart,
+  importBackup,
+  isTauri,
+  listInstalledApps,
+  listMonitors,
+  pinApp,
+  pushNotification,
+  restoreSystemTaskbar,
+  safeEmit,
+  safeListen,
+  setAutostart,
+  toggleLauncherWindow,
+  toggleSettingsWindow,
+} from "../../core/tauri-bridge";
+
+type SettingsTab = "ui" | "system" | "widgets" | "shortcuts" | "apps";
+
+const cd = document.querySelector<HTMLElement>("#cd")!;
+let S: DockSettings = { ...DEFAULT_SETTINGS };
+let SCN: SceneItem[] = INITIAL_SCENES.map((s) => ({ ...s }));
+let SC_LIST: ShortcutItem[] = [];
+let sci = -1;
+let monitors: MonitorInfo[] = [];
+let installedApps: InstalledAppEntry[] = [];
+let appQuery = "";
+let activeTab: SettingsTab = "ui";
+let autostartOn = false;
+
+async function refreshAutostart(): Promise<void> {
+  const val = await getAutostart();
+  if (typeof val === "boolean") {
+    autostartOn = val;
+    if (activeTab === "system") drawS();
+  }
+}
+
+const NAV_TABS: Array<[SettingsTab, string, string]> = [
+  [
+    "ui",
+    '<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10c0-1.1-.9-2-2-2h-1.5a1.5 1.5 0 0 1 0-3H20a2 2 0 0 0 0-4"/><circle cx="7.5" cy="10.5" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16.5" cy="10.5" r="1"/></svg>',
+    "Giao diện",
+  ],
+  [
+    "system",
+    '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>',
+    "Hệ thống",
+  ],
+  [
+    "widgets",
+    '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
+    "Thành phần",
+  ],
+  [
+    "shortcuts",
+    '<svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>',
+    "Phím tắt",
+  ],
+  [
+    "apps",
+    '<svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>',
+    "Ứng dụng",
+  ],
+];
+
+const WF: Record<string, [string, number]> = {
+  full: ["1fr 2fr 2fr", 5],
+  row: ["1fr 2fr 3fr 2fr", 4],
+  mini: ["1fr 2fr 2fr", 3],
+};
+
+const LY: Array<[DockSettings["layout"], string, string]> = [
+  ["full", "Đầy đủ", "2 hàng, có phím tắt"],
+  ["row", "Một hàng", "Gọn, bỏ phím tắt"],
+  ["mini", "Tối giản", "App, giờ, nhạc"],
+];
+
+const TH: Array<[DockSettings["th"], string, string]> = [
+  ["night", "Đêm", "linear-gradient(135deg,#2b3758,#0a0c12)"],
+  ["dark-glass", "Dark Glass", "linear-gradient(135deg,rgba(110,231,245,.45),rgba(10,12,18,.95) 55%,rgba(255,255,255,.18))"],
+  ["light", "Kính sáng", "linear-gradient(135deg,#d9e4ff,#7589ba)"],
+  ["graphite", "Than chì", "linear-gradient(135deg,#2b2f3a,#ffb454)"],
+  ["aurora", "Cực quang", "linear-gradient(135deg,#6342c0,#0a1030)"],
+];
+
+const tg = (k: keyof DockSettings, l: string) =>
+  `<div class="rw">${l}<button class="sb${S[k] ? " on" : ""}" data-t="${k}">${S[k] ? "Bật" : "Tắt"}</button></div>`;
+
+async function refreshMonitors(): Promise<void> {
+  const list = await listMonitors();
+  if (list && list.length) {
+    monitors = list;
+    drawS();
+  }
+}
+
+async function refreshInstalledApps(force = false): Promise<void> {
+  const list = await listInstalledApps(force);
+  if (list) {
+    installedApps = list;
+    renderAppPickerList();
+  }
+}
+
+function renderAppPickerList(): void {
+  const grid = document.querySelector<HTMLElement>("#ap-grid");
+  if (!grid) return;
+  const q = appQuery.trim().toLowerCase();
+  const filtered = q
+    ? installedApps.filter((a) => a.name.toLowerCase().includes(q))
+    : installedApps.slice(0, 60);
+  if (!installedApps.length) {
+    grid.innerHTML = '<div class="em">Đang tải danh sách ứng dụng Start Menu…</div>';
+    return;
+  }
+  grid.innerHTML =
+    filtered
+      .map(
+        (a, idx) =>
+          `<button class="ap-item" data-pin="${idx}" title="${esc(a.path)}">${
+            a.iconDataUrl ? `<img src="${a.iconDataUrl}" alt="" />` : "📦"
+          }<span>${esc(a.name)}</span></button>`
+      )
+      .join("") || '<div class="em">Không tìm thấy ứng dụng phù hợp</div>';
+}
+
+function renderTabBody(): string {
+  if (activeTab === "ui") {
+    return (
+      `<h3>Bố cục</h3><div class="g3">` +
+      LY.map(
+        (l) =>
+          `<div class="lc${S.layout === l[0] ? " on" : ""}" data-l="${l[0]}"><div class="wf" style="grid-template-columns:${WF[l[0]][0]}">${"<i></i>".repeat(WF[l[0]][1])}</div><b>${l[1]}</b><span>${l[2]}</span></div>`
+      ).join("") +
+      `</div>` +
+      `<h3>Theme</h3><div class="g5">` +
+      TH.map(
+        (t) =>
+          `<div class="tc${S.th === t[0] ? " on" : ""}" data-th="${t[0]}"><s style="background:${t[2]}"></s>${t[1]}</div>`
+      ).join("") +
+      `</div>` +
+      `<h3>Kính & Liquid Glass</h3>` +
+      tg("lg", "Liquid glass (kính mờ viền sáng)") +
+      `<div class="rw"><span id="l3">Độ mờ kính (${S.blur}px)</span><input type="range" min="8" max="40" value="${S.blur}" data-r="blur"></div>` +
+      `<h3>Tự động thu gọn khi không sử dụng</h3>` +
+      `<div class="rw">Chế độ tự động<span>` +
+      `<button class="sb${S.autoHideMode === "off" ? " on" : ""}" data-ah="off">Tắt</button> ` +
+      `<button class="sb${S.autoHideMode === "mini" ? " on" : ""}" data-ah="mini">Thu về Mini</button> ` +
+      `<button class="sb${S.autoHideMode === "line" ? " on" : ""}" data-ah="line">Ẩn thành thanh line</button>` +
+      `</span></div>` +
+      (S.autoHideMode !== "off"
+        ? `<div class="rw"><span id="l4">Thời gian chờ (${S.autoHideDelay} giây)</span><input type="range" min="2" max="20" value="${S.autoHideDelay}" data-r="autoHideDelay"></div>`
+        : "") +
+      `<h3>Vị trí và kích thước Dock</h3>` +
+      `<div class="rw">Vị trí dock<span><button class="sb${S.pos === "top" ? " on" : ""}" data-pos="top">Trên</button> <button class="sb${S.pos === "bottom" ? " on" : ""}" data-pos="bottom">Dưới</button></span></div>` +
+      `<div class="rw">Tùy chỉnh bố cục trực tiếp (kéo thả & đổi size)<span><button class="sb on" data-ed-go="1">✎ Sửa bố cục</button> <button class="sb" data-ed-rst="1">↺ Đặt lại</button></span></div>` +
+      `<div class="rw">Chiều rộng Dock<span><button class="sb${S.widthMode === "compact" ? " on" : ""}" data-wm="compact">Chuẩn</button> <button class="sb${S.widthMode === "wide" ? " on" : ""}" data-wm="wide">Rộng 88%</button> <button class="sb${S.widthMode === "full" ? " on" : ""}" data-wm="full">Full Width</button></span></div>` +
+      `<div class="rw"><span id="l1">Kích thước icon (${S.size}px)</span><input type="range" min="36" max="60" value="${S.size}" data-r="size"></div>` +
+      `<div class="rw"><span id="l2">Độ phóng to (${S.mag.toFixed(2)}x)</span><input type="range" min="1" max="2" step="0.05" value="${S.mag}" data-r="mag"></div>` +
+      `<div class="rw"><span id="l5">Chiều rộng khung Nhân vật / Video (${S.mcWidth}px)</span><input type="range" min="150" max="420" step="6" value="${S.mcWidth}" data-r="mcWidth"></div>` +
+      `<div class="rw"><span id="l6">Chiều rộng khung Nhạc (${S.npWidth}px)</span><input type="range" min="240" max="440" step="10" value="${S.npWidth}" data-r="npWidth"></div>`
+    );
+  }
+
+  if (activeTab === "system") {
+    return (
+      `<h3>Thanh Taskbar Windows</h3>` +
+      tg("pinnedBar", "📌 Ghim cố định chiếm trọn cạnh dưới (các app tự trừ phần Dock ra)") +
+      tg("hideTaskbarOnly", "Tạm ẩn thanh Taskbar Windows gốc (cho gọn màn hình)") +
+      tg("replaceTaskbar", "Thay thế hoàn toàn (ẩn Taskbar + giữ chỗ AppBar để app phóng to không bị che)") +
+      tg("autoHideFullscreen", "Tự động ẩn dock khi chơi game / xem phim toàn màn hình") +
+      tg("autoHideOnSwitch", "Tự thu gọn / ẩn dock khi bấm chọn App, Tab hoặc nhấn Alt+Tab") +
+      `<div class="rw">Phím cứu hộ khẩn cấp: Ctrl+Alt+Shift+T<button class="sb" data-rtb="1">Khôi phục Taskbar</button></div>` +
+      `<h3>Màn hình hiển thị</h3>` +
+      (monitors.length > 0
+        ? `<div class="rw">Chọn màn hình<span>${monitors
+            .map(
+              (m) =>
+                `<button class="sb${S.monitorIndex === m.index ? " on" : ""}" data-mon="${m.index}">${m.isPrimary ? `Màn ${m.index + 1} (Chính)` : `Màn ${m.index + 1}`}</button>`
+            )
+            .join(" ")}</span></div>`
+        : `<div class="rw">Màn hình mặc định<span class="th">Màn chính</span></div>`) +
+      `<h3>Khởi động & Tiện ích</h3>` +
+      `<div class="rw">Khởi động cùng Windows<button class="sb${autostartOn ? " on" : ""}" data-as="1">${autostartOn ? "Bật" : "Tắt"}</button></div>` +
+      `<div class="rw">Tìm nhanh Spotlight (Alt+Space)<button class="sb" data-ln="1">Mở thử</button></div>` +
+      `<h3>Sao lưu & Khôi phục cấu hình</h3>` +
+      `<div class="rw">Xuất / Nhập toàn bộ cài đặt, phím tắt, macro & app ghim<span><button class="sb" data-exp="1">Xuất file</button> <button class="sb" data-imp="1">Nhập file</button></span></div>` +
+      `<h3>Thông báo</h3>` +
+      `<div class="rw">Gửi thông báo thử<button class="sb" data-nt="1">Gửi thử</button></div>`
+    );
+  }
+
+  if (activeTab === "widgets") {
+    return (
+      `<h3>Tùy chỉnh thành phần trên Dock</h3>` +
+      tg("showClock", "Đồng hồ & Lịch") +
+      tg("showTabs", "Thanh Tab trình duyệt") +
+      tg("mc", "Khung nhân vật / nền động / YouTube") +
+      tg("np", "Khung nhạc đang phát") +
+      tg("sc", "Khung phím tắt (bố cục Đầy đủ)") +
+      `<h3>Widget hàng 3</h3>` +
+      tg("wscn", "Chọn cảnh nhanh") +
+      tg("wsys", "Thông số hệ thống") +
+      tg("wwx", "Thời tiết") +
+      tg("wvol", "Âm lượng và độ sáng") +
+      tg("wclip", "Lịch sử clipboard") +
+      `<h3>Cảnh (Scenes)</h3><div class="sn">` +
+      SCN.map((s, i) => `<button class="sb${sci === i ? " on" : ""}" data-sc="${i}">${s.i} ${esc(s.n)}</button>`).join("") +
+      `<button class="sb" data-sv="1">+ Lưu cảnh hiện tại</button></div>`
+    );
+  }
+
+  if (activeTab === "shortcuts") {
+    return (
+      `<h3>Thêm phím Macro mới</h3>` +
+      `<div class="sc-form">` +
+      `<input id="m-name" placeholder="Tên nút (vd: Máy tính, GitHub, Ẩn tất cả…)" />` +
+      `<select id="m-type"><option value="app">Mở App / Lệnh</option><option value="url">Mở Web URL</option><option value="keys">Gửi tổ hợp phím</option></select>` +
+      `<input id="m-val" placeholder="Giá trị (vd: calc.exe / https://… / Win+D)" />` +
+      `<input id="m-key" placeholder="Phím tắt (vd: Alt+1, để trống nếu chỉ bấm)" />` +
+      `<button class="sb on full" data-add-macro="1">+ Thêm phím Macro lên Dock</button>` +
+      `</div>` +
+      `<h3>Danh sách phím tắt & Macro (chọn phím cần hiện hoặc xóa)</h3>` +
+      `<div class="sc-list">` +
+      SC_LIST.map((s, i) => {
+        const sub = s.macroType
+          ? `Macro (${s.macroType}): ${s.macroValue || ""} · ${s.combo || "—"}`
+          : `Phím tắt: ${s.combo || "—"}`;
+        return (
+          `<div class="sc-row">` +
+          `<div class="sc-meta"><b>${esc(s.label)}</b><span>${esc(sub)}</span></div>` +
+          `<div class="sc-acts">` +
+          `<button class="sb${!s.hidden ? " on" : ""}" data-sc-vis="${i}">${!s.hidden ? "Hiện" : "Ẩn"}</button>` +
+          `<button class="sb" data-sc-del="${i}" title="Xóa phím tắt">×</button>` +
+          `</div></div>`
+        );
+      }).join("") +
+      `</div>`
+    );
+  }
+
+  return (
+    `<h3>Ghim ứng dụng từ Start Menu</h3>` +
+    `<input class="ap-search" id="ap-q" placeholder="Tìm ứng dụng để ghim lên Dock…" value="${esc(appQuery)}" />` +
+    `<div class="ap-grid" id="ap-grid" style="max-height: 410px"></div>`
+  );
+}
+
+function drawS(): void {
+  cd.innerHTML =
+    `<div class="set-head" id="drag-head">` +
+    `<div class="set-title"><i></i><span>Cài đặt antiSky Dock</span></div>` +
+    `<button class="set-x" data-x="1" title="Đóng"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` +
+    `</div>` +
+    `<div class="set-nav">` +
+    NAV_TABS.map(
+      ([id, ico, label]) =>
+        `<button class="set-tab${activeTab === id ? " on" : ""}" data-tab="${id}"><span>${ico}</span><span>${label}</span></button>`
+    ).join("") +
+    `</div>` +
+    `<div class="set-body">${renderTabBody()}</div>`;
+
+  if (activeTab === "apps") {
+    renderAppPickerList();
+  }
+}
+
+cd.addEventListener("mousedown", (e) => {
+  const target = e.target as HTMLElement | null;
+  if (target?.closest("#drag-head") && !target.closest("[data-x]") && isTauri()) {
+    void getCurrentWindow().startDragging();
+  }
+});
+
+cd.addEventListener("click", (e) => {
+  const target = e.target as HTMLElement | null;
+  if (target?.closest("[data-x]")) {
+    void toggleSettingsWindow(false);
+    return;
+  }
+
+  const tabBtn = target?.closest<HTMLElement>("[data-tab]");
+  if (tabBtn?.dataset.tab) {
+    activeTab = tabBtn.dataset.tab as SettingsTab;
+    drawS();
+    if (activeTab === "apps" && !installedApps.length) {
+      void refreshInstalledApps();
+    }
+    return;
+  }
+
+  const t = target?.closest<HTMLElement>(
+    "[data-l],[data-th],[data-pos],[data-wm],[data-mon],[data-ah],[data-t],[data-nt],[data-sc],[data-sv],[data-rtb],[data-pin],[data-sc-vis],[data-sc-del],[data-add-macro],[data-as],[data-ln],[data-exp],[data-imp],[data-ed-go],[data-ed-rst]"
+  );
+  if (!t) return;
+
+  if (t.dataset.edGo) {
+    void safeEmit("layout:edit");
+    void toggleSettingsWindow(false);
+    return;
+  }
+
+  if (t.dataset.edRst) {
+    void safeEmit("layout:reset");
+    return;
+  }
+
+  if (t.dataset.as) {
+    const next = !autostartOn;
+    void setAutostart(next).then((res) => {
+      if (typeof res === "boolean") {
+        autostartOn = res;
+        drawS();
+        void pushNotification(
+          { title: "🚀 Khởi động cùng Windows", body: res ? "Đã bật tự khởi động" : "Đã tắt tự khởi động" },
+          S.pos
+        );
+      }
+    });
+    return;
+  }
+
+  if (t.dataset.ln) {
+    void toggleLauncherWindow(true);
+    return;
+  }
+
+  if (t.dataset.exp) {
+    void exportBackup().then((json) => {
+      if (!json) return;
+      const blob = new Blob([json], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `antisky-dock-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      void pushNotification({ title: "💾 Đã xuất sao lưu", body: "Đã tải xuống file cấu hình JSON" }, S.pos);
+    });
+    return;
+  }
+
+  if (t.dataset.imp) {
+    const fi = document.createElement("input");
+    fi.type = "file";
+    fi.accept = ".json,application/json";
+    fi.onchange = async () => {
+      const f = fi.files?.[0];
+      if (!f) return;
+      const text = await f.text();
+      await importBackup(text);
+    };
+    fi.click();
+    return;
+  }
+
+  if (t.dataset.addMacro) {
+    const name = document.querySelector<HTMLInputElement>("#m-name")?.value.trim() || "";
+    const mType = (document.querySelector<HTMLSelectElement>("#m-type")?.value || "app") as MacroType;
+    const val = document.querySelector<HTMLInputElement>("#m-val")?.value.trim() || "";
+    const key = document.querySelector<HTMLInputElement>("#m-key")?.value.trim() || "—";
+    if (!name || !val) {
+      void pushNotification({ title: "⚠️ Thiếu thông tin", body: "Nhập tên nút và giá trị Macro" }, S.pos);
+      return;
+    }
+    SC_LIST.push({
+      label: name,
+      combo: key,
+      action: `macro:${Date.now()}`,
+      hidden: false,
+      macroType: mType,
+      macroValue: val,
+    });
+    drawS();
+    void safeEmit("shortcuts:update", SC_LIST);
+    void pushNotification({ title: "⚡ Đã thêm Macro", body: name }, S.pos);
+    return;
+  }
+
+  if (t.dataset.scVis !== undefined) {
+    const idx = Number(t.dataset.scVis);
+    if (SC_LIST[idx]) {
+      SC_LIST[idx].hidden = !SC_LIST[idx].hidden;
+      drawS();
+      void safeEmit("shortcuts:update", SC_LIST);
+    }
+    return;
+  }
+
+  if (t.dataset.scDel !== undefined) {
+    const idx = Number(t.dataset.scDel);
+    if (SC_LIST[idx]) {
+      SC_LIST.splice(idx, 1);
+      drawS();
+      void safeEmit("shortcuts:update", SC_LIST);
+    }
+    return;
+  }
+
+  if (t.dataset.pin !== undefined) {
+    const q = appQuery.trim().toLowerCase();
+    const filtered = q
+      ? installedApps.filter((a) => a.name.toLowerCase().includes(q))
+      : installedApps.slice(0, 60);
+    const chosen = filtered[Number(t.dataset.pin)];
+    if (chosen) {
+      void pinApp(chosen.name, chosen.path);
+      void pushNotification({ title: "📌 Đã ghim lên Dock", body: chosen.name }, S.pos);
+    }
+    return;
+  }
+
+  if (t.dataset.rtb) {
+    void restoreSystemTaskbar();
+    return;
+  }
+  if (t.dataset.sc !== undefined) {
+    void safeEmit("scenes:apply", Number(t.dataset.sc));
+    return;
+  }
+  if (t.dataset.sv) {
+    void safeEmit("scenes:save");
+    return;
+  }
+  if (t.dataset.nt) {
+    void pushNotification({ title: "🔔 Thông báo thử", body: "Dock hoạt động bình thường" }, S.pos);
+    return;
+  }
+
+  const patch: Partial<DockSettings> = {};
+  if (t.dataset.l) {
+    patch.layout = t.dataset.l as DockSettings["layout"];
+    patch.col = false;
+  }
+  if (t.dataset.th) {
+    patch.th = t.dataset.th as DockSettings["th"];
+    // Auto-enable Liquid Glass sheen when choosing Dark Glass
+    if (patch.th === "dark-glass") {
+      patch.lg = true;
+    }
+  }
+  if (t.dataset.pos) patch.pos = t.dataset.pos as DockSettings["pos"];
+  if (t.dataset.wm) {
+    patch.widthMode = t.dataset.wm as DockSettings["widthMode"];
+    if (patch.widthMode !== "full" && S.pinnedBar) {
+      patch.pinnedBar = false;
+    }
+  }
+  if (t.dataset.mon !== undefined) patch.monitorIndex = Number(t.dataset.mon);
+  if (t.dataset.ah) {
+    patch.autoHideMode = t.dataset.ah as DockSettings["autoHideMode"];
+    patch.auto = patch.autoHideMode !== "off";
+  }
+  if (t.dataset.t) {
+    const key = t.dataset.t as keyof DockSettings;
+    (patch as Record<string, unknown>)[key] = !S[key];
+  }
+
+  Object.assign(S, patch);
+  applyThemeTokens(S);
+  drawS();
+  void safeEmit("settings:update", patch);
+});
+
+cd.addEventListener("input", (e) => {
+  const inp = e.target as HTMLInputElement;
+  if (inp.id === "ap-q") {
+    appQuery = inp.value;
+    renderAppPickerList();
+    return;
+  }
+  const r = inp.dataset.r as "size" | "mag" | "blur" | "autoHideDelay" | "mcWidth" | "npWidth" | undefined;
+  if (!r) return;
+  const val = Number(inp.value);
+  S[r] = val;
+  if (r === "size") {
+    const l1 = document.querySelector("#l1");
+    if (l1) l1.textContent = `Kích thước icon (${S.size}px)`;
+  } else if (r === "mag") {
+    const l2 = document.querySelector("#l2");
+    if (l2) l2.textContent = `Độ phóng to (${S.mag.toFixed(2)}x)`;
+  } else if (r === "blur") {
+    const l3 = document.querySelector("#l3");
+    if (l3) l3.textContent = `Độ mờ kính (${S.blur}px)`;
+  } else if (r === "autoHideDelay") {
+    const l4 = document.querySelector("#l4");
+    if (l4) l4.textContent = `Thời gian chờ (${S.autoHideDelay} giây)`;
+  } else if (r === "mcWidth") {
+    const l5 = document.querySelector("#l5");
+    if (l5) l5.textContent = `Chiều rộng khung Nhân vật / Video (${S.mcWidth}px)`;
+  } else if (r === "npWidth") {
+    const l6 = document.querySelector("#l6");
+    if (l6) l6.textContent = `Chiều rộng khung Nhạc (${S.npWidth}px)`;
+  }
+  applyThemeTokens(S);
+  void safeEmit("settings:update", { [r]: val });
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    void toggleSettingsWindow(false);
+  }
+});
+
+void safeListen<DockSettings>("settings:sync", (next) => {
+  S = { ...next };
+  applyThemeTokens(S);
+  drawS();
+});
+
+void safeListen<{ scenes: SceneItem[]; active: number }>("scenes:sync", (data) => {
+  SCN = data.scenes;
+  sci = data.active;
+  if (activeTab === "widgets") drawS();
+});
+
+void safeListen<ShortcutItem[]>("shortcuts:sync", (list) => {
+  SC_LIST = list;
+  if (activeTab === "shortcuts") drawS();
+});
+
+void safeListen("settings:focus-shortcuts", () => {
+  activeTab = "shortcuts";
+  drawS();
+  document.querySelector<HTMLInputElement>("#m-name")?.focus();
+});
+
+void safeListen("settings:focus-apps", () => {
+  activeTab = "apps";
+  drawS();
+  if (!installedApps.length) void refreshInstalledApps();
+  document.querySelector<HTMLInputElement>("#ap-q")?.focus();
+});
+
+drawS();
+void refreshMonitors();
+void refreshAutostart();
+void safeEmit("settings:request");
