@@ -169,7 +169,7 @@ function render(): void {
       `<div class="isl-meta"><b>${esc(media.title || "Đang phát")}</b><span>${esc(media.artist || "Windows Media")}</span></div>` +
       `<div class="isl-face${popCls}" data-face="1" title="${esc(face.name)} (bấm để đổi)">${face.svg}</div>` +
       `</div>` +
-      `<div class="isl-top">` +
+      `<div class="isl-top row2">` +
       `<div class="isl-ctrls">` +
       `<button type="button" class="isl-btn" data-m="prev" title="Bài trước">${ICONS.p}</button>` +
       `<button type="button" class="isl-btn pp" data-m="toggle" title="Phát / Tạm dừng">${isPlaying ? ICONS.pause : ICONS.play}</button>` +
@@ -205,6 +205,7 @@ function render(): void {
 
 wrap.addEventListener("mouseenter", () => {
   window.clearTimeout(leaveTimer);
+  pill.classList.remove("closing");
   if (!expanded) {
     expanded = true;
     void setDynamicIsland(true, true);
@@ -216,11 +217,16 @@ wrap.addEventListener("mouseleave", () => {
   window.clearTimeout(leaveTimer);
   leaveTimer = window.setTimeout(() => {
     if (expanded) {
-      expanded = false;
-      void setDynamicIsland(true, false);
-      render();
+      pill.classList.add("closing");
+      window.setTimeout(() => {
+        if (!pill.classList.contains("closing")) return;
+        pill.classList.remove("closing");
+        expanded = false;
+        void setDynamicIsland(true, false);
+        render();
+      }, 140);
     }
-  }, 240);
+  }, 220);
 });
 
 pill.addEventListener("click", (e) => {
@@ -282,11 +288,19 @@ void safeListen<DockSettings>("settings:sync", (next) => {
 });
 
 void safeListen<MediaState>("media:sync", (next) => {
-  const prevKey = media ? `${media.hasSession}|${media.title}|${media.artist}|${media.playing}` : "";
-  const nextKey = `${next.hasSession}|${next.title}|${next.artist}|${next.playing}`;
+  const prevTrack = media ? `${media.hasSession}|${media.title}|${media.artist}` : "";
+  const nextTrack = `${next.hasSession}|${next.title}|${next.artist}`;
+  const prevKey = media ? `${prevTrack}|${media.playing}|${Boolean(media.coverDataUrl)}` : "";
+  const nextKey = `${nextTrack}|${next.playing}|${Boolean(next.coverDataUrl)}`;
   media = next;
   if (prevKey !== nextKey) {
     render();
+    if (prevTrack && prevTrack !== nextTrack) {
+      pill.classList.remove("track-in");
+      void pill.offsetWidth;
+      pill.classList.add("track-in");
+      window.setTimeout(() => pill.classList.remove("track-in"), 360);
+    }
   } else {
     updateProgressDom();
   }

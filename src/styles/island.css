@@ -1,11 +1,11 @@
-/* antiSky Dynamic Island — Top-Center Morphing Pill */
+/* antiSky Dynamic Island — Top-Center Spring Morphing Pill (Zero Outer Shadow Clip) */
 .isl-wrap {
   width: 100%;
   height: 100%;
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 2px 4px 4px;
+  padding: 0;
 }
 
 .isl-pill {
@@ -13,28 +13,32 @@
   width: 100%;
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(160deg, rgba(18, 22, 34, 0.94), rgba(8, 10, 16, 0.96));
+  background: linear-gradient(160deg, rgba(16, 20, 32, 0.94), rgba(7, 9, 14, 0.97));
   color: #f4f7ff;
   border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    0 8px 24px rgba(0, 0, 0, 0.55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
   overflow: hidden;
   display: flex;
   align-items: center;
   padding: 0 11px;
   gap: 8px;
-  transition: border-radius 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease, background 0.25s ease;
+  transform-origin: top center;
+  transition:
+    border-radius 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.22s ease,
+    background 0.28s ease,
+    opacity 0.16s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .isl-pill.playing {
-  border-color: color-mix(in srgb, var(--acc) 36%, rgba(255, 255, 255, 0.14));
+  border-color: color-mix(in srgb, var(--acc) 38%, rgba(255, 255, 255, 0.14));
   background: radial-gradient(
-      110% 130% at 15% 50%,
+      115% 135% at 14% 50%,
       color-mix(in srgb, var(--acc) 22%, transparent),
       transparent 60%
     ),
-    linear-gradient(160deg, rgba(16, 20, 32, 0.95), rgba(8, 10, 16, 0.97));
+    linear-gradient(160deg, rgba(14, 18, 30, 0.96), rgba(7, 9, 14, 0.98));
 }
 
 .isl-pill.expanded {
@@ -42,6 +46,58 @@
   padding: 10px 14px;
   align-items: center;
   gap: 12px;
+  animation: islSpringOpen 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.isl-pill.closing {
+  opacity: 0.78;
+  transform: scale(0.92, 0.84);
+}
+
+.isl-pill.track-in .isl-mid,
+.isl-pill.track-in .isl-mini-cv,
+.isl-pill.track-in .isl-info,
+.isl-pill.track-in .isl-cv-lg {
+  animation: islTrackSwap 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes islSpringOpen {
+  0% {
+    opacity: 0.82;
+    transform: scale(0.84, 0.62);
+    border-radius: 36px;
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.01, 1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1, 1);
+    border-radius: 24px;
+  }
+}
+
+@keyframes islTrackSwap {
+  0% {
+    opacity: 0;
+    transform: translateY(5px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes islStaggerIn {
+  0% {
+    opacity: 0;
+    transform: translateY(7px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 /* Compact row */
@@ -65,7 +121,7 @@
 }
 
 .isl-face.pop {
-  animation: islPop 0.34s cubic-bezier(0.22, 1, 0.36, 1), islFloat 2.8s ease-in-out 0.34s infinite;
+  animation: islPop 0.36s cubic-bezier(0.22, 1, 0.36, 1), islFloat 2.8s ease-in-out 0.36s infinite;
 }
 
 .isl-face svg {
@@ -75,13 +131,13 @@
 }
 
 .isl-face.lg {
-  width: 44px;
-  height: 44px;
+  width: 46px;
+  height: 46px;
 }
 
 .isl-face.lg svg {
-  width: 40px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
 }
 
 @keyframes islFloat {
@@ -90,8 +146,8 @@
 }
 
 @keyframes islPop {
-  0% { transform: scale(0.65) rotate(-10deg); opacity: 0.4; }
-  65% { transform: scale(1.16) rotate(4deg); opacity: 1; }
+  0% { transform: scale(0.62) rotate(-12deg); opacity: 0.35; }
+  65% { transform: scale(1.18) rotate(5deg); opacity: 1; }
   100% { transform: scale(1) rotate(0deg); }
 }
 
@@ -102,7 +158,6 @@
   overflow: hidden;
   flex: none;
   background: var(--ov);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
 }
 
 .isl-mini-cv img {
@@ -173,25 +228,26 @@
   50% { height: 15px; opacity: 1; }
 }
 
-/* Expanded Music Card */
+/* Expanded Music Card with Staggered Reveal */
 .isl-exp {
   width: 100%;
   height: 100%;
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 12px;
   min-width: 0;
 }
 
 .isl-cv-lg {
-  width: 64px;
-  height: 64px;
-  border-radius: 13px;
+  width: 66px;
+  height: 66px;
+  border-radius: 14px;
   overflow: hidden;
   flex: none;
   background: linear-gradient(140deg, var(--acc), #1e293b);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   position: relative;
+  animation: islStaggerIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) 0.03s both;
 }
 
 .isl-cv-lg img {
@@ -206,7 +262,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 
 .isl-top {
@@ -215,6 +271,11 @@
   justify-content: space-between;
   gap: 6px;
   min-width: 0;
+  animation: islStaggerIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both;
+}
+
+.isl-top.row2 {
+  animation-delay: 0.1s;
 }
 
 .isl-meta {
@@ -263,6 +324,7 @@
 
 .isl-btn:hover {
   background: rgba(255, 255, 255, 0.22);
+  transform: scale(1.08);
 }
 
 .isl-btn:active {
@@ -289,6 +351,7 @@
   font-size: 10px;
   color: #9ba8c4;
   font-variant-numeric: tabular-nums;
+  animation: islStaggerIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) 0.13s both;
 }
 
 .isl-track {
@@ -306,7 +369,6 @@
   width: 0%;
   background: var(--acc);
   border-radius: 999px;
-  box-shadow: 0 0 8px color-mix(in srgb, var(--acc) 70%, transparent);
   transition: width 0.25s linear;
 }
 
@@ -317,6 +379,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  animation: islStaggerIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) 0.06s both;
 }
 
 .isl-idle-time {

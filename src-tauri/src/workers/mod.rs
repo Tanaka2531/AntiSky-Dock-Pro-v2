@@ -160,7 +160,7 @@ pub fn spawn_all_workers(app: AppHandle) {
                 last_sig = sig;
                 let _ = app.emit("apps:sync", &apps);
             }
-            if is_eco_mode() {
+            if is_eco_mode() && !DYNAMIC_ISLAND_ON.load(Ordering::SeqCst) {
                 Duration::from_millis(6000)
             } else {
                 Duration::from_millis(2000)
@@ -200,7 +200,7 @@ pub fn spawn_all_workers(app: AppHandle) {
                 let _ = app.emit("audio:sync", &a);
             }
 
-            if is_eco_mode() {
+            if is_eco_mode() && !DYNAMIC_ISLAND_ON.load(Ordering::SeqCst) {
                 Duration::from_millis(6000)
             } else {
                 Duration::from_millis(2000)
