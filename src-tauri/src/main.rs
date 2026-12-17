@@ -2,7 +2,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[cfg(target_os = "windows")]
-fn acquire_single_instance_lock() -> Option<*mut core::ffi::c_void> {
+enum SingleInstanceStatus {
+    Acquired(*mut core::ffi::c_void),
+    AlreadyRunning,
+    /// If OS denied mutex creation for any unexpected reason, still allow app to launch.
+    FallbackAllow,
+}
+
+#[cfg(target_os = "windows")]
+fn acquire_single_instance_lock() -> SingleInstanceStatus {
     use windows::core::w;
     use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
 
@@ -16,23 +24,38 @@ fn acquire_single_instance_lock() -> Option<*mut core::ffi::c_void> {
     }
 
     unsafe {
+        // Use Local\ namespace so standard (non-admin) Windows users ALWAYS succeed
         let handle = CreateMutexW(
             core::ptr::null(),
             0,
-            w!("Global\\antiSky_Dock_SingleInstance_v1").as_ptr(),
+            w!("Local\\antiSky_Dock_SingleInstance_v1").as_ptr(),
         );
-        if handle.is_null() || GetLastError() == ERROR_ALREADY_EXISTS {
-            return None;
+        if handle.is_null() {
+            return SingleInstanceStatus::FallbackAllow;
         }
-        Some(handle)
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            // Wake existing Dock window if it's already running
+            use windows::Win32::UI::WindowsAndMessaging::{
+                FindWindowW, SetForegroundWindow, ShowWindow, SW_SHOW,
+            };
+            if let Ok(hwnd) = FindWindowW(None, w!("antiSky Dock")) {
+                if !hwnd.0.is_null() {
+                    let _ = ShowWindow(hwnd, SW_SHOW);
+                    let _ = SetForegroundWindow(hwnd);
+                }
+            }
+            return SingleInstanceStatus::AlreadyRunning;
+        }
+        SingleInstanceStatus::Acquired(handle)
     }
 }
 
 fn main() {
     #[cfg(target_os = "windows")]
     let _instance_guard = match acquire_single_instance_lock() {
-        Some(h) => h,
-        None => return, // Another antiSky Dock instance is already running
+        SingleInstanceStatus::Acquired(h) => Some(h),
+        SingleInstanceStatus::FallbackAllow => None,
+        SingleInstanceStatus::AlreadyRunning => return,
     };
 
     antisky_dock_lib::run();
