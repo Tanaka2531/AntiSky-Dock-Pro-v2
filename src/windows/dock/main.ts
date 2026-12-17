@@ -365,7 +365,7 @@ function applyAll(fromRemote = false): void {
       ) === 1);
 
   shell.classList.toggle("pinned", Boolean(S.pinnedBar));
-  dock.className = `dock l-${effLayout}${S.pinnedBar ? " pinned" : ""}${isSingleRow ? " single-row" : ""}`;
+  dock.className = `dock l-${effLayout}${S.pinnedBar ? " pinned" : ""}${isSingleRow ? " single-row" : ""}${S.compactControls ? " compact-ctl" : ""}`;
   dock.style.setProperty("--s", `${S.size}px`);
 
   applyThemeTokens(S);
@@ -441,6 +441,14 @@ dock.addEventListener("click", (e) => {
   const b = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-c]");
   if (!b) return;
   const c = b.dataset.c;
+  const ctlEl = $("#ctl");
+  if (c === "more") {
+    ctlEl.classList.toggle("menu-open");
+    b.classList.toggle("on", ctlEl.classList.contains("menu-open"));
+    return;
+  }
+  ctlEl.classList.remove("menu-open");
+  $("#cb-more")?.classList.remove("on");
   if (c === "off") {
     if (layoutEngine.isEditMode()) setEditMode(false);
     hideDockSmoothly();
@@ -530,6 +538,10 @@ compDrawer.addEventListener("click", (e) => {
 
 document.addEventListener("mousedown", (e) => {
   const t = e.target as HTMLElement | null;
+  if (!t?.closest("#ctl")) {
+    $("#ctl")?.classList.remove("menu-open");
+    $("#cb-more")?.classList.remove("on");
+  }
   if (
     compDrawer.classList.contains("s") &&
     !t?.closest("#comp-drawer") &&
@@ -612,6 +624,13 @@ void safeListen<{ label: string; open: boolean }>("popup:visibility", ({ label, 
 void safeListen<boolean>("dock:fullscreen-state", (hidden) => {
   fsm.setFullscreenHidden(hidden);
   mediaCharWidget.setEcoPaused(hidden);
+});
+
+void safeListen<boolean>("dock:lock-state", (locked) => {
+  mediaCharWidget.setEcoPaused(locked);
+  if (locked) {
+    mediaCharWidget.pauseYouTubeIfIdle();
+  }
 });
 
 void safeListen("dock:restore", async () => {

@@ -27,6 +27,7 @@ pub static WATCHDOG_SPAWNED: AtomicBool = AtomicBool::new(false);
 pub static FULLSCREEN_AUTO_HIDE: AtomicBool = AtomicBool::new(true);
 pub static DOCK_IS_OFF: AtomicBool = AtomicBool::new(false);
 pub static DOCK_IS_ECO: AtomicBool = AtomicBool::new(false);
+pub static DOCK_IS_LOCKED: AtomicBool = AtomicBool::new(false);
 pub static HIDE_TASKBAR_ONLY: AtomicBool = AtomicBool::new(false);
 pub static PINNED_BAR_ON: AtomicBool = AtomicBool::new(false);
 pub static ACTIVE_MONITOR_IDX: AtomicUsize = AtomicUsize::new(0);
@@ -58,7 +59,9 @@ pub fn is_dock_off() -> bool {
 }
 
 pub fn is_eco_mode() -> bool {
-    DOCK_IS_OFF.load(Ordering::SeqCst) || DOCK_IS_ECO.load(Ordering::SeqCst)
+    DOCK_IS_OFF.load(Ordering::SeqCst)
+        || DOCK_IS_ECO.load(Ordering::SeqCst)
+        || DOCK_IS_LOCKED.load(Ordering::SeqCst)
 }
 
 pub fn reset_last_dock_geo() {

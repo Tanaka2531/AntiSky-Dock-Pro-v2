@@ -213,6 +213,7 @@
 
 /* Control Strip */
 .ctl {
+  position: relative;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -221,9 +222,53 @@
   padding-left: 2px;
 }
 
+.ctl-items {
+  display: contents;
+}
+
+.ctl-more {
+  display: none;
+}
+
+/* Compact Controls Mode: collapse all 5 action buttons into a single ⋯ button with upward Liquid Glass popover */
+.dock.compact-ctl .ctl-items {
+  display: none;
+}
+
+.dock.compact-ctl .ctl-more {
+  display: grid;
+}
+
+.dock.compact-ctl .ctl.menu-open .ctl-items {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--cd);
+  border: 1px solid var(--bd);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  animation: ctxPop 0.14s ease-out;
+}
+
+:root[data-orient="horizontal"] .dock.compact-ctl .ctl.menu-open .ctl-items {
+  flex-direction: row;
+  bottom: auto;
+  top: 50%;
+  left: auto;
+  right: calc(100% + 6px);
+  transform: translateY(-50%);
+}
+
 /* In single-row horizontal mode, use a compact 2×2 button grid so it never stretches or clips the row */
-:root[data-orient="horizontal"] .dock.l-row .ctl,
-:root[data-orient="horizontal"] .dock.single-row .ctl {
+:root[data-orient="horizontal"] .dock.l-row:not(.compact-ctl) .ctl,
+:root[data-orient="horizontal"] .dock.single-row:not(.compact-ctl) .ctl {
   display: grid;
   grid-template-columns: repeat(2, 28px);
   align-content: center;

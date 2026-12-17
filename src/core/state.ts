@@ -78,6 +78,7 @@ export interface DockSettings {
   autoHideFullscreen: boolean;
   autoHideOnSwitch: boolean;
   autoCheckUpdate: boolean;
+  compactControls: boolean;
   githubRepo: string;
   monitorIndex: number;
   mcSide: "left" | "right";
@@ -421,6 +422,7 @@ export const DEFAULT_SETTINGS: DockSettings = {
   autoHideFullscreen: true,
   autoHideOnSwitch: false,
   autoCheckUpdate: true,
+  compactControls: false,
   githubRepo: "antisky-stack/AntiSky-dock",
   monitorIndex: 0,
   mcSide: "left",

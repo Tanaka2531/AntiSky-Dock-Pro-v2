@@ -108,7 +108,7 @@ export class GeometrySync {
     const clkW = S.showClock ? 186 : 0;
     const appsW = appCount * iconStep + 34;
     const npW = S.np && this.src.hasActiveMedia() ? 248 : 0;
-    const ctlW = 136;
+    const ctlW = S.compactControls ? 44 : 136;
     const gaps = 58;
     const total = clkW + appsW + npW + ctlW + gaps;
     return Math.max(460, Math.ceil(total / 16) * 16);
@@ -120,7 +120,7 @@ export class GeometrySync {
     const clkH = S.showClock ? 202 : 0; // Time + 5 stacked system buttons (Tray, Start, WiFi, TaskMgr, Lang)
     const appsH = (appCount + 1) * iconStep + 22; // Running/pinned apps + '+' button + card padding
     const npH = S.np && this.src.hasActiveMedia() ? 62 : 0;
-    const ctlH = 212; // 5 control buttons (power, pin, collapse, edit, settings) + gaps
+    const ctlH = S.compactControls ? 44 : 212; // 1 compact button or 5 control buttons + gaps
     const gaps = 64;
     const total = clkH + appsH + npH + ctlH + gaps;
     return Math.max(420, Math.ceil(total / 16) * 16);
@@ -159,7 +159,7 @@ export class GeometrySync {
       }
     }
 
-    const sig = `${Math.round(height)}|${Math.round(width ?? 0)}|${S.pos}|${isMini}|${S.monitorIndex}|${S.widthMode}|${S.pinnedBar}|${this.src.isEditMode()}`;
+    const sig = `${Math.round(height)}|${Math.round(width ?? 0)}|${S.pos}|${isMini}|${S.monitorIndex}|${S.widthMode}|${S.pinnedBar}|${S.compactControls}|${this.src.isEditMode()}`;
     if (!force && sig === this.lastSig) {
       if (this.pendingReveal) this.finishReveal();
       return;

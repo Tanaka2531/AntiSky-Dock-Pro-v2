@@ -1,7 +1,7 @@
 use crate::core::window_manager::enforce_z_order;
 use crate::storage;
 use crate::win;
-use crate::win::audio::AudioState;
+use crate::win::audio::{AppAudioSession, AudioState};
 use crate::win::media::MediaState;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -54,6 +54,24 @@ pub async fn toggle_mute(app: AppHandle) -> Result<AudioState, String> {
         .map_err(|e| e.to_string())??;
     let _ = app.emit("audio:sync", &st);
     Ok(st)
+}
+
+#[tauri::command]
+pub async fn list_audio_sessions() -> Vec<AppAudioSession> {
+    tauri::async_runtime::spawn_blocking(win::audio::list_audio_sessions)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub async fn set_app_volume(
+    app_name: String,
+    volume: u32,
+    muted: Option<bool>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || win::audio::set_app_volume(&app_name, volume, muted))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

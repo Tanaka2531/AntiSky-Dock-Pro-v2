@@ -187,6 +187,7 @@ function renderTabBody(): string {
       `<button class="sb${S.pos === "right" ? " on" : ""}" data-pos="right">Phải</button>` +
       `</span></div>` +
       `<div class="rw">Tùy chỉnh bố cục trực tiếp (kéo thả & đổi size)<span><button class="sb on" data-ed-go="1">✎ Sửa bố cục</button> <button class="sb" data-ed-rst="1">↺ Đặt lại</button></span></div>` +
+      tg("compactControls", "Thu gọn 5 nút điều khiển (Nguồn/Ghim/Thu nhỏ/Sửa/Cài đặt) thành 1 nút (⋯)") +
       `<div class="rw">Độ dài Dock<span><button class="sb${S.widthMode === "compact" ? " on" : ""}" data-wm="compact">Chuẩn</button> <button class="sb${S.widthMode === "wide" ? " on" : ""}" data-wm="wide">Rộng 88%</button> <button class="sb${S.widthMode === "full" ? " on" : ""}" data-wm="full">Full</button></span></div>` +
       (S.pos === "left" || S.pos === "right"
         ? `<div class="rw"><span id="l7">Chiều rộng thanh dọc (${S.verticalWidth || 310}px)</span><input type="range" min="210" max="500" step="10" value="${S.verticalWidth || 310}" data-r="verticalWidth"></div>`
@@ -223,7 +224,7 @@ function renderTabBody(): string {
       `<div class="rw">Tìm nhanh Spotlight (Alt+Space)<button class="sb" data-ln="1">Mở thử</button></div>` +
       `<h3>Cập nhật phần mềm (GitHub Releases)</h3>` +
       tg("autoCheckUpdate", "Tự động kiểm tra bản mới khi mở Dock") +
-      `<div class="rw"><span>Phiên bản hiện tại: <b>v${esc(updateResult?.currentVersion || "1.2.0")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
+      `<div class="rw"><span>Phiên bản hiện tại: <b>v${esc(updateResult?.currentVersion || "1.3.0")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
       `<span><button class="sb${updateChecking ? "" : " on"}" data-upd-chk="1"${updateChecking ? " disabled" : ""}>${updateChecking ? "⏳ Đang kiểm tra…" : "🔍 Kiểm tra cập nhật"}</button></span></div>` +
       (updateError
         ? `<div class="rw"><span style="color:#ff8f8f">${esc(updateError)}</span></div>`

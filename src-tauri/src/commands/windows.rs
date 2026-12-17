@@ -1,6 +1,6 @@
 use crate::core::state::ACTIVE_MONITOR_IDX;
 use crate::core::window_manager::{
-    bring_popup_above_dock, compute_anchored_popup_pos, enforce_z_order,
+    bring_popup_above_dock, compute_anchored_popup_pos, enforce_z_order, ensure_popup_window,
     get_monitor_metrics_by_index, position_and_show_settings,
 };
 use crate::win;
@@ -38,7 +38,15 @@ pub fn toggle_settings_window(app: AppHandle, open: Option<bool>) -> Result<(), 
 
 #[tauri::command]
 pub fn toggle_launcher_window(app: AppHandle, open: Option<bool>) -> Result<(), String> {
-    let Some(win) = app.get_webview_window("launcher") else {
+    if open == Some(false) {
+        if let Some(win) = app.get_webview_window("launcher") {
+            let _ = win.hide();
+            enforce_z_order(&app);
+        }
+        let _ = app.emit("popup:visibility", serde_json::json!({ "label": "launcher", "open": false }));
+        return Ok(());
+    }
+    let Some(win) = ensure_popup_window(&app, "launcher") else {
         return Ok(());
     };
     let should_open = match open {
@@ -46,7 +54,14 @@ pub fn toggle_launcher_window(app: AppHandle, open: Option<bool>) -> Result<(), 
         None => !win.is_visible().unwrap_or(false),
     };
     if should_open {
-        let _ = win.center();
+        let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+        let m = get_monitor_metrics_by_index(&app, mon_idx);
+        let lw = (600.0 * m.scale).round() as u32;
+        let lh = (420.0 * m.scale).round() as u32;
+        let lx = m.x + ((m.w - lw as i32) / 2).max(8);
+        let ly = m.y + ((m.h - lh as i32) / 3).max(24);
+        let _ = win.set_size(PhysicalSize::new(lw, lh));
+        let _ = win.set_position(PhysicalPosition::new(lx, ly));
         let _ = win.show();
         let _ = win.set_focus();
         bring_popup_above_dock(&app, &win, true);
@@ -67,7 +82,15 @@ pub fn toggle_calendar_window(
     pos: String,
     open: Option<bool>,
 ) -> Result<(), String> {
-    let Some(cal) = app.get_webview_window("calendar") else {
+    if open == Some(false) {
+        if let Some(cal) = app.get_webview_window("calendar") {
+            let _ = cal.hide();
+            enforce_z_order(&app);
+        }
+        let _ = app.emit("popup:visibility", serde_json::json!({ "label": "calendar", "open": false }));
+        return Ok(());
+    }
+    let Some(cal) = ensure_popup_window(&app, "calendar") else {
         return Ok(());
     };
     let should_open = match open {
@@ -82,7 +105,13 @@ pub fn toggle_calendar_window(
         return Ok(());
     }
 
-    let cal_size = cal.outer_size().unwrap_or(PhysicalSize::new(332, 440));
+    let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+    let m = get_monitor_metrics_by_index(&app, mon_idx);
+    let cal_size = PhysicalSize::new(
+        (332.0 * m.scale).round() as u32,
+        (440.0 * m.scale).round() as u32,
+    );
+    let _ = cal.set_size(cal_size);
     if let Some(target_pos) =
         compute_anchored_popup_pos(&app, cal_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, false)
     {
@@ -122,7 +151,13 @@ pub fn show_tab_preview(
         },
     );
 
-    let pv_size = pv.outer_size().unwrap_or(PhysicalSize::new(290, 190));
+    let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+    let m = get_monitor_metrics_by_index(&app, mon_idx);
+    let pv_size = PhysicalSize::new(
+        (290.0 * m.scale).round() as u32,
+        (190.0 * m.scale).round() as u32,
+    );
+    let _ = pv.set_size(pv_size);
     if let Some(target_pos) =
         compute_anchored_popup_pos(&app, pv_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, true)
     {

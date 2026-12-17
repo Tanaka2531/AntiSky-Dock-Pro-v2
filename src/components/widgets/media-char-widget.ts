@@ -57,6 +57,13 @@ export class MediaCharWidget implements DockWidget {
     this.live2dInst?.refresh();
   }
 
+  public pauseYouTubeIfIdle(): void {
+    if (this.store.mediaFrame.mode === "yt" && this.currentYtId) {
+      this.sendYtCommand("pauseVideo");
+      this.ytLastPlaying = false;
+    }
+  }
+
   public onBrowserTabsChanged(): void {
     if (this.store.mediaFrame.mode === "yt" && !this.store.mediaFrame.yt && !this.ytManualInput) {
       const nextId = this.detectPlayingYouTubeId();

@@ -1,6 +1,6 @@
 use crate::core::logger::{log_error, log_info};
 use crate::core::state::{
-    is_dock_off, is_eco_mode, ACTIVE_MONITOR_IDX, FULLSCREEN_AUTO_HIDE,
+    is_dock_off, is_eco_mode, ACTIVE_MONITOR_IDX, DOCK_IS_LOCKED, FULLSCREEN_AUTO_HIDE,
 };
 use crate::core::window_manager::{enforce_z_order, get_monitor_metrics_by_index};
 use crate::storage::pinned::load_pinned_apps;
@@ -61,6 +61,33 @@ pub fn merge_running_and_pinned() -> Vec<DockAppEntry> {
     }
 
     result
+}
+
+#[cfg(target_os = "windows")]
+fn is_workstation_locked() -> bool {
+    #[link(name = "user32")]
+    extern "system" {
+        fn OpenInputDesktop(
+            dw_flags: u32,
+            f_inherit: i32,
+            dw_desired_access: u32,
+        ) -> *mut core::ffi::c_void;
+        fn CloseDesktop(h_desktop: *mut core::ffi::c_void) -> i32;
+    }
+    const DESKTOP_READOBJECTS: u32 = 0x0001;
+    unsafe {
+        let h = OpenInputDesktop(0, 0, DESKTOP_READOBJECTS);
+        if h.is_null() {
+            return true;
+        }
+        CloseDesktop(h);
+        false
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn is_workstation_locked() -> bool {
+    false
 }
 
 /// Runs a periodic worker safely: catches any panic so a Win32/COM glitch never kills antiSky Dock.
@@ -227,6 +254,15 @@ pub fn spawn_all_workers(app: AppHandle) {
             // keep Shell_TrayWnd hidden even if Windows Explorer tries to pop it back up!
             if win::taskbar::is_taskbar_hidden() {
                 win::taskbar::preserve_hidden_taskbar_now();
+            }
+
+            let locked = is_workstation_locked();
+            let prev_locked = DOCK_IS_LOCKED.swap(locked, Ordering::SeqCst);
+            if locked != prev_locked {
+                let _ = app.emit("dock:lock-state", locked);
+            }
+            if locked {
+                return Duration::from_millis(1200);
             }
 
             let cur_fg = get_external_foreground_hwnd();

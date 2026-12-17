@@ -298,6 +298,8 @@ pub fn run() {
             commands::media::get_audio_state,
             commands::media::set_master_volume,
             commands::media::toggle_mute,
+            commands::media::list_audio_sessions,
+            commands::media::set_app_volume,
             commands::media::get_brightness,
             commands::media::set_brightness,
             commands::media::save_media_file,
@@ -342,6 +344,42 @@ pub fn run() {
             if win::taskbar::is_taskbar_hidden() {
                 win::taskbar::restore_windows_taskbar();
             }
+        }
+        RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }),
+            ..
+        } if label == "dock" => {
+            let app_c = _app_handle.clone();
+            tauri::async_runtime::spawn(async move {
+                for p in paths {
+                    let ext = p
+                        .extension()
+                        .and_then(|s| s.to_str())
+                        .map(|s| s.to_ascii_lowercase())
+                        .unwrap_or_default();
+                    if ext == "exe" || ext == "lnk" {
+                        let name = p
+                            .file_stem()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("App")
+                            .to_string();
+                        let path_str = p.to_string_lossy().to_string();
+                        if commands::apps::pin_app(app_c.clone(), name.clone(), path_str)
+                            .await
+                            .is_ok()
+                        {
+                            let _ = app_c.emit(
+                                "app:ctx-toast",
+                                serde_json::json!({
+                                    "title": "📌 Đã ghim lên Dock",
+                                    "body": name
+                                }),
+                            );
+                        }
+                    }
+                }
+            });
         }
         RunEvent::WindowEvent {
             label,

@@ -145,6 +145,21 @@ export function toggleMute(): Promise<AudioState | undefined> {
   return safeInvoke<AudioState>("toggle_mute");
 }
 
+export interface AppAudioSession {
+  pid: number;
+  name: string;
+  volume: number;
+  muted: boolean;
+}
+
+export function listAudioSessions(): Promise<AppAudioSession[] | undefined> {
+  return safeInvoke<AppAudioSession[]>("list_audio_sessions");
+}
+
+export function setAppVolume(appName: string, volume: number, muted?: boolean): Promise<void> {
+  return safeInvoke("set_app_volume", { appName, volume, muted: muted ?? null });
+}
+
 export function getBrightness(): Promise<number | undefined> {
   return safeInvoke<number>("get_brightness");
 }
