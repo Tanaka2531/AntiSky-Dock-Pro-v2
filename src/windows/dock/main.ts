@@ -661,15 +661,29 @@ void safeListen<SystemStats>("sysinfo:sync", (st) => sysInfoWidget.setRealStats(
 void safeListen<SystemStatus>("status:sync", (st) => clockWidget.setSystemStatus(st));
 void safeListen<string>("clipboard:new", (text) => clipboardWidget.addEntry(text));
 
-void safeListen<{ browser?: string; tabs?: TabItem[] }>("browser:tabs", (payload) => {
-  if (Array.isArray(payload.tabs)) tabsWidget.setBrowserTabs(payload.browser, payload.tabs);
-});
+void safeListen<{ browser?: string; clientId?: number; tabs?: TabItem[] }>(
+  "browser:tabs",
+  (payload) => {
+    if (Array.isArray(payload.tabs)) {
+      tabsWidget.setBrowserTabs(payload.browser, payload.tabs, payload.clientId);
+    }
+  }
+);
 
-void safeListen<{ tabId?: number; dataUrl?: string }>("browser:preview", (payload) => {
-  if (typeof payload.tabId === "number" && payload.dataUrl) {
-    tabsWidget.setTabPreview(payload.tabId, payload.dataUrl);
+void safeListen<{ clientId?: number }>("browser:disconnect", (payload) => {
+  if (typeof payload.clientId === "number") {
+    tabsWidget.removeBrowserClient(payload.clientId);
   }
 });
+
+void safeListen<{ tabId?: number; clientId?: number; dataUrl?: string }>(
+  "browser:preview",
+  (payload) => {
+    if (typeof payload.tabId === "number" && payload.dataUrl) {
+      tabsWidget.setTabPreview(payload.tabId, payload.dataUrl, payload.clientId);
+    }
+  }
+);
 
 void safeListen<CalendarState>("calendar:update", (nextCal) => {
   store.calendar.notes = nextCal.notes;

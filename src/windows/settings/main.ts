@@ -221,7 +221,7 @@ function renderTabBody(): string {
       `<div class="rw">Tìm nhanh Spotlight (Alt+Space)<button class="sb" data-ln="1">Mở thử</button></div>` +
       `<h3>Cập nhật phần mềm (GitHub Releases)</h3>` +
       tg("autoCheckUpdate", "Tự động kiểm tra bản mới khi mở Dock") +
-      `<div class="rw"><span>Phiên bản hiện tại: <b>v${esc(updateResult?.currentVersion || "1.1.0")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
+      `<div class="rw"><span>Phiên bản hiện tại: <b>v${esc(updateResult?.currentVersion || "1.1.1")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
       `<span><button class="sb${updateChecking ? "" : " on"}" data-upd-chk="1"${updateChecking ? " disabled" : ""}>${updateChecking ? "⏳ Đang kiểm tra…" : "🔍 Kiểm tra cập nhật"}</button></span></div>` +
       (updateError
         ? `<div class="rw"><span style="color:#ff8f8f">${esc(updateError)}</span></div>`

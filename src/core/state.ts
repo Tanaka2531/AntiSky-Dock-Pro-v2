@@ -176,6 +176,8 @@ export interface PersistedAppState {
 export interface TabItem {
   id?: number;
   windowId?: number;
+  clientId?: number;
+  browser?: string;
   title: string;
   url: string;
   color: string;

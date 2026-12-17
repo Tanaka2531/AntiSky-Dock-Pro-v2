@@ -18,6 +18,7 @@ export class TabsWidget implements DockWidget {
   public browserConnected = false;
   public browserLabel = "Chrome";
 
+  private tabsByClient = new Map<number, { browser: string; tabs: TabItem[] }>();
   private hdrEl: HTMLElement;
   private stripEl: HTMLElement;
 
@@ -42,7 +43,12 @@ export class TabsWidget implements DockWidget {
           const newIdx = Math.max(0, this.tabs.indexOf(keep));
           this.activeIndex = newIdx;
           if (this.browserConnected && keep.id !== undefined) {
-            void sendBrowserCommand({ cmd: "move", tabId: keep.id, index: newIdx });
+            void sendBrowserCommand({
+              cmd: "move",
+              clientId: keep.clientId,
+              tabId: keep.id,
+              index: newIdx,
+            });
           }
         }
         this.render();
@@ -54,10 +60,20 @@ export class TabsWidget implements DockWidget {
     this.render();
   }
 
-  public setBrowserTabs(browser: string | undefined, nextTabs: TabItem[]): void {
-    this.browserConnected = true;
-    if (browser) this.browserLabel = browser;
-    this.tabs.splice(0, this.tabs.length, ...nextTabs);
+  private rebuildMergedTabs(): void {
+    const merged: TabItem[] = [];
+    const browserNames: string[] = [];
+    for (const [cid, entry] of this.tabsByClient.entries()) {
+      if (entry.browser && !browserNames.includes(entry.browser)) {
+        browserNames.push(entry.browser);
+      }
+      for (const t of entry.tabs) {
+        merged.push({ ...t, clientId: cid, browser: t.browser || entry.browser });
+      }
+    }
+    this.browserConnected = this.tabsByClient.size > 0;
+    this.browserLabel = browserNames.length ? browserNames.join(" + ") : "Chrome";
+    this.tabs.splice(0, this.tabs.length, ...merged);
     const activeIdx = this.tabs.findIndex((t) => t.active);
     this.activeIndex =
       activeIdx >= 0 ? activeIdx : Math.min(this.activeIndex, Math.max(0, this.tabs.length - 1));
@@ -65,10 +81,36 @@ export class TabsWidget implements DockWidget {
     this.onTabsChanged();
   }
 
-  public setTabPreview(tabId: number, dataUrl: string): void {
-    const found = this.tabs.find((t) => t.id === tabId);
+  public setBrowserTabs(
+    browser: string | undefined,
+    nextTabs: TabItem[],
+    clientId?: number
+  ): void {
+    const cid = typeof clientId === "number" ? clientId : 0;
+    this.tabsByClient.set(cid, {
+      browser: browser || "Chrome",
+      tabs: nextTabs,
+    });
+    this.rebuildMergedTabs();
+  }
+
+  public removeBrowserClient(clientId: number): void {
+    if (this.tabsByClient.delete(clientId)) {
+      this.rebuildMergedTabs();
+    }
+  }
+
+  public setTabPreview(tabId: number, dataUrl: string, clientId?: number): void {
+    const found = this.tabs.find(
+      (t) => t.id === tabId && (clientId === undefined || t.clientId === clientId)
+    );
     if (found) {
       found.previewDataUrl = dataUrl;
+      if (found.clientId !== undefined) {
+        const entry = this.tabsByClient.get(found.clientId);
+        const orig = entry?.tabs.find((x) => x.id === tabId);
+        if (orig) orig.previewDataUrl = dataUrl;
+      }
       this.render();
     }
   }
@@ -78,7 +120,12 @@ export class TabsWidget implements DockWidget {
     this.activeIndex = (this.activeIndex + delta + this.tabs.length) % this.tabs.length;
     const chosen = this.tabs[this.activeIndex];
     if (this.browserConnected && chosen?.id !== undefined) {
-      void sendBrowserCommand({ cmd: "activate", tabId: chosen.id, windowId: chosen.windowId });
+      void sendBrowserCommand({
+        cmd: "activate",
+        clientId: chosen.clientId,
+        tabId: chosen.id,
+        windowId: chosen.windowId,
+      });
     }
     this.render();
   }
@@ -109,7 +156,12 @@ export class TabsWidget implements DockWidget {
       t.windowId !== undefined &&
       !t.previewDataUrl
     ) {
-      void sendBrowserCommand({ cmd: "capture", tabId: t.id, windowId: t.windowId });
+      void sendBrowserCommand({
+        cmd: "capture",
+        clientId: t.clientId,
+        tabId: t.id,
+        windowId: t.windowId,
+      });
     }
     const r = el.getBoundingClientRect();
     void showTabPreview(
@@ -153,7 +205,11 @@ export class TabsWidget implements DockWidget {
         const i = Number(x.dataset.x);
         const removed = this.tabs[i];
         if (this.browserConnected && removed?.id !== undefined) {
-          void sendBrowserCommand({ cmd: "close", tabId: removed.id });
+          void sendBrowserCommand({
+            cmd: "close",
+            clientId: removed.clientId,
+            tabId: removed.id,
+          });
         }
         this.tabs.splice(i, 1);
         if (this.activeIndex >= this.tabs.length) {
@@ -171,15 +227,21 @@ export class TabsWidget implements DockWidget {
       this.activeIndex = Number(t.dataset.i);
       const chosen = this.tabs[this.activeIndex];
       if (this.browserConnected && chosen?.id !== undefined) {
-        void sendBrowserCommand({ cmd: "activate", tabId: chosen.id, windowId: chosen.windowId });
-        const bl = this.browserLabel.toLowerCase();
+        void sendBrowserCommand({
+          cmd: "activate",
+          clientId: chosen.clientId,
+          tabId: chosen.id,
+          windowId: chosen.windowId,
+        });
+        const bl = (chosen.browser || this.browserLabel).toLowerCase();
         const browserApp = this.getRealApps().find(
           (a) =>
             a.running &&
             (a.name.toLowerCase().includes(bl) ||
-              a.path.toLowerCase().includes("chrome.exe") ||
-              a.path.toLowerCase().includes("msedge.exe") ||
-              a.path.toLowerCase().includes("brave.exe"))
+              (bl.includes("cốc") && a.path.toLowerCase().includes("browser.exe")) ||
+              (bl.includes("edge") && a.path.toLowerCase().includes("msedge.exe")) ||
+              (bl.includes("brave") && a.path.toLowerCase().includes("brave.exe")) ||
+              (bl.includes("chrome") && a.path.toLowerCase().includes("chrome.exe")))
         );
         if (browserApp?.hwnd) {
           void activateApp(browserApp.hwnd, browserApp.path, true);

@@ -5,8 +5,10 @@ const previewCache = new Map(); // tabId -> dataUrl
 
 function detectBrowserName() {
   const ua = navigator.userAgent || "";
+  if (ua.includes("coc_coc_browser")) return "Cốc Cốc";
   if (ua.includes("Edg/")) return "Edge";
   if (ua.includes("Brave")) return "Brave";
+  if (ua.includes("OPR/")) return "Opera";
   return "Chrome";
 }
 
@@ -55,7 +57,9 @@ async function captureActivePreview(windowId, tabId) {
 async function pushAllTabs() {
   if (!ws || ws.readyState !== WebSocket.OPEN) return;
   try {
-    const tabs = await chrome.tabs.query({ currentWindow: true });
+    // Query ALL windows of this browser (e.g. YouTube window + Work window)
+    const tabs = await chrome.tabs.query({});
+    const browserName = detectBrowserName();
     const mapped = tabs.map((t) => ({
       id: t.id,
       windowId: t.windowId,
@@ -63,12 +67,13 @@ async function pushAllTabs() {
       url: (t.url || "").replace(/^https?:\/\//, ""),
       favIconUrl: t.favIconUrl || null,
       active: Boolean(t.active),
+      browser: browserName,
       color: colorForUrl(t.url),
       previewDataUrl: previewCache.get(t.id) || null,
     }));
     sendJson({
       type: "tabs",
-      browser: detectBrowserName(),
+      browser: browserName,
       tabs: mapped,
     });
   } catch {
