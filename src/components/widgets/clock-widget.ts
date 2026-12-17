@@ -65,8 +65,14 @@ export class ClockWidget implements DockWidget {
       if (sysBtn) {
         e.stopPropagation();
         const k = sysBtn.dataset.sys;
-        if (k === "tray") void openTrayOverflow();
-        else if (k === "win") void openStartMenu();
+        if (k === "tray") {
+          const br = sysBtn.getBoundingClientRect();
+          void openTrayOverflow(
+            Math.round(br.left + br.width / 2),
+            Math.round(br.top + br.height / 2),
+            this.store.settings.pos
+          );
+        } else if (k === "win") void openStartMenu();
         else if (k === "wifi") void openWifiSettings();
         else if (k === "tm") void openTaskManager();
         else if (k === "lang") void switchInputLanguage();

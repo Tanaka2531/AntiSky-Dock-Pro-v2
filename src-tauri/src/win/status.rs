@@ -96,14 +96,22 @@ pub fn open_task_manager() -> Result<(), String> {
     Ok(())
 }
 
-/// Opens the native Windows System Tray Overflow popup (`^` hidden background icons).
+/// Opens the native Windows System Tray Overflow popup (`^` hidden background icons)
+/// and anchors it cleanly right beside the `^` button on the Dock!
 #[cfg(target_os = "windows")]
-pub fn open_tray_overflow() -> Result<(), String> {
+pub fn open_tray_overflow_at(
+    anchor: Option<(i32, i32)>,
+    edge: &str,
+    dock_rect: Option<(i32, i32, i32, i32)>,
+    mon_rect: Option<(i32, i32, i32, i32)>,
+) -> Result<(), String> {
     use windows::core::w;
-    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::Foundation::{LPARAM, RECT, WPARAM};
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
     use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, FindWindowW, IsWindowVisible, PostMessageW, SetForegroundWindow,
-        ShowWindow, SW_HIDE, SW_SHOW,
+        FindWindowExW, FindWindowW, GetWindowRect, IsWindowVisible, PostMessageW,
+        SetForegroundWindow, SetWindowPos, ShowWindow, HWND_TOPMOST, SWP_NOSIZE, SWP_SHOWWINDOW,
+        SW_HIDE, SW_SHOW,
     };
 
     const BM_CLICK: u32 = 0x00F5;
@@ -125,10 +133,53 @@ pub fn open_tray_overflow() -> Result<(), String> {
                         if let Ok(btn) = FindWindowExW(notify, None, w!("Button"), None) {
                             if !btn.0.is_null() {
                                 let _ = PostMessageW(btn, BM_CLICK, WPARAM(0), LPARAM(0));
-                                std::thread::sleep(std::time::Duration::from_millis(60));
+                                std::thread::sleep(std::time::Duration::from_millis(75));
                                 if let Ok(ov) = FindWindowW(w!("NotifyIconOverflowWindow"), None) {
                                     if !ov.0.is_null() {
-                                        let _ = ShowWindow(ov, SW_SHOW);
+                                        let dark: i32 = 1;
+                                        let _ = DwmSetWindowAttribute(
+                                            ov,
+                                            DWMWA_USE_IMMERSIVE_DARK_MODE,
+                                            &dark as *const i32 as *const _,
+                                            std::mem::size_of::<i32>() as u32,
+                                        );
+                                        let mut rc = RECT::default();
+                                        if GetWindowRect(ov, &mut rc).is_ok() {
+                                            let ow = (rc.right - rc.left).max(160);
+                                            let oh = (rc.bottom - rc.top).max(120);
+                                            if let (
+                                                Some((ax, ay)),
+                                                Some((dx, dy, dw, dh)),
+                                                Some((mx, my, mw, mh)),
+                                            ) = (anchor, dock_rect, mon_rect)
+                                            {
+                                                let gap = 8;
+                                                let pad = 8;
+                                                let (raw_x, raw_y) = match edge {
+                                                    "top" => (ax - ow / 2, dy + dh + gap),
+                                                    "left" => (dx + dw + gap, ay - oh / 2),
+                                                    "right" => (dx - ow - gap, ay - oh / 2),
+                                                    _ => (ax - ow / 2, dy - oh - gap),
+                                                };
+                                                let max_x = (mx + mw - ow - pad).max(mx + pad);
+                                                let max_y = (my + mh - oh - pad).max(my + pad);
+                                                let px = raw_x.clamp(mx + pad, max_x);
+                                                let py = raw_y.clamp(my + pad, max_y);
+                                                let _ = SetWindowPos(
+                                                    ov,
+                                                    HWND_TOPMOST,
+                                                    px,
+                                                    py,
+                                                    0,
+                                                    0,
+                                                    SWP_NOSIZE | SWP_SHOWWINDOW,
+                                                );
+                                            } else {
+                                                let _ = ShowWindow(ov, SW_SHOW);
+                                            }
+                                        } else {
+                                            let _ = ShowWindow(ov, SW_SHOW);
+                                        }
                                         let _ = SetForegroundWindow(ov);
                                     }
                                 }
@@ -175,6 +226,11 @@ pub fn open_task_manager() -> Result<(), String> {
 }
 
 #[cfg(not(target_os = "windows"))]
-pub fn open_tray_overflow() -> Result<(), String> {
+pub fn open_tray_overflow_at(
+    _anchor: Option<(i32, i32)>,
+    _edge: &str,
+    _dock_rect: Option<(i32, i32, i32, i32)>,
+    _mon_rect: Option<(i32, i32, i32, i32)>,
+) -> Result<(), String> {
     Ok(())
 }

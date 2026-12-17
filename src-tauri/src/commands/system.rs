@@ -91,10 +91,41 @@ pub async fn open_task_manager() -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn open_tray_overflow() -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(win::status::open_tray_overflow)
-        .await
-        .map_err(|e| e.to_string())?
+pub async fn open_tray_overflow(
+    app: AppHandle,
+    anchor_x: Option<f64>,
+    anchor_y: Option<f64>,
+    pos: Option<String>,
+) -> Result<(), String> {
+    use crate::core::state::{get_current_edge, ACTIVE_MONITOR_IDX};
+    use crate::core::window_manager::get_monitor_metrics_by_index;
+    use std::sync::atomic::Ordering;
+    use tauri::Manager;
+
+    let edge = pos.unwrap_or_else(get_current_edge);
+    let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+    let m = get_monitor_metrics_by_index(&app, mon_idx);
+    let mon_rect = Some((m.x, m.y, m.w, m.h));
+
+    let (dock_rect, anchor) = if let Some(dock) = app.get_webview_window("dock") {
+        let dp = dock.outer_position().ok();
+        let ds = dock.outer_size().ok();
+        if let (Some(p), Some(s)) = (dp, ds) {
+            let ax = p.x + (anchor_x.unwrap_or(0.0) * m.scale).round() as i32;
+            let ay = p.y + (anchor_y.unwrap_or(0.0) * m.scale).round() as i32;
+            (Some((p.x, p.y, s.width as i32, s.height as i32)), Some((ax, ay)))
+        } else {
+            (None, None)
+        }
+    } else {
+        (None, None)
+    };
+
+    tauri::async_runtime::spawn_blocking(move || {
+        win::status::open_tray_overflow_at(anchor, &edge, dock_rect, mon_rect)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
