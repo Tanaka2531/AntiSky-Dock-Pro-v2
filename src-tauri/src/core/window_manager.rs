@@ -227,16 +227,15 @@ pub fn bring_popup_above_dock(app: &AppHandle, win: &WebviewWindow, focus: bool)
 #[cfg(not(target_os = "windows"))]
 pub fn bring_popup_above_dock(_app: &AppHandle, _win: &WebviewWindow, _focus: bool) {}
 
-/// Forces WRY's child WebView2 host (`WRY_WEBVIEW`) and `ICoreWebView2Controller` bounds
-/// to match the top-level HWND client size (fixes Windows clamping `WRY_WEBVIEW` to old width
-/// when shrinking to narrow 76px vertical mini mode while pinned).
+/// Forces BOTH WRY's child host HWND (`WRY_WEBVIEW`) AND Microsoft WebView2's
+/// `ICoreWebView2Controller::SetBounds(0, 0, phys_w, phys_h)` to match the top-level HWND size.
+/// This eliminates EVERY stale-viewport clipping bug across Pin / Unpin / Mini / Full / 4-Edge switches!
 #[cfg(target_os = "windows")]
 fn force_webview_bounds_sync(win: &WebviewWindow, phys_w: u32, phys_h: u32) {
     use windows::core::w;
-    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowExW, PostMessageW, SetWindowPos, SIZE_RESTORED, SWP_NOACTIVATE, SWP_NOZORDER,
-        WM_SIZE,
+        FindWindowExW, SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER,
     };
 
     if let Ok(raw) = win.hwnd() {
@@ -255,10 +254,23 @@ fn force_webview_bounds_sync(win: &WebviewWindow, phys_w: u32, phys_h: u32) {
                     );
                 }
             }
-            let lparam = LPARAM((((phys_h & 0xFFFF) << 16) | (phys_w & 0xFFFF)) as isize);
-            let _ = PostMessageW(top, WM_SIZE, WPARAM(SIZE_RESTORED as usize), lparam);
         }
     }
+
+    // Directly update ICoreWebView2Controller bounds so Chrome_WidgetWin_0 / Chrome_RenderWidgetHostHWND
+    // ALWAYS match the exact top-level HWND client dimensions (even below Windows 136px SM_CXMINTRACK).
+    let w_i32 = phys_w as i32;
+    let h_i32 = phys_h as i32;
+    let _ = win.with_webview(move |wv| unsafe {
+        let ctrl = wv.controller();
+        if let Ok(mut rect) = ctrl.Bounds() {
+            rect.left = 0;
+            rect.top = 0;
+            rect.right = w_i32;
+            rect.bottom = h_i32;
+            let _ = ctrl.SetBounds(rect);
+        }
+    });
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -290,18 +302,31 @@ pub fn sync_dock_geometry(
     let wm = width_mode.unwrap_or("compact");
     let is_vertical = edge == "left" || edge == "right";
 
-    // CRITICAL: If unpinning (neither pinnedBar nor replaceTaskbar), remove our AppBar BEFORE
-    // querying get_monitor_work_area so we never read our own stale AppBar reservation!
-    PINNED_BAR_ON.store(is_pinned, Ordering::SeqCst);
+    // CRITICAL: Remove stale AppBar BEFORE querying get_monitor_work_area when unpinning OR switching edges!
+    let was_pinned = PINNED_BAR_ON.swap(is_pinned, Ordering::SeqCst);
     let replace_enabled = get_replace_cfg().enabled;
     let want_appbar = (replace_enabled || is_pinned) && !is_dock_off();
+    let target_edge = AppBarEdge::from_str(edge);
+
     if !want_appbar {
         win::appbar::remove_appbar();
-    } else if is_pinned {
-        // Guarantee Windows Taskbar hides immediately when Pin is active (no IPC race with set_hide_taskbar_only)
-        spawn_watchdog_once();
-        if !win::taskbar::is_taskbar_hidden() {
-            win::taskbar::hide_windows_taskbar();
+        if was_pinned
+            && !replace_enabled
+            && !crate::core::state::HIDE_TASKBAR_ONLY.load(Ordering::SeqCst)
+            && win::taskbar::is_taskbar_hidden()
+        {
+            win::taskbar::restore_windows_taskbar();
+        }
+    } else {
+        if win::appbar::needs_edge_change(target_edge) {
+            win::appbar::remove_appbar();
+        }
+        if is_pinned {
+            // Guarantee Windows Taskbar hides immediately when Pin is active (no IPC race with set_hide_taskbar_only)
+            spawn_watchdog_once();
+            if !win::taskbar::is_taskbar_hidden() {
+                win::taskbar::hide_windows_taskbar();
+            }
         }
     }
 

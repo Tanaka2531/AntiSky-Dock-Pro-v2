@@ -92,6 +92,12 @@ pub fn is_registered() -> bool {
     APPBAR_STATE.lock().unwrap_or_else(|e| e.into_inner()).registered
 }
 
+/// Returns true if an AppBar is currently registered on a DIFFERENT edge.
+pub fn needs_edge_change(edge: AppBarEdge) -> bool {
+    let st = APPBAR_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    st.registered && st.edge != edge
+}
+
 /// Returns true if an AppBar is currently registered on a different edge or with a different thickness (> 8px).
 pub fn needs_reposition(edge: AppBarEdge, thickness_px: i32) -> bool {
     let st = APPBAR_STATE.lock().unwrap_or_else(|e| e.into_inner());
