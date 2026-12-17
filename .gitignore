@@ -2,5 +2,7 @@ node_modules/
 dist/
 src-tauri/target/
 src-tauri/gen/
+release_v1/
 *.log
-
+.DS_Store
+Thumbs.db

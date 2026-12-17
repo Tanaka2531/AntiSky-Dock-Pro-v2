@@ -92,6 +92,10 @@ pub fn extract_icon_data_url(path: &str) -> Option<String> {
 
     let result = extract_icon_uncached(path);
     if let Ok(mut cache) = icon_cache().lock() {
+        // Keep icon cache bounded to 256 entries so long-running memory stays flat
+        if cache.len() >= 256 {
+            cache.clear();
+        }
         cache.insert(key, result.clone());
     }
     result

@@ -84,6 +84,18 @@ pub fn open_wifi_settings() -> Result<(), String> {
     crate::win::macros::run_macro("url", "ms-settings:network-wifi")
 }
 
+#[cfg(target_os = "windows")]
+pub fn open_task_manager() -> Result<(), String> {
+    use windows::core::w;
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    unsafe {
+        ShellExecuteW(None, w!("open"), w!("taskmgr.exe"), None, None, SW_SHOWNORMAL);
+    }
+    Ok(())
+}
+
 #[cfg(not(target_os = "windows"))]
 pub fn get_system_status() -> SystemStatus {
     SystemStatus {
@@ -104,5 +116,10 @@ pub fn switch_input_language() -> Result<(), String> {
 
 #[cfg(not(target_os = "windows"))]
 pub fn open_wifi_settings() -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn open_task_manager() -> Result<(), String> {
     Ok(())
 }

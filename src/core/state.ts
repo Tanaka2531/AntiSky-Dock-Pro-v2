@@ -1,14 +1,49 @@
 export type LayoutMode = "full" | "row" | "mini";
 export type ThemeMode = "night" | "light" | "graphite" | "aurora" | "dark-glass";
-export type DockPos = "top" | "bottom";
+export type DockPos = "top" | "bottom" | "left" | "right";
 export type AutoHideMode = "off" | "mini" | "line";
 export type DockWidthMode = "compact" | "wide" | "full";
 
+export type WidgetId =
+  | "mc"
+  | "clk"
+  | "apps"
+  | "tabs"
+  | "np"
+  | "sc"
+  | "wscn"
+  | "wsys"
+  | "wwx"
+  | "wvol"
+  | "wclip";
+
+export interface WidgetLayoutItem {
+  id: WidgetId;
+  order: number;
+  col: number; // 1..12 explicit grid column start (Horizontal profile)
+  row: number; // 1..4 explicit grid row start (Horizontal profile)
+  colSpan: number; // 1..12 in horizontal Bento Grid
+  rowSpan: number; // 1..2 in horizontal Bento Grid
+  minHeight?: number;
+}
+
+export interface VerticalWidgetItem {
+  id: WidgetId;
+  order: number;
+  spanFull: boolean; // spans 2 cols when verticalWidth >= 410
+  heightPx: number; // explicit height in vertical sidebar (64..340)
+}
+
+export type LayoutPresetId = "minimal" | "pro" | "dashboard";
+
 export interface DockSettings {
+  schemaVersion: number;
   layout: LayoutMode;
   th: ThemeMode;
   pos: DockPos;
   widthMode: DockWidthMode;
+  verticalWidth: number;
+  rowHeight: number;
   mcWidth: number;
   npWidth: number;
   size: number;
@@ -20,7 +55,7 @@ export interface DockSettings {
   sc: boolean;
   np: boolean;
   mc: boolean;
-  auto: boolean;
+  auto: boolean; // deprecated v1 flag, always kept in sync with autoHideMode !== "off"
   autoHideMode: AutoHideMode;
   autoHideDelay: number;
   wsys: boolean;
@@ -35,10 +70,15 @@ export interface DockSettings {
   pinnedBar: boolean;
   autoHideFullscreen: boolean;
   autoHideOnSwitch: boolean;
+  autoCheckUpdate: boolean;
+  githubRepo: string;
   monitorIndex: number;
   mcSide: "left" | "right";
-  panelSizes: Record<string, number>;
-  panelOrder: {
+  widgetLayout: WidgetLayoutItem[];
+  verticalLayout: VerticalWidgetItem[];
+  // Kept for backward compatibility with v1 backups
+  panelSizes?: Record<string, number>;
+  panelOrder?: {
     r1: string[];
     r2: string[];
     r3: string[];
@@ -202,11 +242,149 @@ export interface NotificationPayload {
   body: string;
 }
 
+export const DEFAULT_WIDGET_LAYOUT: WidgetLayoutItem[] = [
+  // Row 1 (12/12): mc (1..2, 2 rows) + clk (3..4) + apps (5..8) + tabs (9..12)
+  { id: "mc", order: 0, col: 1, row: 1, colSpan: 2, rowSpan: 2, minHeight: 168 },
+  { id: "clk", order: 1, col: 3, row: 1, colSpan: 2, rowSpan: 1, minHeight: 88 },
+  { id: "apps", order: 2, col: 5, row: 1, colSpan: 4, rowSpan: 1, minHeight: 92 },
+  { id: "tabs", order: 3, col: 9, row: 1, colSpan: 4, rowSpan: 1, minHeight: 96 },
+  // Row 2 (12/12): (mc occupies 1..2) + np (3..6) + sc (7..12)
+  { id: "np", order: 4, col: 3, row: 2, colSpan: 4, rowSpan: 1, minHeight: 86 },
+  { id: "sc", order: 5, col: 7, row: 2, colSpan: 6, rowSpan: 1, minHeight: 96 },
+  // Row 3 (12/12): wscn (1..2) + wsys (3..4) + wwx (5..7) + wvol (8..9) + wclip (10..12)
+  { id: "wscn", order: 6, col: 1, row: 3, colSpan: 2, rowSpan: 1, minHeight: 74 },
+  { id: "wsys", order: 7, col: 3, row: 3, colSpan: 2, rowSpan: 1, minHeight: 82 },
+  { id: "wwx", order: 8, col: 5, row: 3, colSpan: 3, rowSpan: 1, minHeight: 88 },
+  { id: "wvol", order: 9, col: 8, row: 3, colSpan: 2, rowSpan: 1, minHeight: 76 },
+  { id: "wclip", order: 10, col: 10, row: 3, colSpan: 3, rowSpan: 1, minHeight: 96 },
+];
+
+export const LAYOUT_PRESETS: Record<
+  LayoutPresetId,
+  {
+    visibility: Partial<DockSettings>;
+    items: WidgetLayoutItem[];
+  }
+> = {
+  minimal: {
+    visibility: {
+      layout: "full",
+      mc: false,
+      showClock: true,
+      showTabs: false,
+      np: true,
+      sc: false,
+      wscn: false,
+      wsys: false,
+      wwx: false,
+      wvol: true,
+      wclip: false,
+    },
+    items: [
+      { id: "clk", order: 0, col: 1, row: 1, colSpan: 2, rowSpan: 1, minHeight: 84 },
+      { id: "apps", order: 1, col: 3, row: 1, colSpan: 5, rowSpan: 1, minHeight: 92 },
+      { id: "np", order: 2, col: 8, row: 1, colSpan: 3, rowSpan: 1, minHeight: 84 },
+      { id: "wvol", order: 3, col: 11, row: 1, colSpan: 2, rowSpan: 1, minHeight: 76 },
+    ],
+  },
+  pro: {
+    visibility: {
+      layout: "full",
+      mc: true,
+      showClock: true,
+      showTabs: true,
+      np: true,
+      sc: true,
+      wscn: false,
+      wsys: true,
+      wwx: false,
+      wvol: true,
+      wclip: false,
+    },
+    items: [
+      { id: "mc", order: 0, col: 1, row: 1, colSpan: 2, rowSpan: 2, minHeight: 168 },
+      { id: "clk", order: 1, col: 3, row: 1, colSpan: 2, rowSpan: 1, minHeight: 88 },
+      { id: "apps", order: 2, col: 5, row: 1, colSpan: 4, rowSpan: 1, minHeight: 92 },
+      { id: "tabs", order: 3, col: 9, row: 1, colSpan: 4, rowSpan: 1, minHeight: 96 },
+      { id: "np", order: 4, col: 3, row: 2, colSpan: 3, rowSpan: 1, minHeight: 86 },
+      { id: "sc", order: 5, col: 6, row: 2, colSpan: 3, rowSpan: 1, minHeight: 96 },
+      { id: "wsys", order: 6, col: 9, row: 2, colSpan: 2, rowSpan: 1, minHeight: 82 },
+      { id: "wvol", order: 7, col: 11, row: 2, colSpan: 2, rowSpan: 1, minHeight: 76 },
+    ],
+  },
+  dashboard: {
+    visibility: {
+      layout: "full",
+      mc: true,
+      showClock: true,
+      showTabs: true,
+      np: true,
+      sc: true,
+      wscn: true,
+      wsys: true,
+      wwx: true,
+      wvol: true,
+      wclip: true,
+    },
+    items: DEFAULT_WIDGET_LAYOUT.map((i) => ({ ...i })),
+  },
+};
+
+export function cloneDefaultWidgetLayout(): WidgetLayoutItem[] {
+  return DEFAULT_WIDGET_LAYOUT.map((item) => ({ ...item }));
+}
+
+export const DEFAULT_VERTICAL_LAYOUT: VerticalWidgetItem[] = [
+  { id: "mc", order: 0, spanFull: true, heightPx: 168 },
+  { id: "clk", order: 1, spanFull: true, heightPx: 92 },
+  { id: "apps", order: 2, spanFull: true, heightPx: 112 },
+  { id: "tabs", order: 3, spanFull: true, heightPx: 96 },
+  { id: "np", order: 4, spanFull: true, heightPx: 88 },
+  { id: "wwx", order: 5, spanFull: false, heightPx: 92 },
+  { id: "wscn", order: 6, spanFull: false, heightPx: 82 },
+  { id: "wsys", order: 7, spanFull: false, heightPx: 86 },
+  { id: "wvol", order: 8, spanFull: false, heightPx: 78 },
+  { id: "sc", order: 9, spanFull: true, heightPx: 104 },
+  { id: "wclip", order: 10, spanFull: true, heightPx: 100 },
+];
+
+export function cloneDefaultVerticalLayout(): VerticalWidgetItem[] {
+  return DEFAULT_VERTICAL_LAYOUT.map((item) => ({ ...item }));
+}
+
+export function normalizeVerticalLayout(raw?: VerticalWidgetItem[]): VerticalWidgetItem[] {
+  const byId = new Map<WidgetId, VerticalWidgetItem>();
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (!item || !item.id) continue;
+      const def = DEFAULT_VERTICAL_LAYOUT.find((d) => d.id === item.id);
+      if (!def) continue;
+      byId.set(item.id, {
+        id: item.id,
+        order: typeof item.order === "number" ? item.order : def.order,
+        spanFull: typeof item.spanFull === "boolean" ? item.spanFull : def.spanFull,
+        heightPx: Math.max(60, Math.min(340, Math.round(item.heightPx || def.heightPx))),
+      });
+    }
+  }
+  for (const def of DEFAULT_VERTICAL_LAYOUT) {
+    if (!byId.has(def.id)) {
+      byId.set(def.id, { ...def });
+    }
+  }
+  return [...byId.values()]
+    .sort((a, b) => a.order - b.order)
+    .map((item, idx) => ({ ...item, order: idx }));
+}
+
 export const DEFAULT_SETTINGS: DockSettings = {
+  schemaVersion: 2,
   layout: "full",
   th: "night",
   pos: "bottom",
   widthMode: "compact",
+  verticalWidth: 310,
+  rowHeight: 92,
   mcWidth: 220,
   npWidth: 280,
   size: 46,
@@ -233,15 +411,82 @@ export const DEFAULT_SETTINGS: DockSettings = {
   pinnedBar: false,
   autoHideFullscreen: true,
   autoHideOnSwitch: false,
+  autoCheckUpdate: true,
+  githubRepo: "antisky-stack/AntiSky-dock",
   monitorIndex: 0,
   mcSide: "left",
-  panelSizes: {},
-  panelOrder: {
-    r1: ["clk", "apps", "tabs"],
-    r2: ["np", "sc", "r3"],
-    r3: ["wscn", "wsys", "wwx", "wvol", "wclip"],
-  },
+  widgetLayout: cloneDefaultWidgetLayout(),
+  verticalLayout: cloneDefaultVerticalLayout(),
 };
+
+export function normalizeWidgetLayout(raw?: WidgetLayoutItem[]): WidgetLayoutItem[] {
+  const byId = new Map<WidgetId, WidgetLayoutItem>();
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (!item || !item.id) continue;
+      const def = DEFAULT_WIDGET_LAYOUT.find((d) => d.id === item.id);
+      if (!def) continue;
+      const colSpan = Math.max(1, Math.min(12, Math.round(item.colSpan || def.colSpan)));
+      const rowSpan = Math.max(1, Math.min(2, Math.round(item.rowSpan || def.rowSpan)));
+      const rawCol = typeof item.col === "number" ? Math.round(item.col) : def.col;
+      const rawRow = typeof item.row === "number" ? Math.round(item.row) : def.row;
+      byId.set(item.id, {
+        id: item.id,
+        order: typeof item.order === "number" ? item.order : def.order,
+        col: Math.max(1, Math.min(13 - colSpan, rawCol)),
+        row: Math.max(1, Math.min(4, rawRow)),
+        colSpan,
+        rowSpan,
+        minHeight:
+          typeof item.minHeight === "number"
+            ? Math.max(56, Math.min(360, Math.round(item.minHeight)))
+            : def.minHeight,
+      });
+    }
+  }
+  for (const def of DEFAULT_WIDGET_LAYOUT) {
+    if (!byId.has(def.id)) {
+      byId.set(def.id, { ...def });
+    }
+  }
+  return [...byId.values()]
+    .sort((a, b) => a.order - b.order)
+    .map((item, idx) => ({ ...item, order: idx }));
+}
+
+export function migrateSettings(raw?: Partial<DockSettings> | null): DockSettings {
+  const merged: DockSettings = {
+    ...DEFAULT_SETTINGS,
+    ...(raw || {}),
+    schemaVersion: 2,
+    off: false,
+    col: false,
+  };
+
+  // Validate edge
+  if (!["top", "bottom", "left", "right"].includes(merged.pos)) {
+    merged.pos = "bottom";
+  }
+
+  // Strictly normalize autoHideMode so legacy `auto` flag NEVER causes phantom auto-collapse
+  if (!["off", "mini", "line"].includes(merged.autoHideMode)) {
+    merged.autoHideMode = raw?.auto ? "mini" : "off";
+  }
+  merged.auto = merged.autoHideMode !== "off";
+  if (merged.autoHideMode === "off") {
+    merged.autoHideOnSwitch = false;
+  }
+
+  merged.verticalWidth = Math.max(200, Math.min(520, Number(merged.verticalWidth) || 310));
+  merged.rowHeight = Math.max(68, Math.min(150, Number(merged.rowHeight) || 92));
+  merged.widgetLayout = normalizeWidgetLayout(raw?.widgetLayout);
+  merged.verticalLayout = normalizeVerticalLayout(raw?.verticalLayout);
+  return merged;
+}
+
+export function isVerticalEdge(pos: DockPos): boolean {
+  return pos === "left" || pos === "right";
+}
 
 export const INITIAL_APPS: AppItem[] = [
   { name: "Chrome", icon: "🌐", color: "#3b82f6", running: true },
@@ -352,6 +597,19 @@ export const INITIAL_SCENES: SceneItem[] = [
   },
 ];
 
+export const INITIAL_SHORTCUTS: ShortcutItem[] = [
+  { label: "Phát / Dừng nhạc", combo: "Alt+P", action: "play" },
+  { label: "Bài sau", combo: "Alt+ArrowRight", action: "next" },
+  { label: "Bài trước", combo: "Alt+ArrowLeft", action: "prev" },
+  { label: "Tab sau", combo: "Alt+]", action: "tnext" },
+  { label: "Tab trước", combo: "Alt+[", action: "tprev" },
+  { label: "Thu gọn dock", combo: "Alt+C", action: "col" },
+  { label: "Đổi cảnh", combo: "Alt+S", action: "scene" },
+  { label: "Tắt / bật tiếng", combo: "Alt+M", action: "mute" },
+  { label: "Mở lịch", combo: "Alt+L", action: "cal" },
+  { label: "Tìm nhanh (Spotlight)", combo: "Alt+Space", action: "launcher" },
+];
+
 export function pad(n: number): string {
   return String(n).padStart(2, "0");
 }
@@ -368,6 +626,7 @@ export function applyThemeTokens(s: DockSettings): void {
   const root = document.documentElement;
   root.dataset.th = s.th;
   root.dataset.pos = s.pos;
+  root.dataset.orient = isVerticalEdge(s.pos) ? "vertical" : "horizontal";
   root.classList.toggle("lg", s.lg);
   root.style.setProperty("--lb", `${s.blur}px`);
 }

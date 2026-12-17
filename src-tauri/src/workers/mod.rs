@@ -1,0 +1,281 @@
+use crate::core::logger::{log_error, log_info};
+use crate::core::state::{
+    is_dock_off, is_eco_mode, ACTIVE_MONITOR_IDX, FULLSCREEN_AUTO_HIDE,
+};
+use crate::core::window_manager::{enforce_z_order, get_monitor_metrics_by_index};
+use crate::storage::pinned::load_pinned_apps;
+use crate::win;
+use crate::win::windows_tracker::DockAppEntry;
+use std::collections::{HashMap, HashSet};
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager};
+
+pub fn merge_running_and_pinned() -> Vec<DockAppEntry> {
+    let running = win::windows_tracker::scan_running_windows();
+    let pinned = load_pinned_apps();
+
+    let mut run_by_id: HashMap<String, DockAppEntry> = running
+        .iter()
+        .cloned()
+        .map(|a| (a.id.clone(), a))
+        .collect();
+
+    let mut result: Vec<DockAppEntry> = Vec::new();
+    let mut seen = HashSet::<String>::new();
+
+    for mut app in running {
+        let is_pinned = pinned
+            .iter()
+            .any(|p| p.id.eq_ignore_ascii_case(&app.id) || p.name.eq_ignore_ascii_case(&app.name));
+        app.pinned = is_pinned;
+        seen.insert(app.id.clone());
+        result.push(app);
+    }
+
+    for p in pinned {
+        let key = p.id.to_ascii_lowercase();
+        let already_running = seen.contains(&key)
+            || result
+                .iter()
+                .any(|r| r.name.eq_ignore_ascii_case(&p.name) || r.path.eq_ignore_ascii_case(&p.path));
+        if already_running {
+            let _ = run_by_id.remove(&key);
+            continue;
+        }
+        let icon_data_url = win::windows_tracker::extract_icon_data_url(&p.path);
+        result.push(DockAppEntry {
+            id: key,
+            name: p.name.clone(),
+            path: p.path,
+            icon_data_url,
+            running: false,
+            active: false,
+            pinned: true,
+            hwnd: None,
+            window_count: 0,
+            title: p.name,
+            windows: Vec::new(),
+        });
+    }
+
+    result
+}
+
+/// Runs a periodic worker safely: catches any panic so a Win32/COM glitch never kills antiSky Dock.
+fn spawn_safe_loop<F>(name: &'static str, mut tick: F)
+where
+    F: FnMut() -> Duration + Send + 'static,
+{
+    std::thread::Builder::new()
+        .name(format!("worker-{name}"))
+        .spawn(move || loop {
+            let sleep_dur = match catch_unwind(AssertUnwindSafe(&mut tick)) {
+                Ok(d) => d,
+                Err(payload) => {
+                    let msg = if let Some(s) = payload.downcast_ref::<&str>() {
+                        (*s).to_string()
+                    } else if let Some(s) = payload.downcast_ref::<String>() {
+                        s.clone()
+                    } else {
+                        "unknown panic".to_string()
+                    };
+                    log_error(name, &format!("Worker panicked and recovered: {msg}"));
+                    Duration::from_secs(3)
+                }
+            };
+            std::thread::sleep(sleep_dur);
+        })
+        .ok();
+}
+
+#[cfg(target_os = "windows")]
+fn get_external_foreground_hwnd() -> Option<isize> {
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() {
+            return None;
+        }
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(fg, Some(&mut pid));
+        if pid == 0 || pid == std::process::id() {
+            return None;
+        }
+        Some(fg.0 as isize)
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn get_external_foreground_hwnd() -> Option<isize> {
+    None
+}
+
+pub fn spawn_all_workers(app: AppHandle) {
+    log_info("workers", "Starting all protected background workers");
+
+    // 1. Apps watcher (Eco-aware: 2s active, 6s eco)
+    {
+        let app = app.clone();
+        let mut last_sig = String::new();
+        spawn_safe_loop("apps", move || {
+            if is_dock_off() {
+                return Duration::from_millis(4000);
+            }
+            let apps = merge_running_and_pinned();
+            let sig: String = apps
+                .iter()
+                .map(|a| format!("{}|{}|{}|{};", a.id, a.running as u8, a.active as u8, a.window_count))
+                .collect();
+            if sig != last_sig {
+                last_sig = sig;
+                let _ = app.emit("apps:sync", &apps);
+            }
+            if is_eco_mode() {
+                Duration::from_millis(6000)
+            } else {
+                Duration::from_millis(2000)
+            }
+        });
+    }
+
+    // 2. Media & Audio watcher (Eco-aware: 2s active, 6s eco)
+    {
+        let app = app.clone();
+        let mut last_media_sig = String::new();
+        let mut last_audio_sig = String::new();
+        spawn_safe_loop("media-audio", move || {
+            if is_dock_off() {
+                return Duration::from_millis(4000);
+            }
+            let m = win::media::get_media_state();
+            let msig = format!(
+                "{}|{}|{}|{}|{}|{}|{}",
+                m.has_session as u8,
+                m.title,
+                m.artist,
+                m.playing as u8,
+                m.position,
+                m.duration,
+                m.cover_data_url.is_some() as u8
+            );
+            if msig != last_media_sig {
+                last_media_sig = msig;
+                let _ = app.emit("media:sync", &m);
+            }
+
+            let a = win::audio::get_audio_state();
+            let asig = format!("{}|{}", a.volume, a.muted as u8);
+            if asig != last_audio_sig {
+                last_audio_sig = asig;
+                let _ = app.emit("audio:sync", &a);
+            }
+
+            if is_eco_mode() {
+                Duration::from_millis(6000)
+            } else {
+                Duration::from_millis(2000)
+            }
+        });
+    }
+
+    // 3. Sysinfo & System Status watcher (Eco-aware: 2.5s active, 7s eco)
+    {
+        let app = app.clone();
+        let mut mon = win::sysinfo::SysMonitor::new();
+        spawn_safe_loop("sysinfo", move || {
+            if is_dock_off() {
+                return Duration::from_millis(5000);
+            }
+            let stats = mon.sample();
+            let _ = app.emit("sysinfo:sync", &stats);
+            let st = win::status::get_system_status();
+            let _ = app.emit("status:sync", &st);
+
+            if is_eco_mode() {
+                Duration::from_millis(7000)
+            } else {
+                Duration::from_millis(2500)
+            }
+        });
+    }
+
+    // 4. Clipboard watcher (lightweight sequence check)
+    {
+        let app = app.clone();
+        let mut last_seq = win::clipboard::get_clipboard_sequence();
+        spawn_safe_loop("clipboard", move || {
+            let seq = win::clipboard::get_clipboard_sequence();
+            if seq != last_seq {
+                last_seq = seq;
+                if let Some(text) = win::clipboard::read_clipboard_text() {
+                    let _ = app.emit("clipboard:new", text);
+                }
+            }
+            Duration::from_millis(800)
+        });
+    }
+
+    // 5. Fullscreen, Foreground Switch & Built-in Taskbar Eliminator Guard (400ms)
+    {
+        let app = app.clone();
+        let mut hidden_for_fs = false;
+        let mut last_ext_fg: Option<isize> = get_external_foreground_hwnd();
+        spawn_safe_loop("fullscreen", move || {
+            // Built-in Taskbar Eliminator Guard: if user enabled hide taskbar in antiSky Dock,
+            // keep Shell_TrayWnd hidden even if Windows Explorer tries to pop it back up!
+            if win::taskbar::is_taskbar_hidden() {
+                win::taskbar::preserve_hidden_taskbar_now();
+            }
+
+            let cur_fg = get_external_foreground_hwnd();
+            if cur_fg.is_some() && cur_fg != last_ext_fg {
+                last_ext_fg = cur_fg;
+                if !is_dock_off() {
+                    let _ = app.emit("window:switched", ());
+                }
+            }
+
+            if !FULLSCREEN_AUTO_HIDE.load(Ordering::SeqCst) || is_dock_off() {
+                if hidden_for_fs {
+                    hidden_for_fs = false;
+                    if let Some(dock) = app.get_webview_window("dock") {
+                        let _ = dock.show();
+                        enforce_z_order(&app);
+                    }
+                    let _ = app.emit("dock:fullscreen-state", false);
+                }
+                return Duration::from_millis(500);
+            }
+
+            let Some(dock) = app.get_webview_window("dock") else {
+                return Duration::from_millis(500);
+            };
+            let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+            let m = get_monitor_metrics_by_index(&app, mon_idx);
+            let dock_hwnd = dock.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+
+            let fs = win::fullscreen::is_fullscreen_active_on_monitor(m.x, m.y, m.w, m.h, dock_hwnd);
+            if fs && !hidden_for_fs {
+                hidden_for_fs = true;
+                win::appbar::remove_appbar();
+                let _ = dock.hide();
+                for lbl in ["calendar", "preview"] {
+                    if let Some(w) = app.get_webview_window(lbl) {
+                        let _ = w.hide();
+                    }
+                }
+                let _ = app.emit("dock:fullscreen-state", true);
+            } else if !fs && hidden_for_fs {
+                hidden_for_fs = false;
+                let _ = dock.show();
+                enforce_z_order(&app);
+                let _ = app.emit("dock:fullscreen-state", false);
+                let _ = app.emit("dock:reposition", ());
+            }
+
+            Duration::from_millis(500)
+        });
+    }
+}

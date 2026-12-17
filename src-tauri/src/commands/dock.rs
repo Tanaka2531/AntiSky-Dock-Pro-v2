@@ -1,0 +1,154 @@
+use crate::core::state::{
+    get_current_edge, get_replace_cfg, reset_last_dock_geo, set_replace_cfg, spawn_watchdog_once,
+    ReplaceTaskbarConfig, ACTIVE_MONITOR_IDX, DOCK_IS_ECO, FULLSCREEN_AUTO_HIDE, HIDE_TASKBAR_ONLY,
+    PINNED_BAR_ON,
+};
+use crate::core::window_manager::{self, get_monitor_metrics_by_index, MonitorInfo};
+use crate::win;
+use crate::win::appbar::AppBarEdge;
+use std::sync::atomic::Ordering;
+use tauri::{AppHandle, Emitter, Manager};
+
+#[tauri::command]
+pub fn list_monitors(app: AppHandle) -> Vec<MonitorInfo> {
+    window_manager::list_monitors(&app)
+}
+
+#[tauri::command]
+pub fn sync_dock_geometry(
+    app: AppHandle,
+    height: f64,
+    pos: String,
+    mini: bool,
+    width: Option<f64>,
+    monitor_index: Option<usize>,
+    width_mode: Option<String>,
+    pinned_bar: Option<bool>,
+) -> Result<(), String> {
+    window_manager::sync_dock_geometry(
+        &app,
+        height,
+        &pos,
+        mini,
+        width,
+        monitor_index,
+        width_mode.as_deref(),
+        pinned_bar,
+    )
+}
+
+#[tauri::command]
+pub fn set_dock_off(
+    app: AppHandle,
+    off: bool,
+    pos: String,
+    monitor_index: Option<usize>,
+) -> Result<(), String> {
+    window_manager::set_dock_off(&app, off, &pos, monitor_index)
+}
+
+#[tauri::command]
+pub fn set_dock_eco_mode(eco: bool) -> Result<(), String> {
+    DOCK_IS_ECO.store(eco, Ordering::SeqCst);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_dock_resizable(app: AppHandle, resizable: bool) -> Result<(), String> {
+    if let Some(dock) = app.get_webview_window("dock") {
+        let _ = dock.set_resizable(resizable);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn restore_dock(app: AppHandle) -> Result<(), String> {
+    let edge = get_current_edge();
+    let _ = window_manager::set_dock_off(&app, false, &edge, None);
+    reset_last_dock_geo();
+    let _ = app.emit("dock:restore", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_hide_taskbar_only(app: AppHandle, hidden: bool) -> Result<(), String> {
+    HIDE_TASKBAR_ONLY.store(hidden, Ordering::SeqCst);
+    if hidden {
+        spawn_watchdog_once();
+        win::taskbar::hide_windows_taskbar();
+    } else {
+        let cfg = get_replace_cfg();
+        if !cfg.enabled {
+            win::taskbar::restore_windows_taskbar();
+        }
+    }
+    reset_last_dock_geo();
+    let _ = app.emit("dock:reposition", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_replace_taskbar(
+    app: AppHandle,
+    enabled: bool,
+    pos: String,
+    height: f64,
+    monitor_index: Option<usize>,
+) -> Result<(), String> {
+    let mon_idx = monitor_index.unwrap_or_else(|| ACTIVE_MONITOR_IDX.load(Ordering::SeqCst));
+    ACTIVE_MONITOR_IDX.store(mon_idx, Ordering::SeqCst);
+
+    set_replace_cfg(ReplaceTaskbarConfig {
+        enabled,
+        edge: pos.clone(),
+        thickness: height,
+    });
+
+    if enabled {
+        spawn_watchdog_once();
+        win::taskbar::hide_windows_taskbar();
+        if let Some(dock) = app.get_webview_window("dock") {
+            let m = get_monitor_metrics_by_index(&app, mon_idx);
+            let phys_thick = (height.clamp(72.0, 560.0) * m.scale).round() as i32;
+            if let Ok(raw_hwnd) = dock.hwnd() {
+                win::appbar::set_appbar(
+                    raw_hwnd.0 as isize,
+                    AppBarEdge::from_str(&pos),
+                    m.x,
+                    m.y,
+                    m.w,
+                    m.h,
+                    phys_thick,
+                );
+            }
+        }
+    } else {
+        win::appbar::remove_appbar();
+        if !HIDE_TASKBAR_ONLY.load(Ordering::SeqCst) {
+            win::taskbar::restore_windows_taskbar();
+        }
+    }
+
+    reset_last_dock_geo();
+    let _ = app.emit("dock:reposition", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_fullscreen_auto_hide(enabled: bool) -> Result<(), String> {
+    FULLSCREEN_AUTO_HIDE.store(enabled, Ordering::SeqCst);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn restore_system_taskbar(app: AppHandle) -> Result<(), String> {
+    let mut cfg = get_replace_cfg();
+    cfg.enabled = false;
+    set_replace_cfg(cfg);
+    HIDE_TASKBAR_ONLY.store(false, Ordering::SeqCst);
+    PINNED_BAR_ON.store(false, Ordering::SeqCst);
+    win::appbar::remove_appbar();
+    win::taskbar::restore_windows_taskbar();
+    let _ = app.emit("taskbar:restored", ());
+    Ok(())
+}

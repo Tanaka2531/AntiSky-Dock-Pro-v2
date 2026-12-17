@@ -129,7 +129,7 @@ pub fn get_media_state() -> MediaState {
 
     let track_key = format!("{title}|{artist}");
     let cover_data_url = {
-        let mut cache = cover_cache().lock().unwrap();
+        let mut cache = cover_cache().lock().unwrap_or_else(|e| e.into_inner());
         if cache.0 == track_key && cache.1.is_some() {
             cache.1.clone()
         } else {

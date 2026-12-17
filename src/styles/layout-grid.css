@@ -1,0 +1,392 @@
+/* Explicit 2D Grid Layout (12 cols × N rows) + Visible Guides + Snap Preview + Component Picker */
+
+.dock-grid {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-auto-rows: minmax(var(--row-h, 92px), auto);
+  gap: 8px;
+}
+
+.dock-grid[data-layout="row"] {
+  grid-auto-rows: minmax(76px, auto);
+}
+
+.dock-grid[data-layout="mini"] {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.dock-grid[data-orient="vertical"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  align-content: start;
+}
+
+.dock-grid[data-orient="vertical"]::-webkit-scrollbar {
+  display: none;
+}
+
+.dock-grid[data-orient="vertical"].vert-2col {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.dock-grid[data-orient="vertical"][data-layout="mini"] {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+/* Dotted Grid Guides (visible during Edit Mode in Horizontal Full) */
+.grid-guides {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 8px;
+  pointer-events: none;
+}
+
+.grid-guide-cell {
+  border-radius: 12px;
+  border: 1px dashed color-mix(in srgb, var(--sf) 16%, transparent);
+  background: color-mix(in srgb, var(--ov) 45%, transparent);
+}
+
+/* Glowing Snap Preview Box during drag / resize */
+.grid-snap-preview {
+  display: none;
+  z-index: 50;
+  pointer-events: none;
+  border-radius: 15px;
+  border: 2px solid var(--acc);
+  background: color-mix(in srgb, var(--acc) 22%, transparent);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--acc) 45%, transparent);
+}
+
+/* Base Widget Card with CSS Container Queries & Layout Isolation */
+.widget-card {
+  position: relative;
+  z-index: 4;
+  background: var(--pn);
+  border-radius: 15px;
+  padding: 8px 11px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  container-type: size;
+  container-name: widget;
+  contain: layout style;
+  transition: outline-color 0.14s ease, background 0.14s ease;
+}
+
+.dock-grid.is-interacting .widget-card {
+  transition: none !important;
+}
+
+.dock-grid[data-orient="vertical"] .widget-card {
+  container-type: inline-size;
+}
+
+.dock-grid[data-layout="mini"] .widget-card {
+  container-type: normal;
+  padding: 5px 9px;
+  border-radius: 12px;
+}
+
+.dock-grid[data-orient="vertical"][data-layout="mini"] .widget-card {
+  padding: 6px 4px;
+  border-radius: 13px;
+}
+
+.widget-card.widget-hidden,
+.widget-card[hidden] {
+  display: none !important;
+}
+
+.th {
+  font-size: 11px;
+  color: var(--sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: none;
+}
+
+/* Edit Mode Overlay Chrome */
+.edit-chrome {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+.dock-grid.edit-mode .widget-card {
+  outline: 1.5px dashed color-mix(in srgb, var(--acc) 78%, transparent);
+  outline-offset: -1.5px;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.dock-grid.edit-mode .widget-card:active {
+  cursor: grabbing;
+}
+
+.dock-grid.edit-mode .widget-card > *:not(.edit-chrome):not(.rz-badge) {
+  pointer-events: none;
+  opacity: 0.72;
+}
+
+.dock-grid.edit-mode .edit-chrome {
+  display: block;
+}
+
+.dock-grid.edit-mode .widget-card.is-dragging {
+  opacity: 0.25;
+  outline: 2px dashed var(--acc);
+}
+
+.dock-grid.edit-mode .widget-card.ed-over {
+  outline: 2px solid var(--acc);
+  background: color-mix(in srgb, var(--acc) 18%, var(--pn));
+}
+
+.ec-bar {
+  position: absolute;
+  top: 4px;
+  left: 5px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.ec-drag {
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: var(--cd);
+  border: 1px solid var(--bd);
+  color: var(--sf);
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: calc(100% - 26px);
+}
+
+.ec-hide {
+  pointer-events: auto;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.28);
+  color: #ffd0d0;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.ec-hide:hover {
+  background: rgba(239, 68, 68, 0.7);
+  color: #fff;
+}
+
+/* 2D Resize Handles (larger hit targets for effortless grabbing) */
+.rz-handle {
+  position: absolute;
+  pointer-events: auto;
+  z-index: 35;
+  background: color-mix(in srgb, var(--acc) 40%, transparent);
+  transition: background 0.14s, box-shadow 0.14s;
+}
+
+.rz-handle:hover,
+.rz-handle.active {
+  background: var(--acc);
+  box-shadow: 0 0 12px var(--acc);
+}
+
+.rz-e {
+  top: 10px;
+  bottom: 16px;
+  right: 0;
+  width: 8px;
+  border-radius: 999px;
+  cursor: ew-resize;
+}
+
+.rz-s {
+  left: 10px;
+  right: 16px;
+  bottom: 0;
+  height: 8px;
+  border-radius: 999px;
+  cursor: ns-resize;
+}
+
+.rz-se {
+  right: 0;
+  bottom: 0;
+  width: 15px;
+  height: 15px;
+  border-radius: 5px 0 13px 0;
+  cursor: nwse-resize;
+}
+
+.rz-badge {
+  position: absolute;
+  bottom: 12px;
+  left: 8px;
+  z-index: 40;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--acc);
+  color: #06201a;
+  font: 600 10.5px/1.3 ui-monospace, Consolas, monospace;
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+/* GPU-accelerated Drag Ghost */
+.drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 999;
+  pointer-events: none;
+  will-change: transform;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: var(--cd);
+  border: 1.5px solid var(--acc);
+  color: var(--sf);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
+  white-space: nowrap;
+}
+
+/* Slim 1-line Edit Bar + Floating Overlay Component Drawer (NEVER steals Dock space!) */
+.edit-bar {
+  flex-direction: row;
+  align-items: center;
+  padding: 4px 8px;
+  min-height: 34px;
+}
+
+.edit-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.comp-drawer {
+  position: fixed;
+  z-index: 80;
+  top: 48px;
+  left: 12px;
+  right: 12px;
+  max-width: 520px;
+  max-height: calc(100vh - 64px);
+  overflow-y: auto;
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--cd);
+  border: 1px solid var(--acc);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.65);
+}
+
+:root[data-pos="top"] .comp-drawer {
+  top: auto;
+  bottom: 48px;
+}
+
+.comp-drawer.s {
+  display: flex;
+  animation: ctxPop 0.14s ease-out;
+}
+
+.cd-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cd-lbl {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--sm);
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
+.edit-presets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.comp-picker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.comp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--ov2);
+  background: var(--ov);
+  color: var(--sm);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+
+.comp-chip:hover {
+  background: var(--ov2);
+  color: var(--sf);
+}
+
+.comp-chip.on {
+  background: color-mix(in srgb, var(--acc) 20%, transparent);
+  border-color: var(--acc);
+  color: var(--sf);
+}
+
+.comp-chip.locked {
+  opacity: 0.72;
+  cursor: default;
+}

@@ -81,7 +81,18 @@
 .cal-wrap {
   width: 100%;
   height: 100%;
-  padding: 10px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+:root[data-pos="top"] .cal-wrap {
+  justify-content: flex-start;
+}
+
+:root[data-orient="vertical"] .cal-wrap {
+  justify-content: center;
 }
 
 .cal-card {
@@ -816,6 +827,20 @@
   padding-top: 5px;
 }
 
+:root[data-pos="left"] .rs-wrap {
+  align-items: center;
+  justify-content: flex-start;
+  padding-bottom: 0;
+  padding-left: 5px;
+}
+
+:root[data-pos="right"] .rs-wrap {
+  align-items: center;
+  justify-content: flex-end;
+  padding-bottom: 0;
+  padding-right: 5px;
+}
+
 .rs-line {
   width: 132px;
   height: 5px;
@@ -830,6 +855,11 @@
               transform 0.18s ease;
 }
 
+:root[data-orient="vertical"] .rs-line {
+  width: 5px;
+  height: 120px;
+}
+
 .rs-wrap:hover .rs-line {
   width: 172px;
   height: 7px;
@@ -837,6 +867,145 @@
   box-shadow: 0 0 16px color-mix(in srgb, var(--acc) 80%, transparent), 0 2px 12px rgba(0, 0, 0, 0.5);
 }
 
+:root[data-orient="vertical"] .rs-wrap:hover .rs-line {
+  width: 7px;
+  height: 156px;
+}
+
 .rs-wrap:active .rs-line {
-  transform: scaleX(0.92);
+  transform: scale(0.92);
+}
+
+/* Liquid Glass App Context Menu Window */
+.ctxw-wrap {
+  width: 100%;
+  height: 100%;
+  padding: 6px;
+  display: flex;
+}
+
+.ctxw-card {
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px;
+  border-radius: 15px;
+  background: var(--cd);
+  color: var(--sf);
+  border: 1px solid var(--bd);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  animation: pop 0.14s cubic-bezier(0.16, 1, 0.3, 1);
+  scrollbar-width: thin;
+}
+
+.ctxw-hdr {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--sm);
+  border-bottom: 1px solid var(--ov2);
+  margin-bottom: 2px;
+}
+
+.ctxw-ico {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  flex: none;
+}
+
+.ctxw-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ctxw-sep {
+  height: 1px;
+  background: var(--ov2);
+  margin: 3px 4px;
+  flex: none;
+}
+
+.ctxw-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 9px;
+  border: 0;
+  background: transparent;
+  color: var(--sf);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s, color 0.12s;
+}
+
+.ctxw-row:hover {
+  background: var(--ov2);
+}
+
+.ctxw-row b {
+  width: 16px;
+  text-align: center;
+  font-weight: 600;
+  flex: none;
+}
+
+.ctxw-row span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ctxw-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ov2);
+  flex: none;
+}
+
+.ctxw-dot.on {
+  background: var(--acc);
+  box-shadow: 0 0 8px var(--acc);
+}
+
+.ctxw-x {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--sm);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  flex: none;
+}
+
+.ctxw-x:hover {
+  background: rgba(239, 68, 68, 0.28);
+  color: #ff9a9a;
+}
+
+.ctxw-row.danger {
+  color: #fda4af;
+}
+
+.ctxw-row.danger:hover {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fecdd3;
 }

@@ -3,7 +3,9 @@ import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AudioState,
   DockAppEntry,
+  DockPos,
   DockSettings,
+  DockWidthMode,
   InstalledAppEntry,
   MediaState,
   MonitorInfo,
@@ -44,11 +46,11 @@ export async function safeListen<T>(event: string, cb: (payload: T) => void): Pr
 // High-level window & dock commands
 export function syncDockGeometry(
   height: number,
-  pos: "top" | "bottom",
+  pos: DockPos,
   mini: boolean,
   width?: number,
   monitorIndex = 0,
-  widthMode: "compact" | "wide" | "full" = "compact",
+  widthMode: DockWidthMode = "compact",
   pinnedBar = false
 ): Promise<void> {
   return safeInvoke("sync_dock_geometry", {
@@ -66,8 +68,16 @@ export function setHideTaskbarOnly(hidden: boolean): Promise<void> {
   return safeInvoke("set_hide_taskbar_only", { hidden });
 }
 
-export function setDockOff(off: boolean, pos: "top" | "bottom", monitorIndex = 0): Promise<void> {
+export function setDockOff(off: boolean, pos: DockPos, monitorIndex = 0): Promise<void> {
   return safeInvoke("set_dock_off", { off, pos, monitorIndex });
+}
+
+export function setDockEcoMode(eco: boolean): Promise<void> {
+  return safeInvoke("set_dock_eco_mode", { eco });
+}
+
+export function setDockResizable(resizable: boolean): Promise<void> {
+  return safeInvoke("set_dock_resizable", { resizable });
 }
 
 export function listMonitors(): Promise<MonitorInfo[] | undefined> {
@@ -76,7 +86,7 @@ export function listMonitors(): Promise<MonitorInfo[] | undefined> {
 
 export function setReplaceTaskbar(
   enabled: boolean,
-  pos: "top" | "bottom",
+  pos: DockPos,
   height: number,
   monitorIndex = 0
 ): Promise<void> {
@@ -191,6 +201,10 @@ export function closeAppWindow(hwnd: number): Promise<void> {
   return safeInvoke("close_app_window", { hwnd });
 }
 
+export function showAppContextMenu(entry: DockAppEntry): Promise<void> {
+  return safeInvoke("show_app_context_menu", { entry });
+}
+
 export function getSystemStatus(): Promise<SystemStatus | undefined> {
   return safeInvoke<SystemStatus>("get_system_status");
 }
@@ -207,8 +221,29 @@ export function openWifiSettings(): Promise<void> {
   return safeInvoke("open_wifi_settings");
 }
 
+export function openTaskManager(): Promise<void> {
+  return safeInvoke("open_task_manager");
+}
+
+export function showAppContextPopup(
+  entry: DockAppEntry,
+  anchorX: number,
+  anchorY: number,
+  pos: DockPos
+): Promise<void> {
+  return safeInvoke("show_app_context_popup", { entry, anchorX, anchorY, pos });
+}
+
 export function importLive2dFolder(): Promise<string | undefined> {
   return safeInvoke<string>("import_live2d_folder");
+}
+
+export function openLogsFolder(): Promise<void> {
+  return safeInvoke("open_logs_folder");
+}
+
+export function getRecentLogs(): Promise<string | undefined> {
+  return safeInvoke<string>("get_recent_logs");
 }
 
 export function mediaPathUrl(relPath: string): string {
@@ -227,11 +262,16 @@ export function toggleSettingsWindow(open?: boolean): Promise<void> {
   return safeInvoke("toggle_settings_window", { open: open ?? null });
 }
 
-export function toggleCalendarWindow(anchorX: number, pos: "top" | "bottom", open?: boolean): Promise<void> {
-  return safeInvoke("toggle_calendar_window", { anchorX, pos, open: open ?? null });
+export function toggleCalendarWindow(
+  anchorX: number,
+  pos: DockPos,
+  open?: boolean,
+  anchorY = 0
+): Promise<void> {
+  return safeInvoke("toggle_calendar_window", { anchorX, anchorY, pos, open: open ?? null });
 }
 
-export function showTabPreview(payload: TabPreviewPayload, pos: "top" | "bottom"): Promise<void> {
+export function showTabPreview(payload: TabPreviewPayload, pos: DockPos): Promise<void> {
   return safeInvoke("show_tab_preview", {
     tabId: payload.tabId ?? null,
     title: payload.title,
@@ -239,6 +279,7 @@ export function showTabPreview(payload: TabPreviewPayload, pos: "top" | "bottom"
     color: payload.color,
     previewDataUrl: payload.previewDataUrl ?? null,
     anchorX: payload.x,
+    anchorY: payload.y,
     pos,
   });
 }
@@ -247,7 +288,7 @@ export function hideTabPreview(): Promise<void> {
   return safeInvoke("hide_tab_preview");
 }
 
-export function pushNotification(payload: NotificationPayload, pos: "top" | "bottom"): Promise<void> {
+export function pushNotification(payload: NotificationPayload, pos: DockPos): Promise<void> {
   return safeInvoke("push_notification", { title: payload.title, body: payload.body, pos });
 }
 
@@ -257,4 +298,24 @@ export function applyBlurEffect(enabled: boolean, theme: string): Promise<void> 
 
 export function broadcastSettings(settings: DockSettings): Promise<void> {
   return safeEmit("settings:sync", settings);
+}
+
+export interface UpdateCheckResult {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  releaseUrl: string;
+  downloadUrl: string | null;
+  assetName: string | null;
+  notes: string;
+  publishedAt: string;
+  message: string;
+}
+
+export function checkGithubUpdate(repo?: string): Promise<UpdateCheckResult | undefined> {
+  return safeInvoke<UpdateCheckResult>("check_github_update", { repo: repo || null });
+}
+
+export function installGithubUpdate(downloadUrl: string, assetName: string): Promise<void> {
+  return safeInvoke("install_github_update", { downloadUrl, assetName });
 }

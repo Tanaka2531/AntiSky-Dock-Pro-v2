@@ -1,0 +1,60 @@
+name: Release antiSky Dock (Windows Portable)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build antiSky Dock (Release)
+        run: npm run tauri build -- --no-bundle
+
+      - name: Build antiSky Watchdog (Release)
+        working-directory: src-tauri
+        run: cargo build --release --bin antisky-watchdog
+
+      - name: Package Portable ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "release_pkg" | Out-Null
+          Copy-Item "src-tauri/target/release/antisky-dock.exe" "release_pkg/"
+          Copy-Item "src-tauri/target/release/antisky-watchdog.exe" "release_pkg/"
+          if (Test-Path "src-tauri/target/release/WebView2Loader.dll") {
+            Copy-Item "src-tauri/target/release/WebView2Loader.dll" "release_pkg/"
+          }
+          Compress-Archive -Path "release_pkg/*" -DestinationPath "antiSky-Dock-portable.zip" -Force
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            antiSky-Dock-portable.zip
+            src-tauri/target/release/antisky-dock.exe
+          generate_release_notes: true

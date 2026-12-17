@@ -1,0 +1,494 @@
+/* Dock Shell, 4-Edge Orientation (top/bottom/left/right), Control Strip, Animations, Popovers */
+
+.dock-shell {
+  width: 100%;
+  height: 100%;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+:root[data-pos="top"] .dock-shell {
+  justify-content: flex-start;
+  flex-direction: column-reverse;
+}
+
+:root[data-pos="left"] .dock-shell {
+  padding: 6px 6px 6px 5px;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+:root[data-pos="right"] .dock-shell {
+  padding: 6px 5px 6px 6px;
+  align-items: flex-end;
+  justify-content: flex-start;
+}
+
+.dock-shell.pinned {
+  padding: 0 !important;
+}
+
+/* Edit Mode Toolbar */
+.edit-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: var(--cd);
+  border: 1px solid var(--acc);
+  color: var(--sf);
+  font-size: 11.5px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  flex: none;
+}
+
+.edit-bar.s {
+  display: flex;
+}
+
+.edit-acts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.sb {
+  background: var(--ov);
+  color: var(--sf);
+  border: 1px solid var(--ov2);
+  border-radius: 8px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.sb:hover {
+  background: var(--ov2);
+}
+
+.sb.on {
+  background: color-mix(in srgb, var(--acc) 22%, transparent);
+  border-color: var(--acc);
+  color: var(--acc);
+}
+
+.sb:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Main Dock Container */
+.dock {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: var(--dk-gap, 8px);
+  width: 100%;
+  padding: var(--dk-pad, 8px);
+  border-radius: 22px;
+  background: var(--gl);
+  backdrop-filter: blur(var(--lb, 20px));
+  -webkit-backdrop-filter: blur(var(--lb, 20px));
+  border: 1px solid var(--bd);
+  box-shadow: 0 10px 30px #0006;
+  --s: 46px;
+  transition: opacity 0.1s ease-out;
+}
+
+.dock.dock-switching {
+  opacity: 0 !important;
+  transition: none !important;
+}
+
+/* Smooth spring morph animation when expanding/collapsing or switching edges */
+.dock.dock-morph-in {
+  will-change: transform, opacity;
+  transform-origin: center bottom;
+  animation: dockMorphBottom 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+:root[data-pos="top"] .dock.dock-morph-in {
+  transform-origin: center top;
+  animation-name: dockMorphTop;
+}
+:root[data-pos="left"] .dock.dock-morph-in {
+  transform-origin: left center;
+  animation-name: dockMorphLeft;
+}
+:root[data-pos="right"] .dock.dock-morph-in {
+  transform-origin: right center;
+  animation-name: dockMorphRight;
+}
+
+@keyframes dockMorphBottom {
+  from { opacity: 0.82; transform: translateY(8px) scale(0.98, 0.95); }
+  to { opacity: 1; transform: translateY(0) scale(1, 1); }
+}
+@keyframes dockMorphTop {
+  from { opacity: 0.82; transform: translateY(-8px) scale(0.98, 0.95); }
+  to { opacity: 1; transform: translateY(0) scale(1, 1); }
+}
+@keyframes dockMorphLeft {
+  from { opacity: 0.82; transform: translateX(-10px) scale(0.95, 0.99); }
+  to { opacity: 1; transform: translateX(0) scale(1, 1); }
+}
+@keyframes dockMorphRight {
+  from { opacity: 0.82; transform: translateX(10px) scale(0.95, 0.99); }
+  to { opacity: 1; transform: translateX(0) scale(1, 1); }
+}
+
+:root[data-orient="vertical"] .dock {
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  max-height: 100%;
+  width: 100%;
+}
+
+:root[data-orient="vertical"] .dock.l-mini {
+  flex: none;
+  height: auto;
+  max-height: 100%;
+  width: 100%;
+  margin: auto 0;
+  padding: 6px 5px;
+  gap: 6px;
+  border-radius: 18px;
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  overflow: hidden;
+  justify-content: space-between;
+}
+
+:root[data-orient="vertical"] .dock.l-mini.pinned {
+  flex: 1;
+  height: 100%;
+  margin: 0;
+  border-radius: 0;
+  justify-content: space-between;
+}
+
+.dock.l-mini {
+  width: auto;
+  max-width: 100%;
+  padding: 6px 8px;
+  border-radius: 18px;
+}
+
+.dock.pinned {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  border: 0;
+  border-top: 1px solid var(--bd);
+  box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.35);
+}
+
+:root[data-pos="top"] .dock.l-mini {
+  width: auto;
+  max-width: 100%;
+  padding: 6px 8px;
+  border-radius: 18px;
+}
+
+.dock.pinned {
+  border-top: 0;
+  border-bottom: 1px solid var(--bd);
+}
+
+:root[data-pos="left"] .dock.l-mini {
+  width: 100%;
+  max-width: 100%;
+  padding: 6px 5px;
+  border-radius: 18px;
+}
+
+.dock.pinned {
+  border-top: 0;
+  border-right: 1px solid var(--bd);
+}
+
+:root[data-pos="right"] .dock.l-mini {
+  width: 100%;
+  max-width: 100%;
+  padding: 6px 5px;
+  border-radius: 18px;
+}
+
+.dock.pinned {
+  border-top: 0;
+  border-left: 1px solid var(--bd);
+}
+
+/* Control Strip */
+.ctl {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  flex: none;
+  padding-left: 2px;
+}
+
+/* In single-row horizontal mode, use a compact 2×2 button grid so it never stretches or clips the row */
+:root[data-orient="horizontal"] .dock.l-row .ctl,
+:root[data-orient="horizontal"] .dock.single-row .ctl {
+  display: grid;
+  grid-template-columns: repeat(2, 28px);
+  align-content: center;
+  gap: 5px;
+}
+
+.dock.l-mini .ctl {
+  flex-direction: row;
+  align-items: center;
+  align-self: center;
+  justify-content: center;
+  padding: 0 2px;
+}
+
+:root[data-orient="vertical"] .ctl {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  padding-left: 0;
+  padding-top: 2px;
+}
+
+:root[data-orient="vertical"] .dock.l-mini .ctl {
+  flex-direction: column;
+  align-items: center;
+  align-self: stretch;
+  padding: 2px 0;
+}
+
+.cb {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  border: 1px solid var(--ov2);
+  background: var(--ov);
+  color: var(--sm);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.12s;
+}
+
+.cb:hover {
+  background: var(--ov2);
+  color: var(--sf);
+}
+
+.cb.on {
+  background: color-mix(in srgb, var(--acc) 26%, transparent);
+  color: var(--acc);
+  border-color: var(--acc);
+}
+
+.cb.pw:hover {
+  background: rgba(239, 68, 68, 0.25);
+  color: #ff8f8f;
+  border-color: rgba(239, 68, 68, 0.5);
+}
+
+.cb svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Reveal / Hide Animations (4 edges) */
+.dock.dock-enter {
+  will-change: transform, opacity;
+  animation: dockInBottom 0.36s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+:root[data-pos="top"] .dock.dock-enter {
+  animation-name: dockInTop;
+}
+:root[data-pos="left"] .dock.dock-enter {
+  animation-name: dockInLeft;
+}
+:root[data-pos="right"] .dock.dock-enter {
+  animation-name: dockInRight;
+}
+
+.dock.dock-leave {
+  will-change: transform, opacity;
+  animation: dockOutBottom 0.22s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+:root[data-pos="top"] .dock.dock-leave {
+  animation-name: dockOutTop;
+}
+:root[data-pos="left"] .dock.dock-leave {
+  animation-name: dockOutLeft;
+}
+:root[data-pos="right"] .dock.dock-leave {
+  animation-name: dockOutRight;
+}
+
+@keyframes dockInBottom {
+  from { opacity: 0; transform: translateY(28px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes dockInTop {
+  from { opacity: 0; transform: translateY(-28px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes dockInLeft {
+  from { opacity: 0; transform: translateX(-28px) scale(0.96); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+@keyframes dockInRight {
+  from { opacity: 0; transform: translateX(28px) scale(0.96); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+@keyframes dockOutBottom {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(24px) scale(0.96); }
+}
+@keyframes dockOutTop {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(-24px) scale(0.96); }
+}
+@keyframes dockOutLeft {
+  from { opacity: 1; transform: translateX(0) scale(1); }
+  to { opacity: 0; transform: translateX(-24px) scale(0.96); }
+}
+@keyframes dockOutRight {
+  from { opacity: 1; transform: translateX(0) scale(1); }
+  to { opacity: 0; transform: translateX(24px) scale(0.96); }
+}
+
+/* Floating Tooltip & Context Menu */
+.app-tip {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--cd);
+  color: var(--sf);
+  border: 1px solid var(--bd);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transform: translate(-50%, 4px);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+}
+
+.app-tip.s {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.app-ctx {
+  position: fixed;
+  z-index: 60;
+  min-width: 200px;
+  max-width: 280px;
+  padding: 6px;
+  border-radius: 13px;
+  background: var(--cd);
+  color: var(--sf);
+  border: 1px solid var(--bd);
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.app-ctx.s {
+  display: flex;
+  animation: ctxPop 0.14s ease-out;
+}
+
+@keyframes ctxPop {
+  from { opacity: 0; transform: translateY(6px) scale(0.97); }
+}
+
+.ctx-hdr {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sm);
+  padding: 4px 8px 3px;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
+.ctx-sep {
+  height: 1px;
+  background: var(--ov2);
+  margin: 4px 2px;
+}
+
+.ctx-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--sf);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+}
+
+.ctx-row:hover {
+  background: var(--ov2);
+}
+
+.ctx-row.danger:hover {
+  background: rgba(239, 68, 68, 0.22);
+  color: #ff9a9a;
+}
+
+.ctx-row span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ctx-row u {
+  text-decoration: none;
+  color: var(--sm);
+  padding: 0 4px;
+  border-radius: 4px;
+}
+
+.ctx-row u:hover {
+  background: rgba(239, 68, 68, 0.28);
+  color: #ff9a9a;
+}
+
+/* Eco Mode: pause CSS animations when collapsed to mini */
+.l-mini .eq i,
+.l-mini .mc .chb,
+.l-mini .mc img.mi {
+  animation-play-state: paused !important;
+}

@@ -1,0 +1,1238 @@
+/* Responsive Component Styles powered by CSS Container Queries (@container widget)
+   Guarantees ZERO distortion, clipping, or awkward stretching at ANY dragged size or orientation! */
+
+/* ===================== 1. CLOCK & SYSTEM STATUS (clk) ===================== */
+.w-clk {
+  justify-content: center;
+  cursor: pointer;
+}
+
+.w-clk:hover {
+  outline: 1.5px solid var(--ov2);
+}
+
+.clk-inner {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.clk-main {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.clk-row {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+}
+
+.w-clk .clk-time {
+  font-size: clamp(20px, 15cqw, 30px);
+  line-height: 1;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.5px;
+  white-space: nowrap;
+}
+
+.w-clk .clk-sec {
+  font-style: normal;
+  font-size: clamp(11px, 6cqw, 13.5px);
+  font-weight: 500;
+  color: var(--acc);
+  opacity: 0.85;
+  font-variant-numeric: tabular-nums;
+}
+
+.w-clk .clk-date {
+  font-size: clamp(10.5px, 6cqw, 12px);
+  color: var(--sm);
+  text-transform: capitalize;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.w-clk .clk-badge {
+  font-style: normal;
+  font-size: 10.5px;
+  color: var(--acc);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.w-clk .clk-badge:empty {
+  display: none;
+}
+
+.w-clk .sys-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+/* Balanced 2-column Clock layout targeting child .clk-inner (valid CSS Container Query!) */
+@container widget (min-width: 185px) {
+  .clk-inner {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .clk-inner .sys-bar {
+    flex-direction: row;
+    align-items: center;
+    margin-top: 0;
+    gap: 3px;
+    flex: none;
+  }
+  .clk-inner .sys-btn {
+    min-width: 24px;
+    height: 23px;
+    padding: 0 4px;
+  }
+}
+
+@container widget (max-width: 184px) {
+  .clk-inner {
+    align-items: center;
+    text-align: center;
+  }
+  .clk-main {
+    align-items: center;
+  }
+  .w-clk .sys-bar {
+    justify-content: center;
+  }
+}
+
+.sys-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  min-width: 24px;
+  padding: 0 5px;
+  border-radius: 6px;
+  border: 1px solid var(--ov2);
+  background: var(--ov);
+  color: var(--sf);
+  cursor: pointer;
+  font: 600 10px/1 "Segoe UI", system-ui, sans-serif;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.sys-btn:hover {
+  background: var(--ov2);
+  border-color: var(--acc);
+  color: var(--acc);
+}
+
+.sys-btn svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
+
+.sys-btn[data-sys="wifi"] svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sys-btn.off {
+  opacity: 0.45;
+  color: #f87171;
+}
+
+@container widget (max-width: 135px) {
+  .w-clk .clk-date {
+    font-size: 10px;
+  }
+  .w-clk .sys-bar {
+    gap: 2px;
+  }
+  .sys-btn {
+    height: 19px;
+    min-width: 20px;
+    padding: 0 3px;
+    font-size: 9px;
+  }
+}
+
+@container widget (max-height: 68px) {
+  .clk-inner {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .w-clk .clk-date,
+  .w-clk .clk-badge {
+    display: none;
+  }
+  .w-clk .sys-bar {
+    margin-top: 0;
+  }
+}
+
+.dock.l-mini .w-clk .clk-inner {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.dock.l-mini .w-clk {
+  padding: 6px 12px;
+}
+.dock.l-mini .w-clk .clk-time {
+  font-size: 19px;
+}
+.dock.l-mini .w-clk .clk-sec,
+.dock.l-mini .w-clk .clk-date,
+.dock.l-mini .w-clk .clk-badge {
+  display: none;
+}
+.dock.l-mini .w-clk .sys-bar {
+  margin-top: 0;
+  flex-wrap: nowrap;
+}
+
+/* Vertical Mini Clock: stack cleanly inside narrow 76px sidebar */
+:root[data-orient="vertical"] .dock.l-mini .w-clk {
+  padding: 7px 4px;
+}
+:root[data-orient="vertical"] .dock.l-mini .w-clk .clk-inner {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+:root[data-orient="vertical"] .dock.l-mini .w-clk .clk-time {
+  font-size: 15px;
+  letter-spacing: -0.3px;
+}
+:root[data-orient="vertical"] .dock.l-mini .w-clk .sys-bar {
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+:root[data-orient="vertical"] .dock.l-mini .sys-btn {
+  width: 34px;
+  height: 22px;
+  padding: 0;
+}
+
+/* ===================== 2. APPS DOCK (apps) ===================== */
+.w-apps {
+  gap: 3px;
+  padding: 7px 10px;
+}
+
+.ar {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+  padding: 15px 24px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.ar::-webkit-scrollbar {
+  display: none;
+}
+
+.ar::before,
+.ar::after {
+  content: "";
+  margin: auto;
+}
+
+.ar.ov {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 18px, #000 calc(100% - 18px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 18px, #000 calc(100% - 18px), transparent);
+}
+
+:root[data-orient="vertical"] .ar.ov {
+  -webkit-mask-image: linear-gradient(180deg, transparent, #000 14px, #000 calc(100% - 14px), transparent);
+  mask-image: linear-gradient(180deg, transparent, #000 14px, #000 calc(100% - 14px), transparent);
+}
+
+:root[data-orient="vertical"] .dock.l-mini .w-apps {
+  align-items: center;
+  padding: 6px 3px;
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+:root[data-orient="vertical"] .dock.l-mini .ar {
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+:root[data-orient="vertical"] .dock.l-mini .ar::before,
+:root[data-orient="vertical"] .dock.l-mini .ar::after,
+:root[data-orient="vertical"] .dock.l-mini .ar .sp {
+  display: none;
+}
+
+:root[data-orient="vertical"] .dock.l-mini .ai {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  font-size: 20px;
+}
+
+:root[data-orient="vertical"] .dock.l-mini .ai.run::after {
+  bottom: -6px;
+}
+
+:root[data-orient="vertical"] .dock:not(.l-mini) .w-apps {
+  padding: 8px 10px 10px;
+  gap: 6px;
+}
+
+:root[data-orient="vertical"] .dock:not(.l-mini) .ar {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+  justify-items: center;
+  align-items: center;
+  align-content: start;
+  gap: 10px 6px;
+  padding: 4px 2px 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+:root[data-orient="vertical"] .dock:not(.l-mini) .ai {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  font-size: 21px;
+}
+
+:root[data-orient="vertical"] .dock:not(.l-mini) .ar::before,
+:root[data-orient="vertical"] .dock:not(.l-mini) .ar::after,
+:root[data-orient="vertical"] .dock:not(.l-mini) .ar .sp {
+  display: none;
+}
+
+.ai {
+  position: relative;
+  width: var(--s);
+  height: var(--s);
+  border-radius: 22%;
+  display: grid;
+  place-items: center;
+  font-size: calc(var(--s) * 0.52);
+  cursor: pointer;
+  flex: none;
+  transition: transform 0.08s ease-out;
+}
+
+.ai.run::after {
+  content: "";
+  position: absolute;
+  bottom: -5px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--sf);
+  transition: width 0.18s ease, background 0.18s ease;
+}
+
+.ai.act::after {
+  width: 14px;
+  border-radius: 999px;
+  background: var(--acc);
+}
+
+.ai.real-app {
+  background: var(--ov);
+  border: 1px solid var(--ov2);
+}
+
+.ai img.app-ico {
+  width: 72%;
+  height: 72%;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35));
+}
+
+.ai.bn {
+  animation: bn 0.5s;
+}
+
+@keyframes bn {
+  40% { translate: 0 -10px; }
+}
+
+.sp {
+  width: 1px;
+  height: calc(var(--s) * 0.78);
+  background: var(--ov2);
+  margin: 0 3px;
+  flex: none;
+}
+
+.dg {
+  opacity: 0.35;
+}
+
+@container widget (max-height: 74px) {
+  .w-apps .th {
+    display: none;
+  }
+  .ar {
+    padding: 4px 12px;
+  }
+}
+
+.dock.l-mini .w-apps .th {
+  display: none;
+}
+.dock.l-mini .ar {
+  padding: 10px 14px;
+}
+
+/* ===================== 3. BROWSER TABS (tabs) ===================== */
+.w-tabs {
+  gap: 5px;
+  padding: 7px 10px;
+}
+
+.strip {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  padding: 3px 2px;
+}
+
+.strip::-webkit-scrollbar {
+  display: none;
+}
+
+.tb {
+  position: relative;
+  flex: none;
+  width: clamp(92px, 28cqw, 128px);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--ov);
+  cursor: pointer;
+  outline: 2px solid transparent;
+  transition: outline-color 0.15s, transform 0.15s;
+}
+
+.tb:hover {
+  transform: translateY(-2px);
+}
+
+.tb.on {
+  outline-color: var(--acc);
+}
+
+.mk {
+  height: clamp(28px, 38cqh, 46px);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(150deg, var(--c), #0f1320 90%);
+}
+
+.mk img.mk-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+}
+
+.mk i {
+  height: 4px;
+  border-radius: 3px;
+  background: #ffffff4d;
+  width: 90%;
+}
+.mk i:first-child { width: 55%; height: 6px; }
+.mk i:last-child { width: 70%; }
+
+.tt {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px;
+  font-size: 11px;
+}
+
+.tt img.tb-fav {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  object-fit: contain;
+  flex: none;
+}
+
+.tt s {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  background: var(--c);
+  flex: none;
+}
+
+.tt em {
+  font-style: normal;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tt u {
+  text-decoration: none;
+  color: var(--sm);
+  padding: 0 3px;
+  border-radius: 4px;
+}
+.tt u:hover {
+  background: var(--ov2);
+}
+
+@container widget (max-height: 70px) {
+  .w-tabs .th,
+  .w-tabs .mk {
+    display: none;
+  }
+  .tb {
+    width: auto;
+    max-width: 140px;
+  }
+}
+
+@container widget (max-width: 240px) {
+  .strip {
+    flex-direction: column;
+    align-items: stretch;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  .tb {
+    width: 100%;
+  }
+  .mk {
+    display: none;
+  }
+}
+
+/* ===================== 4. NOW PLAYING (np) ===================== */
+.w-np {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+}
+
+.w-np.np-idle {
+  display: none !important;
+}
+
+.dock-grid.edit-mode .w-np.np-idle {
+  display: flex !important;
+  opacity: 0.6;
+}
+
+.cv {
+  width: clamp(40px, 24cqw, 68px);
+  aspect-ratio: 1 / 1;
+  border-radius: 10px;
+  flex: none;
+  position: relative;
+  overflow: hidden;
+}
+
+.cv img.cv-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.eq {
+  position: absolute;
+  left: 5px;
+  bottom: 5px;
+  display: flex;
+  gap: 2px;
+  align-items: flex-end;
+  height: 13px;
+}
+
+.eq i {
+  width: 3px;
+  background: #fff;
+  border-radius: 1px;
+  height: 30%;
+  animation: eq 0.9s infinite ease-in-out;
+  animation-play-state: paused;
+}
+
+.pl .eq i {
+  animation-play-state: running;
+}
+.eq i:nth-child(2) { animation-delay: 0.25s; }
+.eq i:nth-child(3) { animation-delay: 0.5s; }
+
+@keyframes eq {
+  50% { height: 100%; }
+}
+
+.inf {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+}
+
+.inf b {
+  display: block;
+  font-size: clamp(11.5px, 5.5cqw, 13.5px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.inf span {
+  display: block;
+  font-size: clamp(10px, 4.5cqw, 11.5px);
+  color: var(--sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ct {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ct button {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--ov);
+  color: var(--sf);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.ct button:hover {
+  background: var(--ov2);
+}
+
+.ct button.pp {
+  background: var(--acc);
+  color: #041b15;
+}
+
+.ct svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  color: var(--sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.bt {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--ov2);
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.bt i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--acc);
+}
+
+@container widget (max-width: 185px) {
+  .w-np .bar span {
+    display: none;
+  }
+  .w-np .cv {
+    width: 46px;
+  }
+}
+
+@container widget (max-width: 145px) {
+  .w-np .bar,
+  .w-np .inf span,
+  .w-np [data-m="p"],
+  .w-np [data-m="n"] {
+    display: none;
+  }
+  .w-np .cv {
+    width: 36px;
+  }
+}
+
+@container widget (max-height: 64px) {
+  .w-np .bar,
+  .w-np .inf span {
+    display: none;
+  }
+  .w-np .cv {
+    width: 36px;
+  }
+}
+
+.dock.l-mini .w-np {
+  width: 244px;
+  min-width: 244px;
+  max-width: 244px;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+}
+.dock.l-mini .w-np .cv {
+  width: 38px;
+}
+.dock.l-mini .w-np .bar,
+.dock.l-mini .w-np .inf span {
+  display: none;
+}
+:root[data-orient="vertical"] .dock.l-mini .w-np {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  justify-content: center;
+  padding: 5px 4px;
+}
+:root[data-orient="vertical"] .dock.l-mini .w-np .inf {
+  display: none;
+}
+:root[data-orient="vertical"] .dock.l-mini .w-np .cv {
+  width: 42px;
+  height: 42px;
+  border-radius: 11px;
+  cursor: pointer;
+}
+
+/* ===================== 5. SHORTCUTS & MACROS (sc) ===================== */
+.w-sc {
+  gap: 5px;
+}
+
+.sh {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex: none;
+}
+
+.sg {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 5px;
+  overflow-y: auto;
+  align-content: start;
+  scrollbar-width: thin;
+}
+
+.ch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 7px;
+  border-radius: 8px;
+  background: var(--ov);
+  font-size: 11px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.ch:hover {
+  background: var(--ov2);
+}
+
+.ch.rec {
+  outline: 1.5px solid var(--acc);
+}
+
+.ch em {
+  font-style: normal;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ch-r {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+}
+
+.kb {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--pn);
+  border: 1px solid var(--ov2);
+  font-size: 10px;
+  color: var(--acc);
+  white-space: nowrap;
+}
+
+.ch-del {
+  text-decoration: none;
+  color: var(--sm);
+  padding: 0 3px;
+  border-radius: 4px;
+}
+.ch-del:hover {
+  background: rgba(239, 68, 68, 0.28);
+  color: #ff9a9a;
+}
+
+@container widget (max-width: 190px) {
+  .sg {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ===================== 6. MEDIA / CHARACTER / LIVE2D (mc) ===================== */
+.w-mc {
+  padding: 0;
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  min-height: 110px;
+}
+
+.w-mc .bg {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--acc) 22%, transparent), transparent 72%);
+  pointer-events: none;
+}
+
+.w-mc video,
+.w-mc img.mi,
+.w-mc iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  object-fit: cover;
+}
+
+.w-mc .md {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 12;
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--cd) 85%, transparent);
+  border: 1px solid var(--bd);
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+.w-mc:hover .md,
+.w-mc:focus-within .md {
+  opacity: 1;
+}
+
+.w-mc .md button {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--sf);
+  cursor: pointer;
+  font-size: 11px;
+  display: grid;
+  place-items: center;
+}
+
+.w-mc .md button:hover,
+.w-mc .md button.on {
+  background: var(--ov2);
+  color: var(--acc);
+}
+
+.w-mc .ph {
+  position: relative;
+  z-index: 4;
+  padding: 10px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--sm);
+  cursor: pointer;
+}
+
+.w-mc .yb {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  max-width: 210px;
+}
+
+.w-mc .yb input {
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--ov2);
+  background: var(--ov);
+  color: var(--sf);
+  font-size: 11px;
+}
+
+.w-mc .yb button {
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--acc);
+  background: color-mix(in srgb, var(--acc) 22%, transparent);
+  color: var(--sf);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+@container widget (max-width: 160px) {
+  .w-mc .md {
+    flex-wrap: wrap;
+    max-width: 82px;
+  }
+}
+
+/* ===================== 7. SYSTEM STATS (wsys) ===================== */
+.w-sys {
+  gap: 5px;
+  justify-content: space-between;
+}
+
+.sy {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px 10px;
+  flex: 1;
+  align-content: center;
+}
+
+.si {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  row-gap: 2px;
+  font-size: 11px;
+}
+
+.si i {
+  grid-column: 1 / -1;
+  height: 3.5px;
+  border-radius: 3px;
+  background: var(--ov2);
+  overflow: hidden;
+}
+
+.si s {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--acc);
+  transition: width 0.5s ease;
+}
+
+.si span {
+  color: var(--sm);
+}
+
+@container widget (max-width: 150px) {
+  .sy {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+}
+
+@container widget (max-height: 70px) {
+  .w-sys .th {
+    display: none;
+  }
+}
+
+/* ===================== 8. WEATHER (wwx) ===================== */
+.w-wx {
+  padding: 6px 10px;
+  gap: 2px;
+  justify-content: space-between;
+}
+
+.wr {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.wi {
+  font-size: clamp(18px, 14cqw, 24px);
+  line-height: 1;
+  flex: none;
+}
+
+.wm {
+  display: flex;
+  flex-direction: column;
+  font-size: 10px;
+  line-height: 1.22;
+  color: var(--sm);
+  min-width: 0;
+}
+
+.wm b {
+  font-size: clamp(14px, 11cqw, 18px);
+  line-height: 1.05;
+  color: var(--sf);
+}
+
+.wm span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wh2 {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 10px;
+  line-height: 1.25;
+  background: var(--ov);
+  border-radius: 6px;
+  padding: 2px 6px;
+  flex: none;
+}
+
+@container widget (max-width: 170px) {
+  .w-wx .wh2,
+  .w-wx .wm span:last-child {
+    display: none;
+  }
+}
+
+@container widget (max-height: 84px) {
+  .w-wx .wm span:last-child {
+    display: none;
+  }
+}
+
+@container widget (max-height: 68px) {
+  .w-wx .th,
+  .w-wx .wh2 {
+    display: none;
+  }
+}
+
+/* ===================== 9. VOLUME & BRIGHTNESS (wvol) ===================== */
+.w-vol {
+  gap: 4px;
+  justify-content: center;
+}
+
+.sl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+.sl input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--acc);
+}
+
+.sl b {
+  width: 26px;
+  text-align: right;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+
+.sl button {
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  font-size: 13px;
+  padding: 0;
+  width: 18px;
+}
+
+@container widget (max-height: 70px) {
+  .w-vol .th {
+    display: none;
+  }
+}
+
+@container widget (max-width: 130px) {
+  .sl b {
+    display: none;
+  }
+}
+
+/* ===================== 10. CLIPBOARD (wclip) ===================== */
+.w-clip {
+  gap: 4px;
+}
+
+.cl {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+  scrollbar-width: thin;
+}
+
+.cp {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--ov);
+  border-radius: 7px;
+  padding: 3px 6px;
+  font-size: 11px;
+}
+
+.cp span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cp span:hover {
+  color: var(--acc);
+}
+
+.cp button {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font-size: 10.5px;
+  padding: 0;
+  opacity: 0.35;
+}
+.cp button.on,
+.cp button:hover {
+  opacity: 1;
+}
+
+.cp u {
+  text-decoration: none;
+  cursor: pointer;
+  color: var(--sm);
+}
+
+/* ===================== 11. SCENES (wscn) ===================== */
+.w-scn {
+  gap: 5px;
+}
+
+.sn {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-content: start;
+  overflow-y: auto;
+  flex: 1;
+  scrollbar-width: none;
+}
+
+.sch {
+  background: var(--ov);
+  color: inherit;
+  border: 1px solid var(--ov2);
+  border-radius: 8px;
+  padding: 3px 8px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.sch:hover {
+  background: var(--ov2);
+}
+
+.sch.on {
+  border-color: var(--acc);
+  color: var(--acc);
+}
+
+.em {
+  color: var(--sm);
+  font-size: 11.5px;
+  padding: 4px 2px;
+}

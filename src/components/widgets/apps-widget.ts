@@ -1,0 +1,450 @@
+import {
+  esc,
+  INITIAL_APPS,
+  isVerticalEdge,
+  RESERVE_APPS,
+  type AppItem,
+  type DockAppEntry,
+} from "../../core/state";
+import { sortable } from "../../core/sortable";
+import type { AppStore } from "../../core/store";
+import {
+  activateApp,
+  broadcastSettings,
+  closeAppWindow,
+  getDockApps,
+  isTauri,
+  pinApp,
+  safeEmit,
+  showAppContextPopup,
+  toggleSettingsWindow,
+  unpinApp,
+} from "../../core/tauri-bridge";
+import { createWidgetCard, type DockWidget } from "../base-widget";
+
+export interface AppsWidgetHooks {
+  onNotify: (title: string, body: string) => void;
+  onAppActivated: () => void;
+  onContextMenuToggle: (open: boolean, extraHeight: number) => void;
+}
+
+export class AppsWidget implements DockWidget {
+  public readonly id = "apps" as const;
+  public readonly el: HTMLElement;
+
+  public realApps: DockAppEntry[] = [];
+  public demoApps: AppItem[] = INITIAL_APPS.map((a) => ({ ...a }));
+  private reserveApps: AppItem[] = RESERVE_APPS.map((a) => ({ ...a }));
+  private readonly useReal = isTauri();
+
+  private hdrEl: HTMLElement;
+  private rowEl: HTMLElement;
+  private isHovering = false;
+  private pendingSync: DockAppEntry[] | null = null;
+  private lastStructureSig = "";
+  private magRaf = 0;
+  private lastMagPos: number | null = null;
+
+  constructor(
+    private readonly store: AppStore,
+    private readonly tipEl: HTMLElement,
+    private readonly ctxEl: HTMLElement,
+    private readonly hooks: AppsWidgetHooks
+  ) {
+    this.el = createWidgetCard("apps", "w-apps");
+    this.el.innerHTML = `<div class="th">Ứng dụng</div><div class="ar"></div>`;
+    this.hdrEl = this.el.querySelector(".th")!;
+    this.rowEl = this.el.querySelector(".ar")!;
+
+    this.bindEvents();
+    sortable(this.rowEl, ".ai", this.demoApps, () => this.render(), undefined, () =>
+      this.scheduleMag(null)
+    );
+    this.render();
+    void this.loadRealApps();
+  }
+
+  public async loadRealApps(): Promise<void> {
+    if (!this.useReal) return;
+    const list = await getDockApps();
+    if (list) {
+      this.realApps = list;
+      this.render();
+    }
+  }
+
+  public onAppsSynced(nextApps: DockAppEntry[]): void {
+    if (!this.useReal) return;
+    if (this.isHovering && nextApps.length === this.realApps.length) {
+      this.pendingSync = nextApps;
+      return;
+    }
+    this.realApps = nextApps;
+    this.pendingSync = null;
+    this.render();
+  }
+
+  public hideTip(): void {
+    this.tipEl.classList.remove("s");
+  }
+
+  public hideCtx(): void {
+    if (!this.ctxEl.classList.contains("s")) return;
+    this.ctxEl.classList.remove("s");
+    this.hooks.onContextMenuToggle(false, 0);
+  }
+
+  public resetMagnification(): void {
+    this.scheduleMag(null);
+  }
+
+  public render(): void {
+    if (this.useReal) {
+      const runningCount = this.realApps.filter((a) => a.running).length;
+      this.hdrEl.textContent = `Ứng dụng · ${runningCount} đang chạy`;
+
+      // Fast-path: if only the active window highlight changed, patch `.act` class in-place (zero innerHTML / PNG decode!)
+      const structSig = this.realApps
+        .map((a) => `${a.id}|${a.running ? 1 : 0}|${a.windowCount}|${Boolean(a.iconDataUrl) ? 1 : 0}`)
+        .join(";");
+      if (structSig === this.lastStructureSig && this.rowEl.childElementCount > 0) {
+        const nodes = this.rowEl.querySelectorAll<HTMLElement>(".ai.real-app");
+        if (nodes.length === this.realApps.length) {
+          this.realApps.forEach((a, i) => {
+            nodes[i].classList.toggle("act", a.active);
+          });
+          return;
+        }
+      }
+      this.lastStructureSig = structSig;
+
+      let h = "";
+      this.realApps.forEach((a, i) => {
+        if (i && this.realApps[i - 1].running && !a.running) h += '<div class="sp"></div>';
+        const cls = `ai real-app${a.running ? " run" : ""}${a.active ? " act" : ""}`;
+        const label = a.windowCount > 1 ? `${a.name} · ${a.windowCount} cửa sổ` : a.name;
+        const inner = a.iconDataUrl
+          ? `<img class="app-ico" src="${a.iconDataUrl}" alt="" />`
+          : `<span>${esc(a.name.slice(0, 2).toUpperCase())}</span>`;
+        h += `<div class="${cls}" data-i="${i}" data-lbl="${esc(label)}" title="${esc(label)}" draggable="true">${inner}</div>`;
+      });
+      h += '<div class="ai" data-i="+" data-lbl="Ghim thêm ứng dụng" title="Ghim thêm ứng dụng" style="background:var(--ov2)">＋</div>';
+      this.rowEl.innerHTML = h;
+      this.updateOverflow();
+      return;
+    }
+
+    this.hdrEl.textContent = `Ứng dụng · ${this.demoApps.filter((a) => a.running).length} đang chạy`;
+    let h = "";
+    this.demoApps.forEach((a, i) => {
+      if (i && this.demoApps[i - 1].running && !a.running) h += '<div class="sp"></div>';
+      h += `<div class="ai${a.running ? " run" : ""}" data-i="${i}" data-lbl="${esc(a.name)}" draggable="true" style="background:linear-gradient(145deg,${a.color},${a.color}99)">${a.icon}</div>`;
+    });
+    if (this.reserveApps.length) {
+      h += '<div class="ai" data-i="+" data-lbl="Thêm app" style="background:var(--ov2)">＋</div>';
+    }
+    this.rowEl.innerHTML = h;
+    this.updateOverflow();
+  }
+
+  public getAppCount(): number {
+    return (this.useReal ? this.realApps.length : this.demoApps.length) + 1;
+  }
+
+  private updateOverflow(): void {
+    if (this.isVerticalStrip()) {
+      this.rowEl.classList.toggle("ov", this.rowEl.scrollHeight > this.rowEl.clientHeight + 1);
+    } else if (isVerticalEdge(this.store.settings.pos)) {
+      this.rowEl.classList.remove("ov");
+    } else {
+      this.rowEl.classList.toggle("ov", this.rowEl.scrollWidth > this.rowEl.clientWidth + 1);
+    }
+  }
+
+  private isVerticalStrip(): boolean {
+    const S = this.store.settings;
+    return isVerticalEdge(S.pos) && (S.col || S.layout === "mini");
+  }
+
+  private applyMag(pos: number | null): void {
+    const list = [...this.rowEl.querySelectorAll<HTMLElement>(".ai")];
+    const S = this.store.settings;
+    const isVertFull = isVerticalEdge(S.pos) && !(S.col || S.layout === "mini");
+    if (isVertFull) {
+      // Wrapped grid in full vertical sidebar: keep crisp icons without shifting rows
+      list.forEach((e) => {
+        e.style.transform = "";
+      });
+      return;
+    }
+
+    const vertStrip = this.isVerticalStrip();
+    const Z = S.size;
+    const isMini = S.col || S.layout === "mini";
+    // Keep magnification safely inside container padding so icon corners are NEVER clipped
+    const M = vertStrip ? Math.min(S.mag, 1.14) : isMini ? Math.min(S.mag, 1.24) : Math.min(S.mag, 1.38);
+
+    const sc = list.map((e) => {
+      if (pos == null) return 1;
+      const c = vertStrip ? e.offsetTop + e.offsetHeight / 2 : e.offsetLeft + e.offsetWidth / 2;
+      let k = Math.max(0, 1 - Math.abs(pos - c) / (Z * 2.2));
+      k = k * k * (3 - 2 * k);
+      return 1 + (M - 1) * k;
+    });
+
+    const ex = sc.map((s) => (s - 1) * Z);
+    const tot = ex.reduce((a, b) => a + b, 0);
+    let acc = 0;
+    list.forEach((e, i) => {
+      const sh = acc + ex[i] / 2 - tot / 2;
+      acc += ex[i];
+      e.style.transformOrigin = "center center";
+      e.style.transform = vertStrip
+        ? `translateY(${sh}px) scale(${sc[i]})`
+        : `translateX(${sh}px) scale(${sc[i]})`;
+    });
+  }
+
+  private scheduleMag(pos: number | null): void {
+    this.lastMagPos = pos;
+    if (this.magRaf) return;
+    this.magRaf = requestAnimationFrame(() => {
+      this.magRaf = 0;
+      this.applyMag(this.lastMagPos);
+    });
+  }
+
+  private showTip(el: HTMLElement, text: string): void {
+    // In narrow vertical mini strip (76px), internal tooltip gets clipped; let native OS title tooltip float outside!
+    if (this.isVerticalStrip()) {
+      this.hideTip();
+      return;
+    }
+    const r = el.getBoundingClientRect();
+    this.tipEl.textContent = text;
+    const cx = Math.max(60, Math.min(window.innerWidth - 60, r.left + r.width / 2));
+    this.tipEl.style.left = `${cx}px`;
+    this.tipEl.style.top = `${Math.max(4, r.top - 28)}px`;
+    this.tipEl.classList.add("s");
+  }
+
+  private showCtx(el: HTMLElement, app: DockAppEntry): void {
+    this.hideTip();
+    // Open sleek Liquid Glass popup window anchored beside the clicked icon (never clipped!)
+    if (this.useReal) {
+      const r = el.getBoundingClientRect();
+      void broadcastSettings(this.store.settings);
+      void showAppContextPopup(
+        app,
+        Math.round(r.left + r.width / 2),
+        Math.round(r.top + r.height / 2),
+        this.store.settings.pos
+      );
+      return;
+    }
+    const wins = app.windows || [];
+    let html = `<div class="ctx-hdr">${esc(app.name)}</div>`;
+    if (wins.length > 0) {
+      html += wins
+        .map(
+          (w) =>
+            `<div class="ctx-row" data-ctx-focus="${w.hwnd}">` +
+            `<span title="${esc(w.title)}">${w.active ? "● " : ""}${esc(w.title)}</span>` +
+            `<u data-ctx-close="${w.hwnd}" title="Đóng cửa sổ">×</u>` +
+            `</div>`
+        )
+        .join("");
+      html += '<div class="ctx-sep"></div>';
+    }
+    html += `<button class="ctx-row" data-ctx-new="${esc(app.path)}"><span>＋ Mở cửa sổ mới</span></button>`;
+    html += `<button class="ctx-row" data-ctx-pin="${esc(app.id)}" data-ctx-name="${esc(app.name)}" data-ctx-path="${esc(app.path)}" data-ctx-pinned="${app.pinned ? "1" : "0"}"><span>${app.pinned ? "📌 Bỏ ghim khỏi Dock" : "📌 Ghim lên Dock"}</span></button>`;
+    if (wins.length > 0) {
+      const hwnds = wins.map((w) => w.hwnd).join(",");
+      html += `<button class="ctx-row danger" data-ctx-close-all="${hwnds}"><span>✕ Đóng ứng dụng</span></button>`;
+    }
+
+    this.ctxEl.innerHTML = html;
+    this.ctxEl.style.maxHeight = `${Math.max(120, window.innerHeight - 16)}px`;
+    this.ctxEl.style.overflowY = "auto";
+    this.ctxEl.classList.add("s");
+
+    const cw = this.ctxEl.offsetWidth || 220;
+    const ch = Math.min(this.ctxEl.offsetHeight || 160, window.innerHeight - 16);
+    const S = this.store.settings;
+    // Do NOT resize the native Dock window when opening context menu (prevents full-dock jump/jitter)
+    this.hooks.onContextMenuToggle(true, 0);
+
+    requestAnimationFrame(() => {
+      const r = el.getBoundingClientRect();
+      const left = Math.max(8, Math.min(window.innerWidth - cw - 8, r.left + r.width / 2 - cw / 2));
+      const top =
+        S.pos === "top"
+          ? Math.min(window.innerHeight - ch - 8, r.bottom + 6)
+          : Math.max(8, Math.min(window.innerHeight - ch - 8, r.top - ch - 6));
+      this.ctxEl.style.left = `${left}px`;
+      this.ctxEl.style.top = `${top}px`;
+    });
+  }
+
+  private bounce(a: HTMLElement | null): void {
+    if (!a) return;
+    a.classList.add("bn");
+    a.addEventListener("animationend", () => a.classList.remove("bn"), { once: true });
+  }
+
+  private bindEvents(): void {
+    new ResizeObserver(() => this.updateOverflow()).observe(this.rowEl);
+
+    this.el.addEventListener("mouseenter", () => {
+      this.isHovering = true;
+    });
+
+    this.el.addEventListener("mousemove", (e) => {
+      const S = this.store.settings;
+      // Skip magnification math completely when in vertical full grid mode (saves CPU on mouse move)
+      if (isVerticalEdge(S.pos) && !(S.col || S.layout === "mini")) return;
+      const r = this.rowEl.getBoundingClientRect();
+      if (this.isVerticalStrip()) {
+        this.scheduleMag(e.clientY - r.top - this.rowEl.clientTop + this.rowEl.scrollTop);
+      } else {
+        this.scheduleMag(e.clientX - r.left - this.rowEl.clientLeft + this.rowEl.scrollLeft);
+      }
+    });
+
+    this.el.addEventListener("mouseleave", () => {
+      this.isHovering = false;
+      this.hideTip();
+      this.scheduleMag(null);
+      if (this.pendingSync) {
+        this.realApps = this.pendingSync;
+        this.pendingSync = null;
+        this.render();
+      }
+    });
+
+    this.rowEl.addEventListener(
+      "wheel",
+      (e) => {
+        if (!isVerticalEdge(this.store.settings.pos) && this.rowEl.scrollWidth > this.rowEl.clientWidth) {
+          e.preventDefault();
+          this.rowEl.scrollLeft += e.deltaY + e.deltaX;
+        }
+      },
+      { passive: false }
+    );
+
+    this.rowEl.addEventListener("mouseover", (e) => {
+      const a = (e.target as HTMLElement | null)?.closest<HTMLElement>(".ai");
+      if (a?.dataset.lbl && !this.ctxEl.classList.contains("s")) {
+        this.showTip(a, a.dataset.lbl);
+      }
+    });
+
+    this.rowEl.addEventListener("mouseout", (e) => {
+      const to = e.relatedTarget as HTMLElement | null;
+      if (!to?.closest(".ai")) this.hideTip();
+    });
+
+    this.rowEl.addEventListener("click", (e) => {
+      const a = (e.target as HTMLElement | null)?.closest<HTMLElement>(".ai");
+      if (!a) return;
+      if (a.dataset.i === "+") {
+        if (this.useReal) {
+          void broadcastSettings(this.store.settings);
+          void safeEmit("scenes:sync", { scenes: this.store.scenes, active: this.store.activeScene });
+          void toggleSettingsWindow(true).then(() => safeEmit("settings:focus-apps"));
+          return;
+        }
+        const next = this.reserveApps.shift();
+        if (next) {
+          this.demoApps.push(next);
+          this.render();
+          this.rowEl.scrollLeft = this.rowEl.scrollWidth;
+        }
+        return;
+      }
+
+      const i = Number(a.dataset.i);
+      if (this.useReal) {
+        const app = this.realApps[i];
+        if (!app) return;
+        this.hideTip();
+        if (app.windowCount > 1 && app.windows && app.windows.length > 1) {
+          this.showCtx(a, app);
+          return;
+        }
+        this.bounce(a);
+        void activateApp(app.hwnd, app.path);
+        this.hooks.onAppActivated();
+        return;
+      }
+
+      if (!this.demoApps[i].running) {
+        this.demoApps[i].running = true;
+        this.render();
+      }
+      this.bounce(this.rowEl.querySelector<HTMLElement>(`[data-i="${i}"]`));
+    });
+
+    this.rowEl.addEventListener("contextmenu", (e) => {
+      if (!this.useReal) return;
+      const a = (e.target as HTMLElement | null)?.closest<HTMLElement>(".ai");
+      if (!a || !a.dataset.i || a.dataset.i === "+") return;
+      e.preventDefault();
+      const app = this.realApps[Number(a.dataset.i)];
+      if (app) this.showCtx(a, app);
+    });
+
+    this.ctxEl.addEventListener("click", (e) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      const closeOne = target.closest<HTMLElement>("[data-ctx-close]");
+      if (closeOne) {
+        void closeAppWindow(Number(closeOne.dataset.ctxClose));
+        this.hideCtx();
+        return;
+      }
+      const focusOne = target.closest<HTMLElement>("[data-ctx-focus]");
+      if (focusOne) {
+        void activateApp(Number(focusOne.dataset.ctxFocus), "");
+        this.hideCtx();
+        this.hooks.onAppActivated();
+        return;
+      }
+      const newWin = target.closest<HTMLElement>("[data-ctx-new]");
+      if (newWin?.dataset.ctxNew) {
+        void activateApp(null, newWin.dataset.ctxNew);
+        this.hideCtx();
+        this.hooks.onAppActivated();
+        return;
+      }
+      const pinBtn = target.closest<HTMLElement>("[data-ctx-pin]");
+      if (pinBtn) {
+        const isPinned = pinBtn.dataset.ctxPinned === "1";
+        const id = pinBtn.dataset.ctxPin || "";
+        const name = pinBtn.dataset.ctxName || "";
+        const path = pinBtn.dataset.ctxPath || "";
+        if (isPinned) {
+          void unpinApp(id);
+          this.hooks.onNotify("📌 Đã bỏ ghim", name);
+        } else {
+          void pinApp(name, path);
+          this.hooks.onNotify("📌 Đã ghim lên Dock", name);
+        }
+        this.hideCtx();
+        return;
+      }
+      const closeAll = target.closest<HTMLElement>("[data-ctx-close-all]");
+      if (closeAll?.dataset.ctxCloseAll) {
+        closeAll.dataset.ctxCloseAll.split(",").forEach((h) => void closeAppWindow(Number(h)));
+        this.hideCtx();
+      }
+    });
+
+    document.addEventListener("mousedown", (e) => {
+      if (this.ctxEl.classList.contains("s") && !(e.target as HTMLElement | null)?.closest("#app-ctx")) {
+        this.hideCtx();
+      }
+    });
+  }
+}

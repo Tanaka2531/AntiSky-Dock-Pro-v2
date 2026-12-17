@@ -1,0 +1,241 @@
+use crate::core::state::ACTIVE_MONITOR_IDX;
+use crate::core::window_manager::{
+    bring_popup_above_dock, compute_anchored_popup_pos, enforce_z_order,
+    get_monitor_metrics_by_index, position_and_show_settings,
+};
+use crate::win;
+use crate::win::windows_tracker::DockAppEntry;
+use serde::Serialize;
+use std::sync::atomic::Ordering;
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize};
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PreviewPayload {
+    tab_id: Option<i64>,
+    title: String,
+    url: String,
+    color: String,
+    preview_data_url: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+struct NotificationPayload {
+    title: String,
+    body: String,
+}
+
+#[tauri::command]
+pub fn toggle_settings_window(app: AppHandle, open: Option<bool>) -> Result<(), String> {
+    position_and_show_settings(&app, open)?;
+    let visible = app
+        .get_webview_window("settings")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+    let _ = app.emit("popup:visibility", serde_json::json!({ "label": "settings", "open": visible }));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn toggle_launcher_window(app: AppHandle, open: Option<bool>) -> Result<(), String> {
+    let Some(win) = app.get_webview_window("launcher") else {
+        return Ok(());
+    };
+    let should_open = match open {
+        Some(v) => v,
+        None => !win.is_visible().unwrap_or(false),
+    };
+    if should_open {
+        let _ = win.center();
+        let _ = win.show();
+        let _ = win.set_focus();
+        bring_popup_above_dock(&app, &win, true);
+        let _ = app.emit("launcher:opened", ());
+    } else {
+        let _ = win.hide();
+        enforce_z_order(&app);
+    }
+    let _ = app.emit("popup:visibility", serde_json::json!({ "label": "launcher", "open": should_open }));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn toggle_calendar_window(
+    app: AppHandle,
+    anchor_x: f64,
+    anchor_y: Option<f64>,
+    pos: String,
+    open: Option<bool>,
+) -> Result<(), String> {
+    let Some(cal) = app.get_webview_window("calendar") else {
+        return Ok(());
+    };
+    let should_open = match open {
+        Some(v) => v,
+        None => !cal.is_visible().unwrap_or(false),
+    };
+
+    if !should_open {
+        let _ = cal.hide();
+        enforce_z_order(&app);
+        let _ = app.emit("popup:visibility", serde_json::json!({ "label": "calendar", "open": false }));
+        return Ok(());
+    }
+
+    let cal_size = cal.outer_size().unwrap_or(PhysicalSize::new(332, 440));
+    if let Some(target_pos) =
+        compute_anchored_popup_pos(&app, cal_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, false)
+    {
+        let _ = cal.set_position(target_pos);
+    }
+    let _ = cal.show();
+    let _ = cal.set_focus();
+    bring_popup_above_dock(&app, &cal, true);
+    let _ = app.emit("popup:visibility", serde_json::json!({ "label": "calendar", "open": true }));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn show_tab_preview(
+    app: AppHandle,
+    tab_id: Option<i64>,
+    title: String,
+    url: String,
+    color: String,
+    preview_data_url: Option<String>,
+    anchor_x: f64,
+    anchor_y: Option<f64>,
+    pos: String,
+) -> Result<(), String> {
+    let Some(pv) = app.get_webview_window("preview") else {
+        return Ok(());
+    };
+
+    let _ = app.emit(
+        "preview:data",
+        PreviewPayload {
+            tab_id,
+            title,
+            url,
+            color,
+            preview_data_url,
+        },
+    );
+
+    let pv_size = pv.outer_size().unwrap_or(PhysicalSize::new(290, 190));
+    if let Some(target_pos) =
+        compute_anchored_popup_pos(&app, pv_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, true)
+    {
+        let _ = pv.set_position(target_pos);
+    }
+    let _ = pv.show();
+    bring_popup_above_dock(&app, &pv, false);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn hide_tab_preview(app: AppHandle) -> Result<(), String> {
+    if let Some(pv) = app.get_webview_window("preview") {
+        let _ = pv.hide();
+        enforce_z_order(&app);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn push_notification(
+    app: AppHandle,
+    title: String,
+    body: String,
+    pos: String,
+) -> Result<(), String> {
+    if let Some(nt) = app.get_webview_window("notifications") {
+        let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+        let m = get_monitor_metrics_by_index(&app, mon_idx);
+        let nt_size = nt.outer_size().unwrap_or(PhysicalSize::new(300, 360));
+        let pad = (14.0 * m.scale).round() as i32;
+
+        // Place notifications on the opposite side of the Dock so they never overlap
+        let x = if pos == "right" {
+            m.x + pad
+        } else {
+            m.x + m.w - nt_size.width as i32 - pad
+        };
+        let y = if pos == "top" {
+            m.y + m.h - nt_size.height as i32 - pad
+        } else {
+            m.y + pad
+        };
+        let _ = nt.set_position(PhysicalPosition::new(x, y));
+        let _ = nt.show();
+        bring_popup_above_dock(&app, &nt, false);
+    }
+    let _ = app.emit("notifications:push", NotificationPayload { title, body });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn hide_window(app: AppHandle, label: String) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window(&label) {
+        let _ = w.hide();
+        enforce_z_order(&app);
+    }
+    let _ = app.emit("popup:visibility", serde_json::json!({ "label": label, "open": false }));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn show_app_context_popup(
+    app: AppHandle,
+    entry: DockAppEntry,
+    anchor_x: f64,
+    anchor_y: f64,
+    pos: String,
+) -> Result<(), String> {
+    let Some(ctx) = app.get_webview_window("contextmenu") else {
+        return Ok(());
+    };
+
+    // Estimate height cleanly based on window list & action items
+    let win_rows = entry.windows.len().min(6) as u32;
+    let base_h: u32 = 136 + if win_rows > 0 { win_rows * 32 + 44 } else { 0 };
+    let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+    let m = get_monitor_metrics_by_index(&app, mon_idx);
+    let pw = (256.0 * m.scale).round() as u32;
+    let ph = ((base_h.min(360) as f64) * m.scale).round() as u32;
+    let size = PhysicalSize::new(pw, ph);
+
+    let _ = ctx.set_size(size);
+    if let Some(target_pos) =
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, true)
+    {
+        let _ = ctx.set_position(target_pos);
+    }
+
+    let _ = app.emit("ctxmenu:data", &entry);
+    let _ = ctx.show();
+    let _ = ctx.set_focus();
+    bring_popup_above_dock(&app, &ctx, true);
+    let _ = app.emit("popup:visibility", serde_json::json!({ "label": "contextmenu", "open": true }));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn apply_blur_effect(app: AppHandle, _enabled: bool, theme: String) -> Result<(), String> {
+    let is_light = theme == "light";
+    for lbl in [
+        "dock",
+        "calendar",
+        "preview",
+        "contextmenu",
+        "settings",
+        "notifications",
+        "restore",
+        "launcher",
+    ] {
+        if let Some(w) = app.get_webview_window(lbl) {
+            win::vibrancy::apply_dwm_theme(&w, is_light);
+        }
+    }
+    Ok(())
+}

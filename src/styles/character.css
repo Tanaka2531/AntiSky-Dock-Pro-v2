@@ -1,22 +1,13 @@
-/* Character / Dynamic media panel (#mc) — spans full dock height on left */
+/* Character / Dynamic media panel (#mc) — fills 100% of its grid cell */
 .mc {
   position: relative;
-  width: var(--mc-w, 210px);
-  min-height: 170px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
   align-self: stretch;
-  flex: none;
   padding: 0;
   overflow: hidden;
   cursor: pointer;
-}
-
-.mc.wide {
-  width: max(280px, var(--mc-w, 280px));
-}
-
-.l-row .mc {
-  width: 92px;
-  min-height: 76px;
 }
 
 .mc .bg {
