@@ -193,6 +193,8 @@ const ACTIONS: Record<string, () => void> = {
   launcher: () => {
     void broadcastSettings(store.settings);
     void safeEmit("shortcuts:sync", store.shortcuts);
+    void safeEmit("tabs:sync", tabsWidget.tabs);
+    void safeEmit("clips:sync", store.clips);
     void toggleLauncherWindow();
   },
 };
@@ -717,6 +719,13 @@ void safeListen("settings:request", () => {
   void broadcastSettings(store.settings);
   void safeEmit("scenes:sync", { scenes: store.scenes, active: store.activeScene });
   void safeEmit("shortcuts:sync", store.shortcuts);
+  void safeEmit("tabs:sync", tabsWidget.tabs);
+  void safeEmit("clips:sync", store.clips);
+});
+
+void safeListen("launcher:opened", () => {
+  void safeEmit("tabs:sync", tabsWidget.tabs);
+  void safeEmit("clips:sync", store.clips);
 });
 
 void safeListen("calendar:request", () => {

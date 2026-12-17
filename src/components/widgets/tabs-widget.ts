@@ -19,7 +19,12 @@ export class TabsWidget implements DockWidget {
   public browserLabel = "Chrome";
 
   private tabsByClient = new Map<number, { browser: string; tabs: TabItem[] }>();
+  private filterBrowser = "all";
+  private searchQuery = "";
+  private searchOpen = false;
   private hdrEl: HTMLElement;
+  private filtersEl: HTMLElement;
+  private searchInp: HTMLInputElement;
   private stripEl: HTMLElement;
 
   constructor(
@@ -29,9 +34,55 @@ export class TabsWidget implements DockWidget {
     private readonly onTabsChanged: () => void
   ) {
     this.el = createWidgetCard("tabs", "w-tabs");
-    this.el.innerHTML = `<div class="th">Chrome</div><div class="strip"></div>`;
+    this.el.innerHTML =
+      `<div class="tabs-top">` +
+      `<div class="th">Chrome</div>` +
+      `<div class="tabs-tools">` +
+      `<div class="tb-filters"></div>` +
+      `<input class="tb-q" type="text" placeholder="Tìm tab…" hidden />` +
+      `<button class="tb-sbtn" type="button" title="Tìm nhanh tab">🔍</button>` +
+      `</div>` +
+      `</div>` +
+      `<div class="strip"></div>`;
     this.hdrEl = this.el.querySelector(".th")!;
+    this.filtersEl = this.el.querySelector(".tb-filters")!;
+    this.searchInp = this.el.querySelector(".tb-q")!;
     this.stripEl = this.el.querySelector(".strip")!;
+
+    this.el.querySelector(".tb-sbtn")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.searchOpen = !this.searchOpen;
+      this.searchInp.hidden = !this.searchOpen;
+      if (this.searchOpen) {
+        this.searchInp.focus();
+      } else {
+        this.searchQuery = "";
+        this.searchInp.value = "";
+        this.render();
+      }
+    });
+
+    this.searchInp.addEventListener("input", () => {
+      this.searchQuery = this.searchInp.value.trim().toLowerCase();
+      this.render();
+    });
+
+    this.searchInp.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        this.searchOpen = false;
+        this.searchQuery = "";
+        this.searchInp.value = "";
+        this.searchInp.hidden = true;
+        this.render();
+      }
+    });
+
+    this.filtersEl.addEventListener("click", (e) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-bf]");
+      if (!btn?.dataset.bf) return;
+      this.filterBrowser = btn.dataset.bf;
+      this.render();
+    });
 
     this.bindEvents();
     sortable(
@@ -131,19 +182,60 @@ export class TabsWidget implements DockWidget {
   }
 
   public render(): void {
-    this.hdrEl.textContent = `${this.browserLabel} · ${this.tabs.length} tab đang mở${this.browserConnected ? " · ●" : ""}`;
+    const browsers = [...new Set(this.tabs.map((t) => t.browser).filter((b): b is string => Boolean(b)))];
+    if (this.filterBrowser !== "all" && !browsers.includes(this.filterBrowser)) {
+      this.filterBrowser = "all";
+    }
+
+    const multiBrowser = browsers.length > 1;
+    if (multiBrowser) {
+      this.filtersEl.innerHTML =
+        `<button class="tb-f${this.filterBrowser === "all" ? " on" : ""}" data-bf="all">Tất cả</button>` +
+        browsers
+          .map(
+            (b) =>
+              `<button class="tb-f${this.filterBrowser === b ? " on" : ""}" data-bf="${esc(b)}">${esc(b)}</button>`
+          )
+          .join("");
+    } else {
+      this.filtersEl.innerHTML = "";
+    }
+
+    const visibleEntries = this.tabs
+      .map((t, i) => ({ t, i }))
+      .filter(({ t }) => {
+        if (this.filterBrowser !== "all" && t.browser !== this.filterBrowser) return false;
+        if (
+          this.searchQuery &&
+          !t.title.toLowerCase().includes(this.searchQuery) &&
+          !t.url.toLowerCase().includes(this.searchQuery)
+        ) {
+          return false;
+        }
+        return true;
+      });
+
+    this.hdrEl.textContent = `${this.browserLabel} · ${visibleEntries.length}${visibleEntries.length !== this.tabs.length ? `/${this.tabs.length}` : ""} tab${this.browserConnected ? " · ●" : ""}`;
     this.stripEl.innerHTML =
-      this.tabs
-        .map((t, i) => {
+      visibleEntries
+        .map(({ t, i }) => {
           const mk = t.previewDataUrl
             ? `<div class="mk" style="--c:${t.color}"><img class="mk-img" src="${t.previewDataUrl}" alt="" /></div>`
             : `<div class="mk" style="--c:${t.color}"><i></i><i></i><i></i></div>`;
           const fav = t.favIconUrl
             ? `<img class="tb-fav" src="${esc(t.favIconUrl)}" alt="" onerror="this.style.display='none'" />`
             : "<s></s>";
-          return `<div class="tb${i === this.activeIndex ? " on" : ""}" data-i="${i}" draggable="true">${mk}<div class="tt" style="--c:${t.color}">${fav}<em>${esc(t.title)}</em><u data-x="${i}" title="Đóng tab">×</u></div></div>`;
+          const brTag =
+            multiBrowser && t.browser
+              ? `<span class="tb-br" title="${esc(t.browser)}">${esc(
+                  t.browser.startsWith("Cốc")
+                    ? "CC"
+                    : t.browser.slice(0, 2)
+                )}</span>`
+              : "";
+          return `<div class="tb${i === this.activeIndex ? " on" : ""}" data-i="${i}" draggable="true">${mk}<div class="tt" style="--c:${t.color}">${fav}${brTag}<em>${esc(t.title)}</em><u data-x="${i}" title="Đóng tab">×</u></div></div>`;
         })
-        .join("") || '<span class="th">Không có tab nào</span>';
+        .join("") || '<span class="th">Không tìm thấy tab phù hợp</span>';
   }
 
   private triggerPreview(el: HTMLElement): void {

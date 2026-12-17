@@ -117,6 +117,10 @@ export function unpinApp(id: string): Promise<DockAppEntry[] | undefined> {
   return safeInvoke<DockAppEntry[]>("unpin_app", { id });
 }
 
+export function reorderPinnedApps(ids: string[]): Promise<DockAppEntry[] | undefined> {
+  return safeInvoke<DockAppEntry[]>("reorder_pinned_apps", { ids });
+}
+
 export function listInstalledApps(forceRefresh = false): Promise<InstalledAppEntry[] | undefined> {
   return safeInvoke<InstalledAppEntry[]>("list_installed_apps", { forceRefresh });
 }

@@ -4,6 +4,7 @@ import "../../styles/popups.css";
 import {
   applyThemeTokens,
   esc,
+  type ClipItem,
   type DockSettings,
   type InstalledAppEntry,
   type ShortcutItem,
@@ -13,10 +14,14 @@ import {
   activateApp,
   executeMacro,
   listInstalledApps,
+  openTaskManager,
+  openTrayOverflow,
   safeEmit,
   safeListen,
   sendBrowserCommand,
+  setClipboardText,
   toggleLauncherWindow,
+  toggleSettingsWindow,
 } from "../../core/tauri-bridge";
 
 interface ResultItem {
@@ -32,9 +37,63 @@ const listEl = document.querySelector<HTMLElement>("#ln-list")!;
 
 let installed: InstalledAppEntry[] = [];
 let tabs: TabItem[] = [];
+let clips: ClipItem[] = [];
 let shortcuts: ShortcutItem[] = [];
 let results: ResultItem[] = [];
 let selIdx = 0;
+
+const QUICK_COMMANDS: Array<{ keywords: string; title: string; sub: string; icon: string; run: () => void }> = [
+  {
+    keywords: "settings cai dat cấu hình",
+    title: "Mở Cài đặt antiSky Dock",
+    sub: "Giao diện, vị trí, thành phần, cập nhật GitHub",
+    icon: "⚙️",
+    run: () => {
+      void toggleLauncherWindow(false);
+      void toggleSettingsWindow(true);
+    },
+  },
+  {
+    keywords: "taskmgr task manager quan ly tac vu cpu ram",
+    title: "Mở Task Manager",
+    sub: "Quản lý tiến trình & hiệu năng Windows",
+    icon: "📈",
+    run: () => {
+      void openTaskManager();
+      void toggleLauncherWindow(false);
+    },
+  },
+  {
+    keywords: "tray khay nen system tray overflow",
+    title: "Mở Khay ứng dụng chạy nền (System Tray)",
+    sub: "Hiện các icon chạy nền Windows",
+    icon: "🔼",
+    run: () => {
+      void toggleLauncherWindow(false);
+      void openTrayOverflow();
+    },
+  },
+  {
+    keywords: "edit sua bo cuc layout",
+    title: "Bật / Tắt Sửa bố cục Dock",
+    sub: "Kéo thả lưới 2D & thêm/bớt Component",
+    icon: "✎",
+    run: () => {
+      void safeEmit("layout:edit");
+      void toggleLauncherWindow(false);
+    },
+  },
+  {
+    keywords: "lock khoa man hinh win+l",
+    title: "Khóa màn hình Windows",
+    sub: "Chạy lệnh khóa phiên làm việc ngay",
+    icon: "🔒",
+    run: () => {
+      void executeMacro("app", "rundll32.exe user32.dll,LockWorkStation");
+      void toggleLauncherWindow(false);
+    },
+  },
+];
 
 function tryCalc(raw: string): string | null {
   const cleaned = raw.trim();
@@ -87,24 +146,70 @@ function buildResults(): void {
     });
   }
 
-  // 3. Open browser tabs
+  // 3. Open browser tabs (all windows & all browsers!)
   tabs
-    .filter((t) => !ql || t.title.toLowerCase().includes(ql) || t.url.toLowerCase().includes(ql))
-    .slice(0, ql ? 6 : 3)
+    .filter(
+      (t) =>
+        !ql ||
+        t.title.toLowerCase().includes(ql) ||
+        t.url.toLowerCase().includes(ql) ||
+        (t.browser || "").toLowerCase().includes(ql)
+    )
+    .slice(0, ql ? 8 : 3)
     .forEach((t) => {
       out.push({
         title: t.title,
         sub: t.url,
         iconHtml: t.favIconUrl ? `<img src="${esc(t.favIconUrl)}" alt="" />` : "🌐",
-        badge: "Tab",
+        badge: t.browser || "Tab",
         run: () => {
           if (t.id !== undefined) {
-            void sendBrowserCommand({ cmd: "activate", tabId: t.id, windowId: t.windowId });
+            void sendBrowserCommand({
+              cmd: "activate",
+              clientId: t.clientId,
+              tabId: t.id,
+              windowId: t.windowId,
+            });
           }
           void toggleLauncherWindow(false);
         },
       });
     });
+
+  // 3b. Quick system commands
+  if (ql) {
+    QUICK_COMMANDS.filter(
+      (c) => c.keywords.includes(ql) || c.title.toLowerCase().includes(ql)
+    ).forEach((c) => {
+      out.push({
+        title: c.title,
+        sub: c.sub,
+        iconHtml: c.icon,
+        badge: "Lệnh",
+        run: c.run,
+      });
+    });
+  }
+
+  // 3c. Clipboard history
+  if (ql) {
+    clips
+      .filter((c) => c.t.toLowerCase().includes(ql))
+      .slice(0, 4)
+      .forEach((c) => {
+        out.push({
+          title: c.t.slice(0, 72),
+          sub: "Bấm Enter để chép lại vào Clipboard",
+          iconHtml: c.pin ? "📌" : "📋",
+          badge: "Clipboard",
+          run: () => {
+            void setClipboardText(c.t);
+            navigator.clipboard?.writeText(c.t).catch(() => {});
+            void toggleLauncherWindow(false);
+          },
+        });
+      });
+  }
 
   // 4. User Macros
   shortcuts
@@ -212,8 +317,20 @@ window.addEventListener("blur", () => {
 });
 
 void safeListen<DockSettings>("settings:sync", (s) => applyThemeTokens(s));
+void safeListen<TabItem[]>("tabs:sync", (list) => {
+  if (Array.isArray(list)) {
+    tabs = list;
+    buildResults();
+  }
+});
+void safeListen<ClipItem[]>("clips:sync", (list) => {
+  if (Array.isArray(list)) {
+    clips = list;
+    buildResults();
+  }
+});
 void safeListen<{ tabs?: TabItem[] }>("browser:tabs", (p) => {
-  if (Array.isArray(p.tabs)) {
+  if (Array.isArray(p.tabs) && !tabs.length) {
     tabs = p.tabs;
     buildResults();
   }

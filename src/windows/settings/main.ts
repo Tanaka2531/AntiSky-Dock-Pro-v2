@@ -104,6 +104,8 @@ const LY: Array<[DockSettings["layout"], string, string]> = [
 const TH: Array<[DockSettings["th"], string, string]> = [
   ["night", "Đêm", "linear-gradient(135deg,#2b3758,#0a0c12)"],
   ["dark-glass", "Dark Glass", "linear-gradient(135deg,rgba(110,231,245,.45),rgba(10,12,18,.95) 55%,rgba(255,255,255,.18))"],
+  ["catppuccin", "Catppuccin", "linear-gradient(135deg,#cba6f7,#1e1e2e 65%,#89b4fa)"],
+  ["frost", "macOS Frost", "linear-gradient(135deg,#ffffff,#cfe2ff 60%,#007aff)"],
   ["light", "Kính sáng", "linear-gradient(135deg,#d9e4ff,#7589ba)"],
   ["graphite", "Than chì", "linear-gradient(135deg,#2b2f3a,#ffb454)"],
   ["aurora", "Cực quang", "linear-gradient(135deg,#6342c0,#0a1030)"],
@@ -221,7 +223,7 @@ function renderTabBody(): string {
       `<div class="rw">Tìm nhanh Spotlight (Alt+Space)<button class="sb" data-ln="1">Mở thử</button></div>` +
       `<h3>Cập nhật phần mềm (GitHub Releases)</h3>` +
       tg("autoCheckUpdate", "Tự động kiểm tra bản mới khi mở Dock") +
-      `<div class="rw"><span>Phiên bản hiện tại: <b>v${esc(updateResult?.currentVersion || "1.1.5")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
+      `<div class="rw"><span>Phiên bản hiện tại: <b>v${esc(updateResult?.currentVersion || "1.2.0")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
       `<span><button class="sb${updateChecking ? "" : " on"}" data-upd-chk="1"${updateChecking ? " disabled" : ""}>${updateChecking ? "⏳ Đang kiểm tra…" : "🔍 Kiểm tra cập nhật"}</button></span></div>` +
       (updateError
         ? `<div class="rw"><span style="color:#ff8f8f">${esc(updateError)}</span></div>`

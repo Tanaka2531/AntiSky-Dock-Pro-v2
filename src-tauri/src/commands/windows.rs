@@ -222,7 +222,7 @@ pub fn show_app_context_popup(
 
 #[tauri::command]
 pub fn apply_blur_effect(app: AppHandle, _enabled: bool, theme: String) -> Result<(), String> {
-    let is_light = theme == "light";
+    let is_light = theme == "light" || theme == "frost";
     for lbl in [
         "dock",
         "calendar",

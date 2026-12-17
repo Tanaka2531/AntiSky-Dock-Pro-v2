@@ -115,14 +115,34 @@ pub fn get_media_state() -> MediaState {
         .GetTimelineProperties()
         .ok()
         .map(|tl| {
-            let pos = tl
-                .Position()
-                .map(|t| (t.Duration.max(0) / 10_000_000) as u64)
-                .unwrap_or(0);
-            let dur = tl
-                .EndTime()
-                .map(|t| (t.Duration.max(0) / 10_000_000) as u64)
-                .unwrap_or(0);
+            let raw_pos_ticks = tl.Position().map(|t| t.Duration.max(0)).unwrap_or(0);
+            let end_ticks = tl.EndTime().map(|t| t.Duration.max(0)).unwrap_or(0);
+
+            // Compensate GSMTC timeline staleness: Position() is frozen at LastUpdatedTime() while playing!
+            let live_pos_ticks = if playing {
+                let last_upd = tl.LastUpdatedTime().map(|dt| dt.UniversalTime).unwrap_or(0);
+                if last_upd > 0 {
+                    let now_unix_100ns = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| (d.as_nanos() / 100) as i64)
+                        .unwrap_or(0);
+                    let now_filetime_100ns = now_unix_100ns + 116_444_736_000_000_000_i64;
+                    let delta = (now_filetime_100ns - last_upd).clamp(0, 600_000_000_0);
+                    let est = raw_pos_ticks.saturating_add(delta);
+                    if end_ticks > 0 {
+                        est.min(end_ticks)
+                    } else {
+                        est
+                    }
+                } else {
+                    raw_pos_ticks
+                }
+            } else {
+                raw_pos_ticks
+            };
+
+            let pos = (live_pos_ticks / 10_000_000) as u64;
+            let dur = (end_ticks / 10_000_000) as u64;
             (pos, dur)
         })
         .unwrap_or((0, 0));

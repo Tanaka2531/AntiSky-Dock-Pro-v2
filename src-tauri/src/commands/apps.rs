@@ -58,6 +58,32 @@ pub async fn unpin_app(app: AppHandle, id: String) -> Result<Vec<DockAppEntry>, 
 }
 
 #[tauri::command]
+pub async fn reorder_pinned_apps(
+    app: AppHandle,
+    ids: Vec<String>,
+) -> Result<Vec<DockAppEntry>, String> {
+    let merged = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<DockAppEntry>, String> {
+        let mut pinned = load_pinned_apps();
+        let mut ordered = Vec::with_capacity(pinned.len());
+        for id in ids {
+            if let Some(pos) = pinned
+                .iter()
+                .position(|p| p.id.eq_ignore_ascii_case(&id) || p.path.eq_ignore_ascii_case(&id))
+            {
+                ordered.push(pinned.remove(pos));
+            }
+        }
+        ordered.extend(pinned);
+        save_pinned_apps(&ordered)?;
+        Ok(merge_running_and_pinned())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let _ = app.emit("apps:sync", &merged);
+    Ok(merged)
+}
+
+#[tauri::command]
 pub async fn list_installed_apps(force_refresh: Option<bool>) -> Vec<InstalledAppEntry> {
     let force = force_refresh.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || {

@@ -232,7 +232,10 @@ pub fn run() {
                         let _ = app.emit("dock:restore", ());
                     }
                     "settings" => {
-                        let _ = commands::windows::toggle_settings_window(app.clone(), Some(true));
+                        let app_c = app.clone();
+                        let _ = app.run_on_main_thread(move || {
+                            let _ = commands::windows::toggle_settings_window(app_c, Some(true));
+                        });
                     }
                     "reset_layout" => {
                         let edge = get_current_edge();
@@ -287,6 +290,7 @@ pub fn run() {
             commands::apps::activate_app,
             commands::apps::pin_app,
             commands::apps::unpin_app,
+            commands::apps::reorder_pinned_apps,
             commands::apps::list_installed_apps,
             commands::apps::close_app_window,
             commands::media::get_media_state,

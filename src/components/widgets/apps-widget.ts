@@ -15,6 +15,7 @@ import {
   getDockApps,
   isTauri,
   pinApp,
+  reorderPinnedApps,
   safeEmit,
   showAppContextPopup,
   toggleSettingsWindow,
@@ -57,9 +58,27 @@ export class AppsWidget implements DockWidget {
     this.rowEl = this.el.querySelector(".ar")!;
 
     this.bindEvents();
-    sortable(this.rowEl, ".ai", this.demoApps, () => this.render(), undefined, () =>
-      this.scheduleMag(null)
-    );
+    if (this.useReal) {
+      sortable(
+        this.rowEl,
+        ".ai.real-app",
+        this.realApps,
+        () => {
+          this.lastStructureSig = "";
+          this.render();
+          const pinnedIds = this.realApps.filter((a) => a.pinned).map((a) => a.id);
+          if (pinnedIds.length > 1) {
+            void reorderPinnedApps(pinnedIds);
+          }
+        },
+        undefined,
+        () => this.scheduleMag(null)
+      );
+    } else {
+      sortable(this.rowEl, ".ai", this.demoApps, () => this.render(), undefined, () =>
+        this.scheduleMag(null)
+      );
+    }
     this.render();
     void this.loadRealApps();
   }

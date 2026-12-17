@@ -1,5 +1,12 @@
 export type LayoutMode = "full" | "row" | "mini";
-export type ThemeMode = "night" | "light" | "graphite" | "aurora" | "dark-glass";
+export type ThemeMode =
+  | "night"
+  | "light"
+  | "graphite"
+  | "aurora"
+  | "dark-glass"
+  | "catppuccin"
+  | "frost";
 export type DockPos = "top" | "bottom" | "left" | "right";
 export type AutoHideMode = "off" | "mini" | "line";
 export type DockWidthMode = "compact" | "wide" | "full";

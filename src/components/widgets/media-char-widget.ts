@@ -99,13 +99,13 @@ export class MediaCharWidget implements DockWidget {
       this.ytEstAt = now;
     }
 
-    // Sync timestamp if user seeked or iframe drifted by >= 2.2s (throttled to prevent stutter)
+    // Sync timestamp if user seeked or iframe drifted by >= 1.5s (throttled to prevent stutter)
     if (media.duration > 0) {
       const elapsed = this.ytLastPlaying ? (now - this.ytEstAt) / 1000 : 0;
       const estimated = this.ytEstPos + elapsed;
       const drift = Math.abs(media.position - estimated);
-      if (drift >= 2.2 && now - this.ytLastSeekAt >= 2500) {
-        const targetSec = Math.max(0, Math.min(media.duration, media.position + (media.playing ? 0.5 : 0)));
+      if (drift >= 1.5 && now - this.ytLastSeekAt >= 2000) {
+        const targetSec = Math.max(0, Math.min(media.duration, media.position + (media.playing ? 0.4 : 0)));
         this.sendYtCommand("seekTo", [targetSec, true]);
         this.ytEstPos = targetSec;
         this.ytEstAt = now;
@@ -189,13 +189,25 @@ export class MediaCharWidget implements DockWidget {
         this.currentYtId = autoYtId;
         const rm = this.getRealMedia();
         const startSec =
-          !MF.yt && rm?.hasSession && rm.position > 0 ? Math.max(0, Math.floor(rm.position + 1)) : 0;
+          !MF.yt && rm?.hasSession && rm.position > 0 ? Math.max(0, Math.floor(rm.position + 2)) : 0;
         this.ytEstPos = startSec;
         this.ytEstAt = Date.now();
         this.ytLastPlaying = rm?.hasSession ? rm.playing : true;
         this.ytLastSeekAt = Date.now();
         const autoPlayParam = !MF.yt && rm?.hasSession && !rm.playing ? 0 : 1;
         c = `<iframe id="yt-frame" src="https://www.youtube-nocookie.com/embed/${autoYtId}?autoplay=${autoPlayParam}&mute=1&loop=1&playlist=${autoYtId}&controls=0&modestbranding=1&enablejsapi=1&start=${startSec}" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+        if (!MF.yt) {
+          window.setTimeout(() => {
+            const cur = this.getRealMedia();
+            if (cur?.hasSession && this.currentYtId === autoYtId) {
+              const target = cur.position + (cur.playing ? 0.4 : 0);
+              this.sendYtCommand("seekTo", [target, true]);
+              if (!cur.playing) this.sendYtCommand("pauseVideo");
+              this.ytEstPos = target;
+              this.ytEstAt = Date.now();
+            }
+          }, 2200);
+        }
       } else {
         this.currentYtId = null;
         c = '<div class="ph yt"><div class="yb"><input id="yu" placeholder="Dán link YouTube"><button id="yg">Phát</button></div></div>';
