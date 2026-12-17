@@ -49,6 +49,8 @@ let installedApps: InstalledAppEntry[] = [];
 let appQuery = "";
 let activeTab: SettingsTab = "ui";
 let autostartOn = false;
+let macroTypeSelected: MacroType = "app";
+let isInteractingInput = false;
 let updateChecking = false;
 let updateInstalling = false;
 let updateResult: UpdateCheckResult | null = null;
@@ -135,7 +137,13 @@ function renderAppPickerList(): void {
   if (!grid) return;
   const q = appQuery.trim().toLowerCase();
   const filtered = q
-    ? installedApps.filter((a) => a.name.toLowerCase().includes(q))
+    ? installedApps
+        .filter((a) => a.name.toLowerCase().includes(q))
+        .sort((a, b) => {
+          const as = a.name.toLowerCase().startsWith(q) ? 0 : 1;
+          const bs = b.name.toLowerCase().startsWith(q) ? 0 : 1;
+          return as - bs || a.name.localeCompare(b.name);
+        })
     : installedApps.slice(0, 60);
   if (!installedApps.length) {
     grid.innerHTML = '<div class="em">Đang tải danh sách ứng dụng Start Menu…</div>';
@@ -224,7 +232,7 @@ function renderTabBody(): string {
       `<div class="rw">Tìm nhanh Spotlight (Alt+Space)<button class="sb" data-ln="1">Mở thử</button></div>` +
       `<h3>Cập nhật phần mềm (GitHub Releases)</h3>` +
       tg("autoCheckUpdate", "Tự động kiểm tra bản mới khi mở Dock") +
-      `<div class="rw"><span>Phiên bản hiện tại: <b>v${esc(updateResult?.currentVersion || "1.3.1")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
+      `<div class="rw"><span>Phiên bản hiện tại: <b>v${esc(updateResult?.currentVersion || "1.3.2")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
       `<span><button class="sb${updateChecking ? "" : " on"}" data-upd-chk="1"${updateChecking ? " disabled" : ""}>${updateChecking ? "⏳ Đang kiểm tra…" : "🔍 Kiểm tra cập nhật"}</button></span></div>` +
       (updateError
         ? `<div class="rw"><span style="color:#ff8f8f">${esc(updateError)}</span></div>`
@@ -272,7 +280,11 @@ function renderTabBody(): string {
       `<h3>Thêm phím Macro mới</h3>` +
       `<div class="sc-form">` +
       `<input id="m-name" placeholder="Tên nút (vd: Máy tính, GitHub, Ẩn tất cả…)" />` +
-      `<select id="m-type"><option value="app">Mở App / Lệnh</option><option value="url">Mở Web URL</option><option value="keys">Gửi tổ hợp phím</option></select>` +
+      `<div style="display:flex;gap:5px;align-items:center">` +
+      `<button type="button" class="sb${macroTypeSelected === "app" ? " on" : ""}" data-mtype="app" style="flex:1">Mở App / Lệnh</button>` +
+      `<button type="button" class="sb${macroTypeSelected === "url" ? " on" : ""}" data-mtype="url" style="flex:1">Mở Web URL</button>` +
+      `<button type="button" class="sb${macroTypeSelected === "keys" ? " on" : ""}" data-mtype="keys" style="flex:1">Tổ hợp phím</button>` +
+      `</div>` +
       `<input id="m-val" placeholder="Giá trị (vd: calc.exe / https://… / Win+D)" />` +
       `<input id="m-key" placeholder="Phím tắt (vd: Alt+1, để trống nếu chỉ bấm)" />` +
       `<button class="sb on full" data-add-macro="1">+ Thêm phím Macro lên Dock</button>` +
@@ -303,7 +315,8 @@ function renderTabBody(): string {
   );
 }
 
-function drawS(): void {
+function drawS(resetScroll = false): void {
+  const prevScroll = resetScroll ? 0 : (cd.querySelector<HTMLElement>(".set-body")?.scrollTop ?? 0);
   cd.innerHTML =
     `<div class="set-head" id="drag-head">` +
     `<div class="set-title"><i></i><span>Cài đặt antiSky Dock</span></div>` +
@@ -316,6 +329,11 @@ function drawS(): void {
     ).join("") +
     `</div>` +
     `<div class="set-body">${renderTabBody()}</div>`;
+
+  const nextBody = cd.querySelector<HTMLElement>(".set-body");
+  if (nextBody && prevScroll > 0) {
+    nextBody.scrollTop = prevScroll;
+  }
 
   if (activeTab === "apps") {
     renderAppPickerList();
@@ -339,10 +357,26 @@ cd.addEventListener("click", (e) => {
   const tabBtn = target?.closest<HTMLElement>("[data-tab]");
   if (tabBtn?.dataset.tab) {
     activeTab = tabBtn.dataset.tab as SettingsTab;
-    drawS();
+    drawS(true);
     if (activeTab === "apps" && !installedApps.length) {
       void refreshInstalledApps();
     }
+    return;
+  }
+
+  const mtypeBtn = target?.closest<HTMLElement>("[data-mtype]");
+  if (mtypeBtn?.dataset.mtype) {
+    macroTypeSelected = mtypeBtn.dataset.mtype as MacroType;
+    const prevName = document.querySelector<HTMLInputElement>("#m-name")?.value || "";
+    const prevVal = document.querySelector<HTMLInputElement>("#m-val")?.value || "";
+    const prevKey = document.querySelector<HTMLInputElement>("#m-key")?.value || "";
+    drawS();
+    const nEl = document.querySelector<HTMLInputElement>("#m-name");
+    const vEl = document.querySelector<HTMLInputElement>("#m-val");
+    const kEl = document.querySelector<HTMLInputElement>("#m-key");
+    if (nEl) nEl.value = prevName;
+    if (vEl) vEl.value = prevVal;
+    if (kEl) kEl.value = prevKey;
     return;
   }
 
@@ -472,7 +506,7 @@ cd.addEventListener("click", (e) => {
 
   if (t.dataset.addMacro) {
     const name = document.querySelector<HTMLInputElement>("#m-name")?.value.trim() || "";
-    const mType = (document.querySelector<HTMLSelectElement>("#m-type")?.value || "app") as MacroType;
+    const mType = macroTypeSelected;
     const val = document.querySelector<HTMLInputElement>("#m-val")?.value.trim() || "";
     const key = document.querySelector<HTMLInputElement>("#m-key")?.value.trim() || "—";
     if (!name || !val) {
@@ -625,9 +659,28 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+cd.addEventListener("pointerdown", (e) => {
+  const el = e.target as HTMLElement | null;
+  if (el?.tagName === "INPUT" || el?.tagName === "TEXTAREA") {
+    isInteractingInput = true;
+  }
+});
+
+window.addEventListener("pointerup", () => {
+  if (isInteractingInput) {
+    window.setTimeout(() => {
+      isInteractingInput = false;
+    }, 180);
+  }
+});
+
 void safeListen<DockSettings>("settings:sync", (next) => {
   S = { ...next };
   applyThemeTokens(S);
+  const activeTag = document.activeElement?.tagName;
+  if (isInteractingInput || activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT") {
+    return;
+  }
   drawS();
 });
 
