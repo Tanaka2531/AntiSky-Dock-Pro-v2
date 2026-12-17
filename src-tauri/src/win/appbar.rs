@@ -223,10 +223,15 @@ pub fn set_appbar(
     st.thickness_px = thickness_px;
     write_appbar_lock(hwnd_raw);
 
-    if was_taskbar_hidden {
+    let should_hide_tb = was_taskbar_hidden
+        || crate::core::state::PINNED_BAR_ON.load(std::sync::atomic::Ordering::SeqCst)
+        || crate::core::state::HIDE_TASKBAR_ONLY.load(std::sync::atomic::Ordering::SeqCst);
+    if should_hide_tb {
         crate::win::taskbar::preserve_hidden_taskbar_now();
         std::thread::spawn(|| {
             std::thread::sleep(std::time::Duration::from_millis(90));
+            crate::win::taskbar::preserve_hidden_taskbar_now();
+            std::thread::sleep(std::time::Duration::from_millis(160));
             crate::win::taskbar::preserve_hidden_taskbar_now();
         });
     }
@@ -266,10 +271,15 @@ pub fn remove_appbar() {
     st.hwnd_raw = 0;
     clear_appbar_lock();
 
-    if was_taskbar_hidden {
+    let should_hide_tb = was_taskbar_hidden
+        || crate::core::state::PINNED_BAR_ON.load(std::sync::atomic::Ordering::SeqCst)
+        || crate::core::state::HIDE_TASKBAR_ONLY.load(std::sync::atomic::Ordering::SeqCst);
+    if should_hide_tb {
         crate::win::taskbar::preserve_hidden_taskbar_now();
         std::thread::spawn(|| {
             std::thread::sleep(std::time::Duration::from_millis(90));
+            crate::win::taskbar::preserve_hidden_taskbar_now();
+            std::thread::sleep(std::time::Duration::from_millis(160));
             crate::win::taskbar::preserve_hidden_taskbar_now();
         });
     }

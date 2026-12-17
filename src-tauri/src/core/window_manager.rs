@@ -260,6 +260,12 @@ pub fn sync_dock_geometry(
     let want_appbar = (replace_enabled || is_pinned) && !is_dock_off();
     if !want_appbar {
         win::appbar::remove_appbar();
+    } else if is_pinned {
+        // Guarantee Windows Taskbar hides immediately when Pin is active (no IPC race with set_hide_taskbar_only)
+        spawn_watchdog_once();
+        if !win::taskbar::is_taskbar_hidden() {
+            win::taskbar::hide_windows_taskbar();
+        }
     }
 
     let (wx, wy, ww, wh) = get_monitor_work_area(m);
@@ -393,7 +399,8 @@ pub fn sync_dock_geometry(
 
     let my_gen = GEO_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
 
-    // 1) Resize & position the Dock IMMEDIATELY (<2ms) so WebView2 paints with zero freeze
+    // 1) Allow narrow 76px vertical mini width (bypass Windows 136px SM_CXMINTRACK), then resize & position immediately
+    let _ = dock.set_min_size(Some(PhysicalSize::new(20, 20)));
     let _ = dock.set_position(PhysicalPosition::new(x, y));
     let _ = dock.set_size(PhysicalSize::new(phys_w, phys_h));
 
