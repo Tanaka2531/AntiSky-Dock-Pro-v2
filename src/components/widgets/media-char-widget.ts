@@ -21,6 +21,11 @@ export class MediaCharWidget implements DockWidget {
   public readonly el: HTMLElement;
 
   private ytManualInput = false;
+  private currentYtId: string | null = null;
+  private ytEstPos = 0;
+  private ytEstAt = 0;
+  private ytLastPlaying: boolean | null = null;
+  private ytLastSeekAt = 0;
   private sayTimer = 0;
   private autoAct = true;
   private live2dInst: Live2DInstance | null = null;
@@ -54,7 +59,58 @@ export class MediaCharWidget implements DockWidget {
 
   public onBrowserTabsChanged(): void {
     if (this.store.mediaFrame.mode === "yt" && !this.store.mediaFrame.yt && !this.ytManualInput) {
+      const nextId = this.detectPlayingYouTubeId();
+      if (nextId !== this.currentYtId) {
+        this.render();
+      }
+    }
+  }
+
+  private sendYtCommand(func: string, args: unknown[] = []): void {
+    const iframe = this.el.querySelector<HTMLIFrameElement>("iframe#yt-frame");
+    if (!iframe?.contentWindow) return;
+    try {
+      iframe.contentWindow.postMessage(
+        JSON.stringify({ event: "command", func, args }),
+        "*"
+      );
+    } catch {
+      // ignore cross-origin postMessage errors
+    }
+  }
+
+  public syncYouTubeMedia(media: MediaState): void {
+    const MF = this.store.mediaFrame;
+    if (MF.mode !== "yt" || MF.yt || this.ytManualInput) return;
+
+    const detectedId = this.detectPlayingYouTubeId();
+    if (detectedId && detectedId !== this.currentYtId) {
       this.render();
+      return;
+    }
+    if (!this.currentYtId || !media.hasSession) return;
+
+    const now = Date.now();
+    // Sync Play / Pause state immediately
+    if (this.ytLastPlaying !== media.playing) {
+      this.ytLastPlaying = media.playing;
+      this.sendYtCommand(media.playing ? "playVideo" : "pauseVideo");
+      this.ytEstPos = media.position;
+      this.ytEstAt = now;
+    }
+
+    // Sync timestamp if user seeked or iframe drifted by >= 2.2s (throttled to prevent stutter)
+    if (media.duration > 0) {
+      const elapsed = this.ytLastPlaying ? (now - this.ytEstAt) / 1000 : 0;
+      const estimated = this.ytEstPos + elapsed;
+      const drift = Math.abs(media.position - estimated);
+      if (drift >= 2.2 && now - this.ytLastSeekAt >= 2500) {
+        const targetSec = Math.max(0, Math.min(media.duration, media.position + (media.playing ? 0.5 : 0)));
+        this.sendYtCommand("seekTo", [targetSec, true]);
+        this.ytEstPos = targetSec;
+        this.ytEstAt = now;
+        this.ytLastSeekAt = now;
+      }
     }
   }
 
@@ -129,10 +185,21 @@ export class MediaCharWidget implements DockWidget {
           "</div></div>";
       }
     } else if (mm === "yt") {
-      c =
-        autoYtId && !this.ytManualInput
-          ? `<iframe src="https://www.youtube-nocookie.com/embed/${autoYtId}?autoplay=1&mute=1&loop=1&playlist=${autoYtId}&controls=0&modestbranding=1" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>`
-          : '<div class="ph yt"><div class="yb"><input id="yu" placeholder="Dán link YouTube"><button id="yg">Phát</button></div></div>';
+      if (autoYtId && !this.ytManualInput) {
+        this.currentYtId = autoYtId;
+        const rm = this.getRealMedia();
+        const startSec =
+          !MF.yt && rm?.hasSession && rm.position > 0 ? Math.max(0, Math.floor(rm.position + 1)) : 0;
+        this.ytEstPos = startSec;
+        this.ytEstAt = Date.now();
+        this.ytLastPlaying = rm?.hasSession ? rm.playing : true;
+        this.ytLastSeekAt = Date.now();
+        const autoPlayParam = !MF.yt && rm?.hasSession && !rm.playing ? 0 : 1;
+        c = `<iframe id="yt-frame" src="https://www.youtube-nocookie.com/embed/${autoYtId}?autoplay=${autoPlayParam}&mute=1&loop=1&playlist=${autoYtId}&controls=0&modestbranding=1&enablejsapi=1&start=${startSec}" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+      } else {
+        this.currentYtId = null;
+        c = '<div class="ph yt"><div class="yb"><input id="yu" placeholder="Dán link YouTube"><button id="yg">Phát</button></div></div>';
+      }
     } else if (MF[mm]) {
       c =
         mm === "video"

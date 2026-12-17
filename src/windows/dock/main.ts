@@ -655,7 +655,10 @@ void safeListen("dock:reposition", () => {
 
 void safeListen<DockAppEntry[]>("apps:sync", (nextApps) => appsWidget.onAppsSynced(nextApps));
 void safeListen<{ title: string; body: string }>("app:ctx-toast", (p) => notify(p.title, p.body));
-void safeListen<MediaState>("media:sync", (m) => nowPlayingWidget.setMediaState(m));
+void safeListen<MediaState>("media:sync", (m) => {
+  nowPlayingWidget.setMediaState(m);
+  mediaCharWidget.syncYouTubeMedia(m);
+});
 void safeListen<AudioState>("audio:sync", (a) => volumeWidget.setAudio(a));
 void safeListen<SystemStats>("sysinfo:sync", (st) => sysInfoWidget.setRealStats(st));
 void safeListen<SystemStatus>("status:sync", (st) => clockWidget.setSystemStatus(st));
@@ -750,7 +753,12 @@ if (isTauri()) {
   window.setTimeout(() => {
     if (!tabsWidget.browserConnected) void sendBrowserCommand({ cmd: "sync" });
   }, 1500);
-  void getMediaState().then((m) => m && nowPlayingWidget.setMediaState(m));
+  void getMediaState().then((m) => {
+    if (m) {
+      nowPlayingWidget.setMediaState(m);
+      mediaCharWidget.syncYouTubeMedia(m);
+    }
+  });
   void getAudioState().then((a) => a && volumeWidget.setAudio(a));
   void getBrightness().then((b) => typeof b === "number" && volumeWidget.setBrightnessValue(b));
   void getSystemStatus().then((st) => st && clockWidget.setSystemStatus(st));
