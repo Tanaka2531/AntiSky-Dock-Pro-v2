@@ -279,8 +279,12 @@
 :root[data-orient="vertical"] .dock.l-mini .w-apps {
   align-items: center;
   padding: 6px 3px;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-height: 60px;
+}
+
+:root[data-orient="vertical"] .dock.l-mini.pinned .w-apps {
+  flex: 1 1 auto;
 }
 
 :root[data-orient="vertical"] .dock.l-mini .ar {

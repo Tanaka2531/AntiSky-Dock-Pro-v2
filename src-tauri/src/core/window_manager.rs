@@ -411,10 +411,12 @@ pub fn sync_dock_geometry(
         (px, py, pw, ph, ph as i32)
     };
 
-    // Skip redundant native resize/reposition to prevent flicker & ResizeObserver loops
+    // Skip redundant native resize/reposition ONLY if AppBar registration state is already satisfied!
+    let appbar_missing = want_appbar && !win::appbar::is_registered();
     {
         let mut last = lock_safe(&LAST_DOCK_GEO);
-        if (last.0 - x).abs() <= 1
+        if !appbar_missing
+            && (last.0 - x).abs() <= 1
             && (last.1 - y).abs() <= 1
             && last.2.abs_diff(phys_w) <= 2
             && last.3.abs_diff(phys_h) <= 2
@@ -448,6 +450,26 @@ pub fn sync_dock_geometry(
     let _ = dock.set_position(PhysicalPosition::new(x, y));
     let _ = dock.set_size(PhysicalSize::new(phys_w, phys_h));
     force_webview_bounds_sync(&dock, phys_w, phys_h);
+
+    // Follow-up WebView2 bounds sync after 60ms so unpinning/shrinking height ALWAYS resizes Chrome_RenderWidgetHostHWND
+    {
+        let app_sync = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            if GEO_GENERATION.load(Ordering::SeqCst) != my_gen {
+                return;
+            }
+            let app_ui = app_sync.clone();
+            let _ = app_sync.run_on_main_thread(move || {
+                if GEO_GENERATION.load(Ordering::SeqCst) != my_gen {
+                    return;
+                }
+                if let Some(d) = app_ui.get_webview_window("dock") {
+                    force_webview_bounds_sync(&d, phys_w, phys_h);
+                }
+            });
+        });
+    }
 
     // 2) Apply tiered Z-order
     enforce_z_order(app);
