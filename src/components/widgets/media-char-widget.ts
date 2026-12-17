@@ -2,11 +2,14 @@ import { esc, type MediaState, type TabItem } from "../../core/state";
 import { mountLive2D, type Live2DInstance } from "../../core/live2d";
 import type { AppStore } from "../../core/store";
 import {
+  executeMacro,
   importLive2dFolder,
   isTauri,
+  mediaControl,
   mediaPathUrl,
   mediaProtocolUrl,
   saveMediaFile,
+  sendBrowserCommand,
 } from "../../core/tauri-bridge";
 import { createWidgetCard, type DockWidget } from "../base-widget";
 
@@ -104,6 +107,10 @@ export class MediaCharWidget implements DockWidget {
       this.sendYtCommand(media.playing ? "playVideo" : "pauseVideo");
       this.ytEstPos = media.position;
       this.ytEstAt = now;
+      const ppBtn = this.el.querySelector<HTMLButtonElement>("[data-yt-pp]");
+      if (ppBtn) {
+        ppBtn.textContent = media.playing ? "⏸ Tạm dừng" : "▶ Phát";
+      }
     }
 
     // Sync timestamp if user seeked or iframe drifted by >= 1.5s (throttled to prevent stutter)
@@ -202,7 +209,13 @@ export class MediaCharWidget implements DockWidget {
         this.ytLastPlaying = rm?.hasSession ? rm.playing : true;
         this.ytLastSeekAt = Date.now();
         const autoPlayParam = !MF.yt && rm?.hasSession && !rm.playing ? 0 : 1;
-        c = `<iframe id="yt-frame" src="https://www.youtube-nocookie.com/embed/${autoYtId}?autoplay=${autoPlayParam}&mute=1&loop=1&playlist=${autoYtId}&controls=0&modestbranding=1&enablejsapi=1&start=${startSec}" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+        const ppLabel = this.ytLastPlaying ? "⏸ Tạm dừng" : "▶ Phát";
+        c =
+          `<iframe id="yt-frame" src="https://www.youtube-nocookie.com/embed/${autoYtId}?autoplay=${autoPlayParam}&mute=1&loop=1&playlist=${autoYtId}&controls=0&modestbranding=1&enablejsapi=1&start=${startSec}" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>` +
+          `<div class="yt-ctl">` +
+          `<button type="button" data-yt-pp="1" title="Phát / Tạm dừng">${ppLabel}</button>` +
+          `<button type="button" data-yt-open="1" title="Mở tab YouTube">↗ Mở tab</button>` +
+          `</div>`;
         if (!MF.yt) {
           window.setTimeout(() => {
             const cur = this.getRealMedia();
@@ -413,6 +426,32 @@ export class MediaCharWidget implements DockWidget {
           : "Tự động hành động: TẮT (bấm để bật)";
         if (this.autoAct) this.live2dInst?.triggerRandomAction();
         this.onNotify("🎭 Live2D tự động hành động", this.autoAct ? "Đã bật (9–18 giây/lần)" : "Đã tắt");
+        return;
+      }
+
+      const ppBtn = target.closest<HTMLButtonElement>("[data-yt-pp]");
+      if (ppBtn) {
+        const nextPlaying = !(this.ytLastPlaying ?? true);
+        ppBtn.textContent = nextPlaying ? "⏸ Tạm dừng" : "▶ Phát";
+        void mediaControl("toggle");
+        return;
+      }
+
+      if (target.closest("[data-yt-open]")) {
+        const ytId = this.currentYtId;
+        if (ytId) {
+          const match = this.getTabs().find((t) => extractYtId(t.url) === ytId);
+          if (match && match.id !== undefined) {
+            void sendBrowserCommand({
+              cmd: "activate",
+              clientId: match.clientId,
+              tabId: match.id,
+              windowId: match.windowId,
+            });
+          } else {
+            void executeMacro("url", `https://www.youtube.com/watch?v=${ytId}`);
+          }
+        }
         return;
       }
 

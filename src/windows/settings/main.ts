@@ -114,7 +114,20 @@ const TH: Array<[DockSettings["th"], string, string]> = [
 ];
 
 const tg = (k: keyof DockSettings, l: string) =>
-  `<div class="rw">${l}<button class="sb${S[k] ? " on" : ""}" data-t="${k}">${S[k] ? "Bật" : "Tắt"}</button></div>`;
+  `<div class="rw"><span class="rw-lbl">${l}</span><button type="button" class="tgl${S[k] ? " on" : ""}" data-t="${k}" role="switch" aria-checked="${Boolean(S[k])}" aria-label="${esc(l)}"><i></i></button></div>`;
+
+function getFilteredApps(): InstalledAppEntry[] {
+  const q = appQuery.trim().toLowerCase();
+  return q
+    ? installedApps
+        .filter((a) => a.name.toLowerCase().includes(q))
+        .sort((a, b) => {
+          const as = a.name.toLowerCase().startsWith(q) ? 0 : 1;
+          const bs = b.name.toLowerCase().startsWith(q) ? 0 : 1;
+          return as - bs || a.name.localeCompare(b.name);
+        })
+    : installedApps.slice(0, 60);
+}
 
 async function refreshMonitors(): Promise<void> {
   const list = await listMonitors();
@@ -135,16 +148,7 @@ async function refreshInstalledApps(force = false): Promise<void> {
 function renderAppPickerList(): void {
   const grid = document.querySelector<HTMLElement>("#ap-grid");
   if (!grid) return;
-  const q = appQuery.trim().toLowerCase();
-  const filtered = q
-    ? installedApps
-        .filter((a) => a.name.toLowerCase().includes(q))
-        .sort((a, b) => {
-          const as = a.name.toLowerCase().startsWith(q) ? 0 : 1;
-          const bs = b.name.toLowerCase().startsWith(q) ? 0 : 1;
-          return as - bs || a.name.localeCompare(b.name);
-        })
-    : installedApps.slice(0, 60);
+  const filtered = getFilteredApps();
   if (!installedApps.length) {
     grid.innerHTML = '<div class="em">Đang tải danh sách ứng dụng Start Menu…</div>';
     return;
@@ -163,115 +167,121 @@ function renderAppPickerList(): void {
 function renderTabBody(): string {
   if (activeTab === "ui") {
     return (
-      `<h3>Bố cục</h3><div class="g3">` +
+      `<h3>Bố cục</h3><div class="set-card pad"><div class="g2">` +
       LY.map(
         (l) =>
           `<div class="lc${S.layout === l[0] ? " on" : ""}" data-l="${l[0]}"><div class="wf" style="grid-template-columns:${WF[l[0]][0]}">${"<i></i>".repeat(WF[l[0]][1])}</div><b>${l[1]}</b><span>${l[2]}</span></div>`
       ).join("") +
-      `</div>` +
-      `<h3>Theme</h3><div class="g5">` +
+      `</div></div>` +
+      `<h3>Chủ đề (Theme)</h3><div class="set-card pad"><div class="g-th">` +
       TH.map(
         (t) =>
-          `<div class="tc${S.th === t[0] ? " on" : ""}" data-th="${t[0]}"><s style="background:${t[2]}"></s>${t[1]}</div>`
+          `<div class="tc${S.th === t[0] ? " on" : ""}" data-th="${t[0]}"><s style="background:${t[2]}"></s><span>${t[1]}</span></div>`
       ).join("") +
-      `</div>` +
-      `<h3>Kính & Liquid Glass</h3>` +
+      `</div></div>` +
+      `<h3>Kính & Liquid Glass</h3><div class="set-card">` +
       tg("lg", "Liquid glass (kính mờ viền sáng)") +
-      `<div class="rw"><span id="l3">Độ mờ kính (${S.blur}px)</span><input type="range" min="8" max="40" value="${S.blur}" data-r="blur"></div>` +
-      `<h3>Tự động thu gọn khi không sử dụng</h3>` +
-      `<div class="rw">Chế độ tự động<span>` +
-      `<button class="sb${S.autoHideMode === "off" ? " on" : ""}" data-ah="off">Tắt</button> ` +
-      `<button class="sb${S.autoHideMode === "mini" ? " on" : ""}" data-ah="mini">Thu về Mini</button> ` +
-      `<button class="sb${S.autoHideMode === "line" ? " on" : ""}" data-ah="line">Ẩn thành thanh line</button>` +
+      `<div class="rw"><span class="rw-lbl">Độ mờ kính <b class="val-pill" id="l3">${S.blur}px</b></span><input type="range" min="8" max="40" value="${S.blur}" data-r="blur"></div>` +
+      `</div>` +
+      `<h3>Tự động thu gọn khi không sử dụng</h3><div class="set-card">` +
+      `<div class="rw"><span class="rw-lbl">Chế độ tự động</span><span class="rw-acts">` +
+      `<button class="sb${S.autoHideMode === "off" ? " on" : ""}" data-ah="off">Tắt</button>` +
+      `<button class="sb${S.autoHideMode === "mini" ? " on" : ""}" data-ah="mini">Mini</button>` +
+      `<button class="sb${S.autoHideMode === "line" ? " on" : ""}" data-ah="line">Thanh line</button>` +
       `</span></div>` +
       (S.autoHideMode !== "off"
-        ? `<div class="rw"><span id="l4">Thời gian chờ (${S.autoHideDelay} giây)</span><input type="range" min="2" max="20" value="${S.autoHideDelay}" data-r="autoHideDelay"></div>`
+        ? `<div class="rw"><span class="rw-lbl">Thời gian chờ <b class="val-pill" id="l4">${S.autoHideDelay}s</b></span><input type="range" min="2" max="20" value="${S.autoHideDelay}" data-r="autoHideDelay"></div>`
         : "") +
-      `<h3>Vị trí và kích thước Dock</h3>` +
-      `<div class="rw">Vị trí dock<span>` +
-      `<button class="sb${S.pos === "bottom" ? " on" : ""}" data-pos="bottom">Dưới</button> ` +
-      `<button class="sb${S.pos === "top" ? " on" : ""}" data-pos="top">Trên</button> ` +
-      `<button class="sb${S.pos === "left" ? " on" : ""}" data-pos="left">Trái</button> ` +
+      `</div>` +
+      `<h3>Vị trí & Kích thước Dock</h3><div class="set-card">` +
+      `<div class="rw"><span class="rw-lbl">Vị trí cạnh màn hình</span><span class="rw-acts">` +
+      `<button class="sb${S.pos === "bottom" ? " on" : ""}" data-pos="bottom">Dưới</button>` +
+      `<button class="sb${S.pos === "top" ? " on" : ""}" data-pos="top">Trên</button>` +
+      `<button class="sb${S.pos === "left" ? " on" : ""}" data-pos="left">Trái</button>` +
       `<button class="sb${S.pos === "right" ? " on" : ""}" data-pos="right">Phải</button>` +
       `</span></div>` +
-      `<div class="rw">Tùy chỉnh bố cục trực tiếp (kéo thả & đổi size)<span><button class="sb on" data-ed-go="1">✎ Sửa bố cục</button> <button class="sb" data-ed-rst="1">↺ Đặt lại</button></span></div>` +
-      tg("compactControls", "Thu gọn 5 nút điều khiển (Nguồn/Ghim/Thu nhỏ/Sửa/Cài đặt) thành 1 nút (⋯)") +
-      `<div class="rw">Độ dài Dock<span><button class="sb${S.widthMode === "compact" ? " on" : ""}" data-wm="compact">Chuẩn</button> <button class="sb${S.widthMode === "wide" ? " on" : ""}" data-wm="wide">Rộng 88%</button> <button class="sb${S.widthMode === "full" ? " on" : ""}" data-wm="full">Full</button></span></div>` +
+      `<div class="rw"><span class="rw-lbl">Tùy chỉnh bố cục trực tiếp</span><span class="rw-acts"><button class="sb on" data-ed-go="1">✎ Sửa bố cục</button><button class="sb" data-ed-rst="1">↺ Đặt lại</button></span></div>` +
+      tg("compactControls", "Thu gọn 5 nút điều khiển thành 1 nút (⋯) ở chế độ Mini") +
+      `<div class="rw"><span class="rw-lbl">Độ dài Dock</span><span class="rw-acts"><button class="sb${S.widthMode === "compact" ? " on" : ""}" data-wm="compact">Chuẩn</button><button class="sb${S.widthMode === "wide" ? " on" : ""}" data-wm="wide">Rộng 88%</button><button class="sb${S.widthMode === "full" ? " on" : ""}" data-wm="full">Full</button></span></div>` +
       (S.pos === "left" || S.pos === "right"
-        ? `<div class="rw"><span id="l7">Chiều rộng thanh dọc (${S.verticalWidth || 310}px)</span><input type="range" min="210" max="500" step="10" value="${S.verticalWidth || 310}" data-r="verticalWidth"></div>`
-        : `<div class="rw"><span id="l8">Chiều cao mỗi hàng (${S.rowHeight || 92}px)</span><input type="range" min="68" max="140" step="4" value="${S.rowHeight || 92}" data-r="rowHeight"></div>`) +
-      `<div class="rw"><span id="l1">Kích thước icon (${S.size}px)</span><input type="range" min="36" max="60" value="${S.size}" data-r="size"></div>` +
-      `<div class="rw"><span id="l2">Độ phóng to (${S.mag.toFixed(2)}x)</span><input type="range" min="1" max="2" step="0.05" value="${S.mag}" data-r="mag"></div>`
+        ? `<div class="rw"><span class="rw-lbl">Chiều rộng thanh dọc <b class="val-pill" id="l7">${S.verticalWidth || 310}px</b></span><input type="range" min="210" max="500" step="10" value="${S.verticalWidth || 310}" data-r="verticalWidth"></div>`
+        : `<div class="rw"><span class="rw-lbl">Chiều cao mỗi hàng <b class="val-pill" id="l8">${S.rowHeight || 92}px</b></span><input type="range" min="68" max="140" step="4" value="${S.rowHeight || 92}" data-r="rowHeight"></div>`) +
+      `<div class="rw"><span class="rw-lbl">Kích thước icon <b class="val-pill" id="l1">${S.size}px</b></span><input type="range" min="36" max="60" value="${S.size}" data-r="size"></div>` +
+      `<div class="rw"><span class="rw-lbl">Độ phóng to hover <b class="val-pill" id="l2">${S.mag.toFixed(2)}x</b></span><input type="range" min="1" max="2" step="0.05" value="${S.mag}" data-r="mag"></div>` +
+      `</div>`
     );
   }
 
   if (activeTab === "system") {
     return (
-      `<h3>Thanh Taskbar Windows</h3>` +
-      tg("pinnedBar", "📌 Ghim cố định sát cạnh màn hình (các app tự trừ phần Dock ra)") +
-      tg("hideTaskbarOnly", "Tạm ẩn thanh Taskbar Windows gốc (cho gọn màn hình)") +
-      tg("replaceTaskbar", "Thay thế hoàn toàn (ẩn Taskbar + giữ chỗ AppBar để app phóng to không bị che)") +
+      `<h3>Thanh Taskbar Windows</h3><div class="set-card">` +
+      tg("pinnedBar", "📌 Ghim cố định sát cạnh màn hình (app tự chừa chỗ cho Dock)") +
+      tg("hideTaskbarOnly", "Tạm ẩn thanh Taskbar Windows gốc") +
+      tg("replaceTaskbar", "Thay thế hoàn toàn (ẩn Taskbar + giữ chỗ AppBar)") +
       tg("autoHideFullscreen", "Tự động ẩn dock khi chơi game / xem phim toàn màn hình") +
       (S.autoHideMode !== "off"
-        ? tg("autoHideOnSwitch", "Tự thu gọn / ẩn dock khi bấm chọn App, Tab hoặc nhấn Alt+Tab")
-        : `<div class="rw">Tự thu gọn khi chuyển App / Alt+Tab<span class="th">Cần bật Tự động thu gọn ở tab Giao diện</span></div>`) +
-      `<div class="rw">Phím cứu hộ khẩn cấp: Ctrl+Alt+Shift+T<button class="sb" data-rtb="1">Khôi phục Taskbar</button></div>` +
-      `<h3>Chẩn đoán & Cứu hộ</h3>` +
-      `<div class="rw">Ghi nhật ký lỗi & đặt lại an toàn<span><button class="sb" data-logs="1">📂 Mở thư mục Log</button> <button class="sb" data-sreset="1">🛡️ Reset an toàn</button></span></div>` +
-      `<h3>Màn hình hiển thị</h3>` +
+        ? tg("autoHideOnSwitch", "Tự thu gọn / ẩn dock khi chuyển App, Tab hoặc Alt+Tab")
+        : `<div class="rw"><span class="rw-lbl">Tự thu gọn khi chuyển App / Alt+Tab</span><span class="th">Cần bật Tự động thu gọn</span></div>`) +
+      `<div class="rw"><span class="rw-lbl">Phím cứu hộ: <b>Ctrl+Alt+Shift+T</b></span><button class="sb" data-rtb="1">Khôi phục Taskbar</button></div>` +
+      `</div>` +
+      `<h3>Màn hình & Khởi động</h3><div class="set-card">` +
       (monitors.length > 0
-        ? `<div class="rw">Chọn màn hình<span>${monitors
+        ? `<div class="rw"><span class="rw-lbl">Màn hình hiển thị</span><span class="rw-acts">${monitors
             .map(
               (m) =>
                 `<button class="sb${S.monitorIndex === m.index ? " on" : ""}" data-mon="${m.index}">${m.isPrimary ? `Màn ${m.index + 1} (Chính)` : `Màn ${m.index + 1}`}</button>`
             )
-            .join(" ")}</span></div>`
-        : `<div class="rw">Màn hình mặc định<span class="th">Màn chính</span></div>`) +
-      `<h3>Khởi động & Tiện ích</h3>` +
-      `<div class="rw">Khởi động cùng Windows<button class="sb${autostartOn ? " on" : ""}" data-as="1">${autostartOn ? "Bật" : "Tắt"}</button></div>` +
-      `<div class="rw">Tìm nhanh Spotlight (Alt+Space)<button class="sb" data-ln="1">Mở thử</button></div>` +
-      `<h3>Cập nhật phần mềm (GitHub Releases)</h3>` +
+            .join("")}</span></div>`
+        : `<div class="rw"><span class="rw-lbl">Màn hình hiển thị</span><span class="th">Màn chính</span></div>`) +
+      `<div class="rw"><span class="rw-lbl">Khởi động cùng Windows</span><button type="button" class="tgl${autostartOn ? " on" : ""}" data-as="1" role="switch" aria-checked="${autostartOn}"><i></i></button></div>` +
+      `<div class="rw"><span class="rw-lbl">Tìm nhanh Spotlight (Alt+Space)</span><button class="sb" data-ln="1">Mở thử</button></div>` +
+      `</div>` +
+      `<h3>Cập nhật phần mềm (GitHub Releases)</h3><div class="set-card">` +
       tg("autoCheckUpdate", "Tự động kiểm tra bản mới khi mở Dock") +
-      `<div class="rw"><span>Phiên bản hiện tại: <b>v${esc(updateResult?.currentVersion || "1.3.2")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
-      `<span><button class="sb${updateChecking ? "" : " on"}" data-upd-chk="1"${updateChecking ? " disabled" : ""}>${updateChecking ? "⏳ Đang kiểm tra…" : "🔍 Kiểm tra cập nhật"}</button></span></div>` +
+      `<div class="rw"><span class="rw-lbl">Phiên bản: <b>v${esc(updateResult?.currentVersion || "1.4.0")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
+      `<span class="rw-acts"><button class="sb${updateChecking ? "" : " on"}" data-upd-chk="1"${updateChecking ? " disabled" : ""}>${updateChecking ? "⏳ Đang kiểm tra…" : "🔍 Kiểm tra"}</button></span></div>` +
       (updateError
         ? `<div class="rw"><span style="color:#ff8f8f">${esc(updateError)}</span></div>`
         : "") +
       (updateResult
-        ? `<div class="rw"><span>${updateResult.hasUpdate ? "🎉 " : "✅ "}<b>${esc(updateResult.message)}</b></span>` +
-          `<span>` +
+        ? `<div class="rw"><span class="rw-lbl">${updateResult.hasUpdate ? "🎉 " : "✅ "}<b>${esc(updateResult.message)}</b></span>` +
+          `<span class="rw-acts">` +
           (updateResult.hasUpdate && updateResult.downloadUrl && updateResult.assetName
-            ? `<button class="sb on" data-upd-go="1"${updateInstalling ? " disabled" : ""}>${updateInstalling ? "⏳ Đang tải & cài…" : "⬇️ Cập nhật ngay"}</button> `
+            ? `<button class="sb on" data-upd-go="1"${updateInstalling ? " disabled" : ""}>${updateInstalling ? "⏳ Đang cài…" : "⬇️ Cập nhật"}</button>`
             : "") +
-          `<button class="sb" data-upd-open="1">🌐 Xem Release</button></span></div>` +
+          `<button class="sb" data-upd-open="1">🌐 Release</button></span></div>` +
           (updateResult.hasUpdate && updateResult.notes
             ? `<div class="rw" style="white-space:pre-wrap;font-size:11px;opacity:.82;line-height:1.45">${esc(updateResult.notes)}</div>`
             : "")
         : "") +
-      `<h3>Sao lưu & Khôi phục cấu hình</h3>` +
-      `<div class="rw">Xuất / Nhập toàn bộ cài đặt, phím tắt, macro & app ghim<span><button class="sb" data-exp="1">Xuất file</button> <button class="sb" data-imp="1">Nhập file</button></span></div>` +
-      `<h3>Thông báo</h3>` +
-      `<div class="rw">Gửi thông báo thử<button class="sb" data-nt="1">Gửi thử</button></div>`
+      `</div>` +
+      `<h3>Sao lưu, Chẩn đoán & Thông báo</h3><div class="set-card">` +
+      `<div class="rw"><span class="rw-lbl">Sao lưu & khôi phục cấu hình (JSON)</span><span class="rw-acts"><button class="sb" data-exp="1">Xuất file</button><button class="sb" data-imp="1">Nhập file</button></span></div>` +
+      `<div class="rw"><span class="rw-lbl">Nhật ký lỗi & đặt lại an toàn</span><span class="rw-acts"><button class="sb" data-logs="1">📂 Log</button><button class="sb" data-sreset="1">🛡️ Reset</button></span></div>` +
+      `<div class="rw"><span class="rw-lbl">Kiểm tra hệ thống thông báo</span><button class="sb" data-nt="1">Gửi thử</button></div>` +
+      `</div>`
     );
   }
 
   if (activeTab === "widgets") {
     return (
-      `<h3>Tùy chỉnh thành phần trên Dock</h3>` +
+      `<h3>Thành phần chính trên Dock</h3><div class="set-card">` +
       tg("showClock", "Đồng hồ & Lịch") +
       tg("showTabs", "Thanh Tab trình duyệt") +
       tg("mc", "Khung nhân vật / nền động / YouTube") +
       tg("np", "Khung nhạc đang phát") +
       tg("sc", "Khung phím tắt (bố cục Đầy đủ)") +
-      `<h3>Widget hàng 3</h3>` +
-      tg("wscn", "Chọn cảnh nhanh") +
-      tg("wsys", "Thông số hệ thống") +
+      `</div>` +
+      `<h3>Tiện ích bổ sung</h3><div class="set-card">` +
+      tg("wscn", "Chọn cảnh nhanh (Scenes)") +
+      tg("wsys", "Thông số hệ thống (CPU / RAM / GPU)") +
       tg("wwx", "Thời tiết") +
-      tg("wvol", "Âm lượng và độ sáng") +
-      tg("wclip", "Lịch sử clipboard") +
-      `<h3>Cảnh (Scenes)</h3><div class="sn">` +
+      tg("wvol", "Âm lượng & Độ sáng (kèm Mixer từng app)") +
+      tg("wclip", "Lịch sử Clipboard") +
+      `</div>` +
+      `<h3>Cảnh (Scenes)</h3><div class="set-card pad"><div class="sn">` +
       SCN.map((s, i) => `<button class="sb${sci === i ? " on" : ""}" data-sc="${i}">${s.i} ${esc(s.n)}</button>`).join("") +
-      `<button class="sb" data-sv="1">+ Lưu cảnh hiện tại</button></div>`
+      `<button class="sb" data-sv="1">+ Lưu cảnh hiện tại</button></div></div>`
     );
   }
 
@@ -279,17 +289,17 @@ function renderTabBody(): string {
     return (
       `<h3>Thêm phím Macro mới</h3>` +
       `<div class="sc-form">` +
-      `<input id="m-name" placeholder="Tên nút (vd: Máy tính, GitHub, Ẩn tất cả…)" />` +
-      `<div style="display:flex;gap:5px;align-items:center">` +
-      `<button type="button" class="sb${macroTypeSelected === "app" ? " on" : ""}" data-mtype="app" style="flex:1">Mở App / Lệnh</button>` +
-      `<button type="button" class="sb${macroTypeSelected === "url" ? " on" : ""}" data-mtype="url" style="flex:1">Mở Web URL</button>` +
-      `<button type="button" class="sb${macroTypeSelected === "keys" ? " on" : ""}" data-mtype="keys" style="flex:1">Tổ hợp phím</button>` +
-      `</div>` +
-      `<input id="m-val" placeholder="Giá trị (vd: calc.exe / https://… / Win+D)" />` +
+      `<input id="m-name" placeholder="Tên nút (vd: Máy tính, GitHub…)" />` +
       `<input id="m-key" placeholder="Phím tắt (vd: Alt+1, để trống nếu chỉ bấm)" />` +
+      `<div class="mtype-group full">` +
+      `<button type="button" class="sb${macroTypeSelected === "app" ? " on" : ""}" data-mtype="app">Mở App / Lệnh</button>` +
+      `<button type="button" class="sb${macroTypeSelected === "url" ? " on" : ""}" data-mtype="url">Mở Web URL</button>` +
+      `<button type="button" class="sb${macroTypeSelected === "keys" ? " on" : ""}" data-mtype="keys">Tổ hợp phím</button>` +
+      `</div>` +
+      `<input id="m-val" class="full" placeholder="Giá trị (vd: calc.exe / https://… / Win+D)" />` +
       `<button class="sb on full" data-add-macro="1">+ Thêm phím Macro lên Dock</button>` +
       `</div>` +
-      `<h3>Danh sách phím tắt & Macro (chọn phím cần hiện hoặc xóa)</h3>` +
+      `<h3>Danh sách phím tắt & Macro</h3>` +
       `<div class="sc-list">` +
       SC_LIST.map((s, i) => {
         const sub = s.macroType
@@ -310,8 +320,10 @@ function renderTabBody(): string {
 
   return (
     `<h3>Ghim ứng dụng từ Start Menu</h3>` +
+    `<div class="set-card pad">` +
     `<input class="ap-search" id="ap-q" placeholder="Tìm ứng dụng để ghim lên Dock…" value="${esc(appQuery)}" />` +
-    `<div class="ap-grid" id="ap-grid" style="max-height: 410px"></div>`
+    `<div class="ap-grid" id="ap-grid" style="max-height: 410px"></div>` +
+    `</div>`
   );
 }
 
@@ -322,13 +334,16 @@ function drawS(resetScroll = false): void {
     `<div class="set-title"><i></i><span>Cài đặt antiSky Dock</span></div>` +
     `<button class="set-x" data-x="1" title="Đóng"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` +
     `</div>` +
-    `<div class="set-nav">` +
+    `<div class="set-main">` +
+    `<aside class="set-nav">` +
     NAV_TABS.map(
       ([id, ico, label]) =>
-        `<button class="set-tab${activeTab === id ? " on" : ""}" data-tab="${id}"><span>${ico}</span><span>${label}</span></button>`
+        `<button class="set-tab${activeTab === id ? " on" : ""}" data-tab="${id}">${ico}<span>${label}</span></button>`
     ).join("") +
-    `</div>` +
-    `<div class="set-body">${renderTabBody()}</div>`;
+    `<div class="set-ver">v${esc(updateResult?.currentVersion || "1.4.0")}</div>` +
+    `</aside>` +
+    `<div class="set-body">${renderTabBody()}</div>` +
+    `</div>`;
 
   const nextBody = cd.querySelector<HTMLElement>(".set-body");
   if (nextBody && prevScroll > 0) {
@@ -548,10 +563,7 @@ cd.addEventListener("click", (e) => {
   }
 
   if (t.dataset.pin !== undefined) {
-    const q = appQuery.trim().toLowerCase();
-    const filtered = q
-      ? installedApps.filter((a) => a.name.toLowerCase().includes(q))
-      : installedApps.slice(0, 60);
+    const filtered = getFilteredApps();
     const chosen = filtered[Number(t.dataset.pin)];
     if (chosen) {
       void pinApp(chosen.name, chosen.path);
@@ -632,22 +644,22 @@ cd.addEventListener("input", (e) => {
   S[r] = val;
   if (r === "size") {
     const l1 = document.querySelector("#l1");
-    if (l1) l1.textContent = `Kích thước icon (${S.size}px)`;
+    if (l1) l1.textContent = `${S.size}px`;
   } else if (r === "mag") {
     const l2 = document.querySelector("#l2");
-    if (l2) l2.textContent = `Độ phóng to (${S.mag.toFixed(2)}x)`;
+    if (l2) l2.textContent = `${S.mag.toFixed(2)}x`;
   } else if (r === "blur") {
     const l3 = document.querySelector("#l3");
-    if (l3) l3.textContent = `Độ mờ kính (${S.blur}px)`;
+    if (l3) l3.textContent = `${S.blur}px`;
   } else if (r === "autoHideDelay") {
     const l4 = document.querySelector("#l4");
-    if (l4) l4.textContent = `Thời gian chờ (${S.autoHideDelay} giây)`;
+    if (l4) l4.textContent = `${S.autoHideDelay}s`;
   } else if (r === "verticalWidth") {
     const l7 = document.querySelector("#l7");
-    if (l7) l7.textContent = `Chiều rộng thanh dọc (${S.verticalWidth}px)`;
+    if (l7) l7.textContent = `${S.verticalWidth}px`;
   } else if (r === "rowHeight") {
     const l8 = document.querySelector("#l8");
-    if (l8) l8.textContent = `Chiều cao mỗi hàng (${S.rowHeight}px)`;
+    if (l8) l8.textContent = `${S.rowHeight}px`;
   }
   applyThemeTokens(S);
   void safeEmit("settings:update", { [r]: val });

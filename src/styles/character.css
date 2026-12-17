@@ -180,6 +180,50 @@
   border: 0;
 }
 
+.mc .yt-ctl {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  background: rgba(10, 14, 24, 0.72);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  opacity: 0;
+  transform: translateY(4px);
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.mc:hover .yt-ctl {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.mc .yt-ctl button {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.1);
+  color: #f4f7ff;
+  border-radius: 7px;
+  padding: 3px 8px;
+  font: 500 10.5px/1.2 "Segoe UI", system-ui, sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.mc .yt-ctl button:hover {
+  background: color-mix(in srgb, var(--acc) 35%, rgba(255, 255, 255, 0.16));
+  border-color: var(--acc);
+}
+
 .mc .ph {
   position: absolute;
   inset: 0;
