@@ -8,8 +8,6 @@ use std::os::windows::process::CommandExt;
 
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-#[cfg(target_os = "windows")]
-const DETACHED_PROCESS: u32 = 0x0000_0008;
 
 pub const DEFAULT_GITHUB_REPO: &str = "antisky-stack/AntiSky-dock";
 
@@ -287,33 +285,41 @@ pub fn install_github_update(
     }
 
     let pid = std::process::id();
-    let script_path = work_dir.join("apply_update.cmd");
-    let install_dir_str = install_dir.to_string_lossy();
-    let payload_dir_str = payload_dir.to_string_lossy();
-    let work_dir_str = work_dir.to_string_lossy();
+    let script_path = work_dir.join("apply_update.ps1");
+    let install_dir_ps = install_dir.to_string_lossy().replace('\'', "''");
+    let payload_dir_ps = payload_dir.to_string_lossy().replace('\'', "''");
+    let work_dir_ps = work_dir.to_string_lossy().replace('\'', "''");
     let exe_name = current_exe
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("antisky-dock.exe");
+    let exe_path_ps = install_dir
+        .join(exe_name)
+        .to_string_lossy()
+        .replace('\'', "''");
 
-    let bat_content = format!(
-        "@echo off\r\n\
-        setlocal\r\n\
-        for /L %%i in (1,1,40) do (\r\n\
-          tasklist /FI \"PID eq {pid}\" 2>NUL | find \"{pid}\" >NUL\r\n\
-          if errorlevel 1 goto :ready\r\n\
-          ping -n 1 -w 250 127.0.0.1 >NUL\r\n\
-        )\r\n\
-        :ready\r\n\
-        taskkill /F /IM antisky-watchdog.exe >NUL 2>&1\r\n\
-        ping -n 1 -w 300 127.0.0.1 >NUL\r\n\
-        xcopy /Y /Q \"{payload_dir_str}\\*\" \"{install_dir_str}\\\" >NUL\r\n\
-        start \"\" \"{install_dir_str}\\{exe_name}\"\r\n\
-        ping -n 2 127.0.0.1 >NUL\r\n\
-        rmdir /S /Q \"{work_dir_str}\" >NUL 2>&1\r\n"
+    let ps_content = format!(
+        "$ErrorActionPreference = 'SilentlyContinue'\r\n\
+        for ($i = 0; $i -lt 50; $i++) {{\r\n\
+          if (-not (Get-Process -Id {pid} -ErrorAction SilentlyContinue)) {{ break }}\r\n\
+          Start-Sleep -Milliseconds 200\r\n\
+        }}\r\n\
+        Stop-Process -Name 'antisky-watchdog' -Force -ErrorAction SilentlyContinue\r\n\
+        Start-Sleep -Milliseconds 350\r\n\
+        for ($try = 0; $try -lt 15; $try++) {{\r\n\
+          try {{\r\n\
+            Copy-Item -Path '{payload_dir_ps}\\*' -Destination '{install_dir_ps}' -Recurse -Force -ErrorAction Stop\r\n\
+            break\r\n\
+          }} catch {{\r\n\
+            Start-Sleep -Milliseconds 300\r\n\
+          }}\r\n\
+        }}\r\n\
+        Start-Process -FilePath '{exe_path_ps}' -WorkingDirectory '{install_dir_ps}'\r\n\
+        Start-Sleep -Seconds 2\r\n\
+        Remove-Item -Path '{work_dir_ps}' -Recurse -Force -ErrorAction SilentlyContinue\r\n"
     );
 
-    std::fs::write(&script_path, bat_content)
+    std::fs::write(&script_path, ps_content)
         .map_err(|e| format!("Không tạo được script cài đặt cập nhật: {e}"))?;
 
     // Cleanly release AppBar & Windows Taskbar BEFORE exiting for update
@@ -322,10 +328,17 @@ pub fn install_github_update(
         crate::win::taskbar::restore_windows_taskbar();
     }
 
-    let mut runner = Command::new("cmd.exe");
-    runner.args(["/C", script_path.to_string_lossy().as_ref()]);
+    let mut runner = Command::new("powershell.exe");
+    runner.args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        script_path.to_string_lossy().as_ref(),
+    ]);
     #[cfg(target_os = "windows")]
-    runner.creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
+    runner.creation_flags(CREATE_NO_WINDOW);
 
     runner
         .spawn()
