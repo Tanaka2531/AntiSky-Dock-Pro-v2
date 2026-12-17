@@ -558,44 +558,9 @@ pub fn sync_dock_geometry(
     Ok(())
 }
 
-/// Lazily creates heavy secondary popup windows ("settings", "calendar", "launcher") on first use
-/// to save ~60 MB of idle WebView2 RAM and speed up Dock startup!
-pub fn ensure_popup_window(app: &AppHandle, label: &str) -> Option<WebviewWindow> {
-    if let Some(existing) = app.get_webview_window(label) {
-        return Some(existing);
-    }
-    let (title, url, w, h, resizable) = match label {
-        "settings" => ("Cài đặt dock", "settings.html", 620.0, 640.0, true),
-        "calendar" => ("antiSky Calendar", "calendar.html", 332.0, 440.0, false),
-        "launcher" => ("antiSky Quick Launcher", "launcher.html", 600.0, 420.0, false),
-        _ => return None,
-    };
-    let builder = tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App(url.into()))
-        .title(title)
-        .inner_size(w, h)
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .resizable(resizable)
-        .visible(false);
-    let win = builder.build().ok()?;
-    win::vibrancy::configure_overlay_window(&win, false);
-    win::vibrancy::apply_dwm_theme(&win, false);
-    Some(win)
-}
-
 /// Positions Settings window inside the safe area (never overlapped by Dock).
 pub fn position_and_show_settings(app: &AppHandle, open: Option<bool>) -> Result<(), String> {
-    if open == Some(false) {
-        if let Some(win) = app.get_webview_window("settings") {
-            let _ = win.hide();
-            enforce_z_order(app);
-        }
-        return Ok(());
-    }
-    let Some(win) = ensure_popup_window(app, "settings") else {
+    let Some(win) = app.get_webview_window("settings") else {
         return Ok(());
     };
     let should_open = match open {

@@ -226,7 +226,7 @@
   display: contents;
 }
 
-.ctl-more {
+.cb.ctl-more {
   display: none;
 }
 
@@ -235,7 +235,7 @@
   display: none;
 }
 
-.dock.compact-ctl .ctl-more {
+.dock.compact-ctl .cb.ctl-more {
   display: grid;
 }
 

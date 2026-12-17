@@ -1,6 +1,6 @@
 use crate::core::state::ACTIVE_MONITOR_IDX;
 use crate::core::window_manager::{
-    bring_popup_above_dock, compute_anchored_popup_pos, enforce_z_order, ensure_popup_window,
+    bring_popup_above_dock, compute_anchored_popup_pos, enforce_z_order,
     get_monitor_metrics_by_index, position_and_show_settings,
 };
 use crate::win;
@@ -38,15 +38,7 @@ pub fn toggle_settings_window(app: AppHandle, open: Option<bool>) -> Result<(), 
 
 #[tauri::command]
 pub fn toggle_launcher_window(app: AppHandle, open: Option<bool>) -> Result<(), String> {
-    if open == Some(false) {
-        if let Some(win) = app.get_webview_window("launcher") {
-            let _ = win.hide();
-            enforce_z_order(&app);
-        }
-        let _ = app.emit("popup:visibility", serde_json::json!({ "label": "launcher", "open": false }));
-        return Ok(());
-    }
-    let Some(win) = ensure_popup_window(&app, "launcher") else {
+    let Some(win) = app.get_webview_window("launcher") else {
         return Ok(());
     };
     let should_open = match open {
@@ -82,15 +74,7 @@ pub fn toggle_calendar_window(
     pos: String,
     open: Option<bool>,
 ) -> Result<(), String> {
-    if open == Some(false) {
-        if let Some(cal) = app.get_webview_window("calendar") {
-            let _ = cal.hide();
-            enforce_z_order(&app);
-        }
-        let _ = app.emit("popup:visibility", serde_json::json!({ "label": "calendar", "open": false }));
-        return Ok(());
-    }
-    let Some(cal) = ensure_popup_window(&app, "calendar") else {
+    let Some(cal) = app.get_webview_window("calendar") else {
         return Ok(());
     };
     let should_open = match open {
