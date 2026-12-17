@@ -399,6 +399,13 @@ pub fn sync_dock_geometry(
 
     let my_gen = GEO_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
 
+    // 0) If already registered as an AppBar on a DIFFERENT edge or thickness (e.g. Left->Bottom or Full->Mini),
+    // release the old AppBar BEFORE resizing so Explorer never constrains/clips the HWND to the old rect!
+    let appbar_edge = AppBarEdge::from_str(edge);
+    if want_appbar && win::appbar::needs_reposition(appbar_edge, appbar_thickness) {
+        win::appbar::remove_appbar();
+    }
+
     // 1) Allow narrow 76px vertical mini width (bypass Windows 136px SM_CXMINTRACK), then resize & position immediately
     let _ = dock.set_min_size(Some(PhysicalSize::new(20, 20)));
     let _ = dock.set_position(PhysicalPosition::new(x, y));
@@ -412,7 +419,6 @@ pub fn sync_dock_geometry(
         spawn_watchdog_once();
         if let Ok(raw_hwnd) = dock.hwnd() {
             let hwnd_val = raw_hwnd.0 as isize;
-            let appbar_edge = AppBarEdge::from_str(edge);
             let app_clone = app.clone();
             std::thread::spawn(move || {
                 if GEO_GENERATION.load(Ordering::SeqCst) != my_gen {

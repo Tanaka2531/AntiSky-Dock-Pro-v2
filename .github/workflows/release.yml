@@ -46,6 +46,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path "release_pkg" | Out-Null
           Copy-Item "src-tauri/target/release/antisky-dock.exe" "release_pkg/"
           Copy-Item "src-tauri/target/release/antisky-watchdog.exe" "release_pkg/"
+          if (Test-Path "browser-extension") {
+            Copy-Item -Recurse "browser-extension" "release_pkg/browser-extension"
+          }
           if (Test-Path "src-tauri/target/release/WebView2Loader.dll") {
             Copy-Item "src-tauri/target/release/WebView2Loader.dll" "release_pkg/"
           }

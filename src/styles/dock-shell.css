@@ -160,15 +160,6 @@
   border-radius: 18px;
 }
 
-.dock.pinned {
-  width: 100%;
-  height: 100%;
-  border-radius: 0;
-  border: 0;
-  border-top: 1px solid var(--bd);
-  box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.35);
-}
-
 :root[data-pos="top"] .dock.l-mini {
   width: auto;
   max-width: 100%;
@@ -176,24 +167,7 @@
   border-radius: 18px;
 }
 
-.dock.pinned {
-  border-top: 0;
-  border-bottom: 1px solid var(--bd);
-}
-
-:root[data-pos="left"] .dock.l-mini {
-  width: 100%;
-  max-width: 76px;
-  padding: 6px 5px;
-  border-radius: 18px;
-}
-
-:root[data-pos="left"] .dock.pinned {
-  border-top: 0;
-  border-right: 1px solid var(--bd);
-  border-radius: 0;
-}
-
+:root[data-pos="left"] .dock.l-mini,
 :root[data-pos="right"] .dock.l-mini {
   width: 100%;
   max-width: 76px;
@@ -201,10 +175,36 @@
   border-radius: 18px;
 }
 
+/* Pinned AppBar overrides — ALWAYS full-bleed sharp edges on all 4 sides, both Full & Mini */
+.dock.pinned,
+:root[data-pos="bottom"] .dock.pinned,
+:root[data-pos="top"] .dock.pinned,
+:root[data-pos="left"] .dock.pinned,
 :root[data-pos="right"] .dock.pinned {
-  border-top: 0;
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
+  margin: 0;
+  border-radius: 0 !important;
+  border: 0;
+  box-shadow: 0 0 20px rgba(0, 0, 0, 0.35);
+}
+
+:root[data-pos="bottom"] .dock.pinned {
+  border-top: 1px solid var(--bd);
+}
+
+:root[data-pos="top"] .dock.pinned {
+  border-bottom: 1px solid var(--bd);
+}
+
+:root[data-pos="left"] .dock.pinned {
+  border-right: 1px solid var(--bd);
+}
+
+:root[data-pos="right"] .dock.pinned {
   border-left: 1px solid var(--bd);
-  border-radius: 0;
 }
 
 /* Control Strip */
@@ -289,66 +289,23 @@
   stroke-linejoin: round;
 }
 
-/* Reveal / Hide Animations (4 edges) */
+/* Reveal / Hide Animations (pure opacity fade — WebView2 transparent compositor safe) */
 .dock.dock-enter {
-  will-change: transform, opacity;
-  animation: dockInBottom 0.36s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-:root[data-pos="top"] .dock.dock-enter {
-  animation-name: dockInTop;
-}
-:root[data-pos="left"] .dock.dock-enter {
-  animation-name: dockInLeft;
-}
-:root[data-pos="right"] .dock.dock-enter {
-  animation-name: dockInRight;
+  animation: dockFadeIn 0.18s ease-out forwards;
 }
 
 .dock.dock-leave {
-  will-change: transform, opacity;
-  animation: dockOutBottom 0.22s cubic-bezier(0.4, 0, 1, 1) forwards;
-}
-:root[data-pos="top"] .dock.dock-leave {
-  animation-name: dockOutTop;
-}
-:root[data-pos="left"] .dock.dock-leave {
-  animation-name: dockOutLeft;
-}
-:root[data-pos="right"] .dock.dock-leave {
-  animation-name: dockOutRight;
+  animation: dockFadeOut 0.16s ease-in forwards;
 }
 
-@keyframes dockInBottom {
-  from { opacity: 0; transform: translateY(28px) scale(0.96); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
+@keyframes dockFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
-@keyframes dockInTop {
-  from { opacity: 0; transform: translateY(-28px) scale(0.96); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-@keyframes dockInLeft {
-  from { opacity: 0; transform: translateX(-28px) scale(0.96); }
-  to { opacity: 1; transform: translateX(0) scale(1); }
-}
-@keyframes dockInRight {
-  from { opacity: 0; transform: translateX(28px) scale(0.96); }
-  to { opacity: 1; transform: translateX(0) scale(1); }
-}
-@keyframes dockOutBottom {
-  from { opacity: 1; transform: translateY(0) scale(1); }
-  to { opacity: 0; transform: translateY(24px) scale(0.96); }
-}
-@keyframes dockOutTop {
-  from { opacity: 1; transform: translateY(0) scale(1); }
-  to { opacity: 0; transform: translateY(-24px) scale(0.96); }
-}
-@keyframes dockOutLeft {
-  from { opacity: 1; transform: translateX(0) scale(1); }
-  to { opacity: 0; transform: translateX(-24px) scale(0.96); }
-}
-@keyframes dockOutRight {
-  from { opacity: 1; transform: translateX(0) scale(1); }
-  to { opacity: 0; transform: translateX(24px) scale(0.96); }
+
+@keyframes dockFadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
 }
 
 /* Floating Tooltip & Context Menu */
