@@ -149,6 +149,10 @@ function renderAppPickerList(): void {
   const grid = document.querySelector<HTMLElement>("#ap-grid");
   if (!grid) return;
   const filtered = getFilteredApps();
+  const cnt = document.querySelector<HTMLElement>("#ap-cnt");
+  const clr = document.querySelector<HTMLElement>("#ap-clr");
+  if (cnt) cnt.textContent = installedApps.length ? `${filtered.length}` : "";
+  if (clr) clr.style.display = appQuery ? "grid" : "none";
   if (!installedApps.length) {
     grid.innerHTML = '<div class="em">Đang tải danh sách ứng dụng Start Menu…</div>';
     return;
@@ -182,6 +186,7 @@ function renderTabBody(): string {
       `<h3>Kính & Liquid Glass</h3><div class="set-card">` +
       tg("lg", "Liquid glass (kính mờ viền sáng)") +
       `<div class="rw"><span class="rw-lbl">Độ mờ kính <b class="val-pill" id="l3">${S.blur}px</b></span><input type="range" min="8" max="40" value="${S.blur}" data-r="blur"></div>` +
+      tg("dynamicIsland", "✨ Dynamic Island (đảo động trên đỉnh màn hình: icon mặt cười động & sóng nhạc)") +
       `</div>` +
       `<h3>Tự động thu gọn khi không sử dụng</h3><div class="set-card">` +
       `<div class="rw"><span class="rw-lbl">Chế độ tự động</span><span class="rw-acts">` +
@@ -234,11 +239,12 @@ function renderTabBody(): string {
             .join("")}</span></div>`
         : `<div class="rw"><span class="rw-lbl">Màn hình hiển thị</span><span class="th">Màn chính</span></div>`) +
       `<div class="rw"><span class="rw-lbl">Khởi động cùng Windows</span><button type="button" class="tgl${autostartOn ? " on" : ""}" data-as="1" role="switch" aria-checked="${autostartOn}"><i></i></button></div>` +
+      tg("ecoMode", "🍃 Chế độ Hiệu năng / Tập trung (tạm dừng Live2D, YouTube & giảm quét nền)") +
       `<div class="rw"><span class="rw-lbl">Tìm nhanh Spotlight (Alt+Space)</span><button class="sb" data-ln="1">Mở thử</button></div>` +
       `</div>` +
       `<h3>Cập nhật phần mềm (GitHub Releases)</h3><div class="set-card">` +
       tg("autoCheckUpdate", "Tự động kiểm tra bản mới khi mở Dock") +
-      `<div class="rw"><span class="rw-lbl">Phiên bản: <b>v${esc(updateResult?.currentVersion || "1.4.0")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
+      `<div class="rw"><span class="rw-lbl">Phiên bản: <b>v${esc(updateResult?.currentVersion || "1.5.0")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
       `<span class="rw-acts"><button class="sb${updateChecking ? "" : " on"}" data-upd-chk="1"${updateChecking ? " disabled" : ""}>${updateChecking ? "⏳ Đang kiểm tra…" : "🔍 Kiểm tra"}</button></span></div>` +
       (updateError
         ? `<div class="rw"><span style="color:#ff8f8f">${esc(updateError)}</span></div>`
@@ -321,7 +327,11 @@ function renderTabBody(): string {
   return (
     `<h3>Ghim ứng dụng từ Start Menu</h3>` +
     `<div class="set-card pad">` +
-    `<input class="ap-search" id="ap-q" placeholder="Tìm ứng dụng để ghim lên Dock…" value="${esc(appQuery)}" />` +
+    `<div class="ap-search-wrap">` +
+    `<input class="ap-search" id="ap-q" placeholder="Tìm ứng dụng để ghim lên Dock… (Ctrl+F)" value="${esc(appQuery)}" autocomplete="off" />` +
+    `<span class="ap-count" id="ap-cnt"></span>` +
+    `<button type="button" class="ap-clr" id="ap-clr" data-ap-clr="1" title="Xóa từ khóa" style="display:${appQuery ? "grid" : "none"}">×</button>` +
+    `</div>` +
     `<div class="ap-grid" id="ap-grid" style="max-height: 410px"></div>` +
     `</div>`
   );
@@ -340,7 +350,7 @@ function drawS(resetScroll = false): void {
       ([id, ico, label]) =>
         `<button class="set-tab${activeTab === id ? " on" : ""}" data-tab="${id}">${ico}<span>${label}</span></button>`
     ).join("") +
-    `<div class="set-ver">v${esc(updateResult?.currentVersion || "1.4.0")}</div>` +
+    `<div class="set-ver">v${esc(updateResult?.currentVersion || "1.5.0")}</div>` +
     `</aside>` +
     `<div class="set-body">${renderTabBody()}</div>` +
     `</div>`;
@@ -352,6 +362,12 @@ function drawS(resetScroll = false): void {
 
   if (activeTab === "apps") {
     renderAppPickerList();
+    requestAnimationFrame(() => {
+      const inp = document.querySelector<HTMLInputElement>("#ap-q");
+      if (inp && document.activeElement !== inp) {
+        inp.focus();
+      }
+    });
   }
 }
 
@@ -366,6 +382,17 @@ cd.addEventListener("click", (e) => {
   const target = e.target as HTMLElement | null;
   if (target?.closest("[data-x]")) {
     void toggleSettingsWindow(false);
+    return;
+  }
+
+  if (target?.closest("[data-ap-clr]")) {
+    appQuery = "";
+    const inp = document.querySelector<HTMLInputElement>("#ap-q");
+    if (inp) {
+      inp.value = "";
+      inp.focus();
+    }
+    renderAppPickerList();
     return;
   }
 
@@ -668,6 +695,11 @@ cd.addEventListener("input", (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     void toggleSettingsWindow(false);
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && activeTab === "apps") {
+    e.preventDefault();
+    const inp = document.querySelector<HTMLInputElement>("#ap-q");
+    inp?.focus();
+    inp?.select();
   }
 });
 

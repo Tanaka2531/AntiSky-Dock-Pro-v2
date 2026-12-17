@@ -208,17 +208,23 @@ pub fn enforce_z_order(_app: &AppHandle) {}
 pub fn bring_popup_above_dock(app: &AppHandle, win: &WebviewWindow, focus: bool) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
-        SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        AllowSetForegroundWindow, SetForegroundWindow, SetWindowPos, ASFW_ANY, HWND_TOPMOST,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     };
 
     if let Ok(raw) = win.hwnd() {
+        let hwnd = HWND(raw.0);
         let flags = if focus {
             SWP_NOMOVE | SWP_NOSIZE
         } else {
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
         };
         unsafe {
-            let _ = SetWindowPos(HWND(raw.0), HWND_TOPMOST, 0, 0, 0, 0, flags);
+            let _ = SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags);
+            if focus {
+                let _ = AllowSetForegroundWindow(ASFW_ANY);
+                let _ = SetForegroundWindow(hwnd);
+            }
         }
     }
     enforce_z_order(app);
@@ -764,4 +770,41 @@ pub fn compute_anchored_popup_pos(
         raw_x.clamp(min_x, max_x),
         raw_y.clamp(min_y, max_y),
     ))
+}
+
+/// Positions, sizes, and toggles the top-center Dynamic Island window.
+pub fn position_dynamic_island(
+    app: &AppHandle,
+    enabled: bool,
+    expanded: bool,
+) -> Result<(), String> {
+    crate::core::state::DYNAMIC_ISLAND_ON.store(enabled, Ordering::SeqCst);
+    let Some(island) = app.get_webview_window("island") else {
+        return Ok(());
+    };
+
+    if !enabled {
+        let _ = island.hide();
+        return Ok(());
+    }
+
+    let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+    let m = get_monitor_metrics_by_index(app, mon_idx);
+    let (lw, lh) = if expanded {
+        (348.0, 108.0)
+    } else {
+        (196.0, 40.0)
+    };
+    let pw = (lw * m.scale).round() as u32;
+    let ph = (lh * m.scale).round() as u32;
+    let px = m.x + ((m.w - pw as i32) / 2);
+    let py = m.y + (6.0 * m.scale).round() as i32;
+
+    let _ = island.set_min_size(Some(PhysicalSize::new(32, 24)));
+    let _ = island.set_size(PhysicalSize::new(pw, ph));
+    let _ = island.set_position(PhysicalPosition::new(px, py));
+    force_webview_bounds_sync(&island, pw, ph);
+    let _ = island.show();
+    bring_popup_above_dock(app, &island, false);
+    Ok(())
 }

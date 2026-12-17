@@ -41,8 +41,10 @@ import {
   safeEmit,
   safeListen,
   sendBrowserCommand,
+  setDockEcoMode,
   setDockOff,
   setDockResizable,
+  setDynamicIsland,
   setFullscreenAutoHide,
   setHideTaskbarOnly,
   setReplaceTaskbar,
@@ -83,6 +85,7 @@ const store = new AppStore();
 let ctxExtraHeight = 0;
 
 function notify(title: string, body: string): void {
+  if (store.settings.ecoMode) return;
   void pushNotification({ title, body }, store.settings.pos);
 }
 
@@ -147,7 +150,11 @@ const tabsWidget = new TabsWidget(
   store,
   () => appsWidget.realApps,
   () => window.setTimeout(() => fsm.onExternalWindowSwitched(), 160),
-  () => mediaCharWidget.onBrowserTabsChanged()
+  () => {
+    mediaCharWidget.onBrowserTabsChanged();
+    nowPlayingWidget.onBrowserTabsChanged();
+    void safeEmit("tabs:sync", tabsWidget.tabs);
+  }
 );
 
 let mcRef: MediaCharWidget | null = null;
@@ -158,7 +165,8 @@ const nowPlayingWidget = new NowPlayingWidget(
   },
   () => {
     geo.schedule(40);
-  }
+  },
+  () => tabsWidget.tabs
 );
 
 const mediaCharWidget = new MediaCharWidget(
@@ -343,6 +351,7 @@ let lastThemeSent = "";
 let lastFsAuto = true;
 let lastEdgeSent = "";
 let lastLayoutModeSent = "";
+let lastIslandSent: boolean | null = null;
 
 function applyAll(fromRemote = false): void {
   const S = store.settings;
@@ -387,10 +396,19 @@ function applyAll(fromRemote = false): void {
   appsWidget.resetMagnification();
   void hideTabPreview();
 
-  const isEco = Boolean(S.off || S.col || S.layout === "mini");
+  const isEco = Boolean(S.off || S.col || S.layout === "mini" || S.ecoMode);
   mediaCharWidget.setEcoPaused(isEco);
-  if (!isEco) {
+  if (isEco) {
+    mediaCharWidget.pauseYouTubeIfIdle();
+  } else {
     window.setTimeout(() => mediaCharWidget.refreshLive2D(), 120);
+  }
+  void setDockEcoMode(isEco);
+
+  const wantIsland = Boolean(S.dynamicIsland) && !S.off;
+  if (wantIsland !== lastIslandSent) {
+    lastIslandSent = wantIsland;
+    void setDynamicIsland(wantIsland, false);
   }
 
   if (S.th !== lastThemeSent) {

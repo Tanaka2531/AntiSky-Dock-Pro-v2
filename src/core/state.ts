@@ -79,6 +79,8 @@ export interface DockSettings {
   autoHideOnSwitch: boolean;
   autoCheckUpdate: boolean;
   compactControls: boolean;
+  dynamicIsland: boolean;
+  ecoMode: boolean;
   githubRepo: string;
   monitorIndex: number;
   mcSide: "left" | "right";
@@ -423,6 +425,8 @@ export const DEFAULT_SETTINGS: DockSettings = {
   autoHideOnSwitch: false,
   autoCheckUpdate: true,
   compactControls: false,
+  dynamicIsland: false,
+  ecoMode: false,
   githubRepo: "antisky-stack/AntiSky-dock",
   monitorIndex: 0,
   mcSide: "left",

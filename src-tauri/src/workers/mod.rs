@@ -1,6 +1,7 @@
 use crate::core::logger::{log_error, log_info};
 use crate::core::state::{
-    is_dock_off, is_eco_mode, ACTIVE_MONITOR_IDX, DOCK_IS_LOCKED, FULLSCREEN_AUTO_HIDE,
+    is_dock_off, is_eco_mode, ACTIVE_MONITOR_IDX, DOCK_IS_LOCKED, DYNAMIC_ISLAND_ON,
+    FULLSCREEN_AUTO_HIDE,
 };
 use crate::core::window_manager::{enforce_z_order, get_monitor_metrics_by_index};
 use crate::storage::pinned::load_pinned_apps;
@@ -212,8 +213,8 @@ pub fn spawn_all_workers(app: AppHandle) {
         let app = app.clone();
         let mut mon = win::sysinfo::SysMonitor::new();
         spawn_safe_loop("sysinfo", move || {
-            if is_dock_off() {
-                return Duration::from_millis(5000);
+            if is_dock_off() || DOCK_IS_LOCKED.load(Ordering::SeqCst) {
+                return Duration::from_millis(6000);
             }
             let stats = mon.sample();
             let _ = app.emit("sysinfo:sync", &stats);
@@ -221,7 +222,7 @@ pub fn spawn_all_workers(app: AppHandle) {
             let _ = app.emit("status:sync", &st);
 
             if is_eco_mode() {
-                Duration::from_millis(7000)
+                Duration::from_millis(8000)
             } else {
                 Duration::from_millis(2500)
             }
@@ -297,7 +298,7 @@ pub fn spawn_all_workers(app: AppHandle) {
                 hidden_for_fs = true;
                 win::appbar::remove_appbar();
                 let _ = dock.hide();
-                for lbl in ["calendar", "preview"] {
+                for lbl in ["calendar", "preview", "island"] {
                     if let Some(w) = app.get_webview_window(lbl) {
                         let _ = w.hide();
                     }
@@ -306,6 +307,11 @@ pub fn spawn_all_workers(app: AppHandle) {
             } else if !fs && hidden_for_fs {
                 hidden_for_fs = false;
                 let _ = dock.show();
+                if DYNAMIC_ISLAND_ON.load(Ordering::SeqCst) {
+                    if let Some(isl) = app.get_webview_window("island") {
+                        let _ = isl.show();
+                    }
+                }
                 enforce_z_order(&app);
                 let _ = app.emit("dock:fullscreen-state", false);
                 let _ = app.emit("dock:reposition", ());

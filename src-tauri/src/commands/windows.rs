@@ -1,7 +1,7 @@
 use crate::core::state::ACTIVE_MONITOR_IDX;
 use crate::core::window_manager::{
     bring_popup_above_dock, compute_anchored_popup_pos, enforce_z_order,
-    get_monitor_metrics_by_index, position_and_show_settings,
+    get_monitor_metrics_by_index, position_and_show_settings, position_dynamic_island,
 };
 use crate::win;
 use crate::win::windows_tracker::DockAppEntry;
@@ -23,6 +23,15 @@ struct PreviewPayload {
 struct NotificationPayload {
     title: String,
     body: String,
+}
+
+#[tauri::command]
+pub fn set_dynamic_island(
+    app: AppHandle,
+    enabled: bool,
+    expanded: Option<bool>,
+) -> Result<(), String> {
+    position_dynamic_island(&app, enabled, expanded.unwrap_or(false))
 }
 
 #[tauri::command]

@@ -30,6 +30,7 @@ pub static DOCK_IS_ECO: AtomicBool = AtomicBool::new(false);
 pub static DOCK_IS_LOCKED: AtomicBool = AtomicBool::new(false);
 pub static HIDE_TASKBAR_ONLY: AtomicBool = AtomicBool::new(false);
 pub static PINNED_BAR_ON: AtomicBool = AtomicBool::new(false);
+pub static DYNAMIC_ISLAND_ON: AtomicBool = AtomicBool::new(false);
 pub static ACTIVE_MONITOR_IDX: AtomicUsize = AtomicUsize::new(0);
 
 pub static CURRENT_EDGE: Mutex<String> = Mutex::new(String::new());

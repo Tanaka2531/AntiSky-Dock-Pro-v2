@@ -208,6 +208,10 @@ export function toggleLauncherWindow(open?: boolean): Promise<void> {
   return safeInvoke("toggle_launcher_window", { open: open ?? null });
 }
 
+export function setDynamicIsland(enabled: boolean, expanded = false): Promise<void> {
+  return safeInvoke("set_dynamic_island", { enabled, expanded });
+}
+
 export function exportBackup(): Promise<string | undefined> {
   return safeInvoke<string>("export_backup");
 }

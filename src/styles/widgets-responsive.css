@@ -655,6 +655,27 @@
   align-items: center;
   gap: 10px;
   padding: 7px 10px;
+  transition: background 0.3s ease, border-color 0.25s ease;
+}
+
+.w-np.pl {
+  background: radial-gradient(
+      120% 110% at 0% 50%,
+      color-mix(in srgb, var(--acc) 18%, transparent),
+      transparent 65%
+    ),
+    var(--pn);
+}
+
+.w-np.pl .np-pg {
+  box-shadow: 0 0 8px color-mix(in srgb, var(--acc) 65%, transparent);
+}
+
+/* 16:9 zero-letterbox YouTube / video preview on vertical Dock */
+:root[data-orient="vertical"] .dock:not(.l-mini) .w-mc.wide {
+  aspect-ratio: 16 / 9;
+  height: auto !important;
+  min-height: 0 !important;
 }
 
 .w-np.np-idle {

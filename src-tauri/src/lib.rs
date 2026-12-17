@@ -189,6 +189,7 @@ pub fn run() {
                 ("notifications", true),
                 ("restore", false),
                 ("launcher", false),
+                ("island", true),
             ] {
                 if let Some(w) = app.get_webview_window(lbl) {
                     win::vibrancy::configure_overlay_window(&w, no_activate);
@@ -325,6 +326,7 @@ pub fn run() {
             commands::system::check_github_update,
             commands::system::install_github_update,
             commands::windows::toggle_settings_window,
+            commands::windows::set_dynamic_island,
             commands::windows::toggle_launcher_window,
             commands::windows::toggle_calendar_window,
             commands::windows::show_tab_preview,

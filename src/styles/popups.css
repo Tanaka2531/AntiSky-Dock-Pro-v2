@@ -693,24 +693,74 @@
 }
 
 /* App picker inside Settings */
+.ap-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
 .ap-search {
   width: 100%;
-  background: var(--ov);
-  color: inherit;
+  background: var(--pn);
+  color: var(--sf);
   border: 1px solid var(--ov2);
   border-radius: 9px;
-  padding: 6px 10px;
+  padding: 7px 64px 7px 11px;
   font: inherit;
   font-size: 12.5px;
-  margin-bottom: 8px;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+  transition: border-color 0.16s, box-shadow 0.16s;
+}
+
+.ap-search:focus,
+.sc-form input:focus {
+  border-color: var(--acc);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--acc) 26%, transparent);
+  outline: none;
+}
+
+.ap-count {
+  position: absolute;
+  right: 30px;
+  font-size: 10.5px;
+  color: var(--sm);
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.ap-clr {
+  position: absolute;
+  right: 7px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--ov2);
+  color: var(--sf);
+  font-size: 12px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.ap-clr:hover {
+  background: var(--acc);
+  color: #06201a;
 }
 
 .ap-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
   max-height: 210px;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
   padding-right: 2px;
 }
 
@@ -718,6 +768,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  overflow: hidden;
   padding: 6px 8px;
   border-radius: 9px;
   background: var(--ov);

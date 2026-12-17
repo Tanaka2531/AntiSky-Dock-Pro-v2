@@ -144,61 +144,103 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Liquid Glass overrides */
-:root.lg .dock {
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.06) 55%, rgba(255, 255, 255, 0.14)),
-    color-mix(in srgb, var(--cd) 42%, transparent);
-  backdrop-filter: blur(var(--lb, 20px)) saturate(1.9) brightness(1.08);
-  -webkit-backdrop-filter: blur(var(--lb, 20px)) saturate(1.9) brightness(1.08);
-  border: 1px solid #ffffff4d;
-  border-radius: 28px;
-  box-shadow:
-    inset 0 1.5px 0 #ffffffa6,
-    inset 0 -1px 0 #ffffff26,
-    inset 1px 0 0 #ffffff40,
-    inset -1px 0 0 #ffffff1a,
-    0 24px 48px #0006,
-    0 2px 6px #0004;
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
-:root.lg .p,
-:root.lg .ctl {
-  background: linear-gradient(160deg, #ffffff26, #ffffff0a);
-  border: 1px solid #ffffff2e;
+/* Liquid Glass overrides — sleek translucent specular glass (no clunky double borders) */
+:root.lg .dock {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.03) 55%, rgba(255, 255, 255, 0.08)),
+    color-mix(in srgb, var(--cd) 48%, transparent);
+  backdrop-filter: blur(var(--lb, 20px)) saturate(1.75) brightness(1.04);
+  -webkit-backdrop-filter: blur(var(--lb, 20px)) saturate(1.75) brightness(1.04);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 26px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08),
+    0 20px 44px rgba(0, 0, 0, 0.42),
+    0 2px 6px rgba(0, 0, 0, 0.25);
+}
+
+:root.lg .dock.l-mini {
   border-radius: 20px;
-  box-shadow: inset 0 1px 0 #ffffff59, inset 0 -1px 0 #ffffff12;
+  border-color: rgba(255, 255, 255, 0.2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.36),
+    0 14px 32px rgba(0, 0, 0, 0.4);
+}
+
+:root.lg .widget-card {
+  background: linear-gradient(
+    165deg,
+    color-mix(in srgb, var(--sf) 7%, transparent),
+    color-mix(in srgb, var(--pn) 82%, transparent)
+  );
+  border: 1px solid color-mix(in srgb, var(--sf) 13%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--sf) 16%, transparent);
+}
+
+:root.lg .ctl {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+:root.lg .cb {
+  background: color-mix(in srgb, var(--sf) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sf) 14%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--sf) 18%, transparent);
+  border-radius: 10px;
+}
+
+:root.lg .cb:hover {
+  background: color-mix(in srgb, var(--sf) 15%, transparent);
+  border-color: color-mix(in srgb, var(--sf) 26%, transparent);
+}
+
+:root.lg .cb.on {
+  background: color-mix(in srgb, var(--acc) 22%, transparent);
+  border-color: color-mix(in srgb, var(--acc) 70%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--acc) 45%, #fff);
 }
 
 :root.lg .cal-card,
 :root.lg .nc,
 :root.lg .cd {
-  background: linear-gradient(135deg, #ffffff2e, #ffffff12), var(--cd);
-  backdrop-filter: blur(24px) saturate(1.8);
-  border-color: #ffffff4d;
-  box-shadow: inset 0 1px 0 #ffffff80, 0 18px 44px #0008;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.03)), var(--cd);
+  backdrop-filter: blur(24px) saturate(1.7);
+  border-color: rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 18px 44px #0008;
 }
 
 /* Dark Liquid Glass enhanced specular depth */
 :root[data-th="dark-glass"].lg .dock,
 :root[data-th="dark-glass"] .dock {
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.13), rgba(14, 18, 28, 0.62) 45%, rgba(255, 255, 255, 0.06)),
-    rgba(8, 10, 16, 0.66);
-  backdrop-filter: blur(var(--lb, 24px)) saturate(1.75) contrast(1.06);
-  -webkit-backdrop-filter: blur(var(--lb, 24px)) saturate(1.75) contrast(1.06);
-  border: 1px solid rgba(255, 255, 255, 0.26);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.11), rgba(14, 18, 28, 0.64) 45%, rgba(255, 255, 255, 0.05)),
+    rgba(8, 10, 16, 0.68);
+  backdrop-filter: blur(var(--lb, 24px)) saturate(1.7) contrast(1.05);
+  -webkit-backdrop-filter: blur(var(--lb, 24px)) saturate(1.7) contrast(1.05);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.42),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.1),
-    inset 1px 0 0 rgba(255, 255, 255, 0.16),
-    0 24px 48px rgba(0, 0, 0, 0.65),
-    0 2px 8px rgba(0, 0, 0, 0.45);
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08),
+    0 22px 46px rgba(0, 0, 0, 0.62),
+    0 2px 8px rgba(0, 0, 0, 0.42);
 }
 
-:root[data-th="dark-glass"] .p,
 :root[data-th="dark-glass"] .ctl {
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.09), rgba(12, 16, 24, 0.48));
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+:root[data-th="dark-glass"] .cb {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
 :root[data-th="dark-glass"] .cd,

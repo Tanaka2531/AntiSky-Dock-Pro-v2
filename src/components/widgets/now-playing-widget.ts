@@ -1,6 +1,10 @@
-import { esc, INITIAL_TRACKS, type MediaState } from "../../core/state";
+import { esc, INITIAL_TRACKS, type MediaState, type TabItem } from "../../core/state";
 import { isTauri, mediaControl } from "../../core/tauri-bridge";
 import { createWidgetCard, type DockWidget } from "../base-widget";
+
+function extractYtId(url: string): string | null {
+  return (url.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/) || [])[1] ?? null;
+}
 
 const ICONS = {
   p: '<svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>',
@@ -24,7 +28,8 @@ export class NowPlayingWidget implements DockWidget {
 
   constructor(
     private readonly onPlayingStateChange: (playing: boolean) => void,
-    private readonly onMediaVisibilityChange?: () => void
+    private readonly onMediaVisibilityChange?: () => void,
+    private readonly getTabs?: () => TabItem[]
   ) {
     this.el = createWidgetCard("np", "w-np");
 
@@ -95,9 +100,38 @@ export class NowPlayingWidget implements DockWidget {
     return this.realMedia?.hasSession ? this.realMedia.playing : this.demoPlaying;
   }
 
+  private resolveCoverUrl(m: MediaState): string | null {
+    // Prefer real YouTube video thumbnail whenever playing media matches a YouTube tab
+    // (fixes Cốc Cốc / Chrome GSMTC returning browser logo instead of video thumbnail)
+    if (this.getTabs) {
+      const ytTabs = this.getTabs()
+        .map((t) => ({ tab: t, id: extractYtId(t.url) }))
+        .filter((x): x is { tab: TabItem; id: string } => Boolean(x.id));
+      if (ytTabs.length) {
+        const titleLower = (m.title || "").toLowerCase().trim();
+        const matched =
+          (titleLower
+            ? ytTabs.find((x) => x.tab.title.toLowerCase().includes(titleLower.slice(0, 18)))
+            : undefined) || ytTabs.find((x) => x.tab.active);
+        if (matched) {
+          return `https://i.ytimg.com/vi/${matched.id}/hqdefault.jpg`;
+        }
+      }
+    }
+    return m.coverDataUrl || null;
+  }
+
+  public onBrowserTabsChanged(): void {
+    if (this.realMedia?.hasSession) {
+      this.lastRenderKey = "";
+      this.render();
+    }
+  }
+
   public setMediaState(next: MediaState): void {
     this.realMedia = next;
-    const key = `${next.hasSession}|${next.title}|${next.artist}|${next.playing}|${Boolean(next.coverDataUrl)}`;
+    const cover = this.resolveCoverUrl(next) || "";
+    const key = `${next.hasSession}|${next.title}|${next.artist}|${next.playing}|${cover.slice(0, 48)}`;
     if (key !== this.lastRenderKey) {
       this.lastRenderKey = key;
       this.render();
@@ -180,8 +214,10 @@ export class NowPlayingWidget implements DockWidget {
 
     if (this.realMedia?.hasSession) {
       const m = this.realMedia;
-      const coverHtml = m.coverDataUrl
-        ? `<div class="cv" style="background:var(--ov)"><img class="cv-img" src="${m.coverDataUrl}" alt="" /><div class="eq"><i></i><i></i><i></i></div></div>`
+      const coverSrc = this.resolveCoverUrl(m);
+      const fallbackSrc = m.coverDataUrl && coverSrc !== m.coverDataUrl ? m.coverDataUrl : "";
+      const coverHtml = coverSrc
+        ? `<div class="cv" style="background:var(--ov)"><img class="cv-img" src="${esc(coverSrc)}"${fallbackSrc ? ` data-fb="${esc(fallbackSrc)}"` : ""} alt="" /><div class="eq"><i></i><i></i><i></i></div></div>`
         : `<div class="cv" style="background:linear-gradient(140deg,var(--acc),#1e293b)"><div class="eq"><i></i><i></i><i></i></div></div>`;
       const durText = m.duration > 0 ? fmt(m.duration) : "Live";
       this.el.innerHTML =
@@ -191,6 +227,13 @@ export class NowPlayingWidget implements DockWidget {
         `<button class="pp" data-m="t" title="Phát/Dừng">${m.playing ? ICONS.pause : ICONS.play}</button>` +
         `<button data-m="n" title="Bài sau">${ICONS.n}</button></div>` +
         `<div class="bar"><span class="np-tc">${fmt(m.position)}</span><div class="bt"><i class="np-pg"></i></div><span>${durText}</span></div></div>`;
+      const img = this.el.querySelector<HTMLImageElement>("img.cv-img");
+      if (img && fallbackSrc) {
+        img.onerror = () => {
+          img.onerror = null;
+          img.src = fallbackSrc;
+        };
+      }
       this.updateProgress();
       return;
     }

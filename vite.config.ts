@@ -32,6 +32,7 @@ export default defineConfig({
         notifications: resolve(__dirname, "notifications.html"),
         restore: resolve(__dirname, "restore.html"),
         launcher: resolve(__dirname, "launcher.html"),
+        island: resolve(__dirname, "island.html"),
       },
     },
   },
