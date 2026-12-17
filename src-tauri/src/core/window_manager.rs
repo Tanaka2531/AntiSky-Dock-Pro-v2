@@ -423,21 +423,33 @@ pub fn sync_dock_geometry(
                 if GEO_GENERATION.load(Ordering::SeqCst) != my_gen {
                     return;
                 }
-                if let Some(d) = app_clone.get_webview_window("dock") {
-                    let _ = d.set_position(PhysicalPosition::new(x, y));
-                    let _ = d.set_size(PhysicalSize::new(phys_w, phys_h));
-                    enforce_z_order(&app_clone);
-                }
-                // Counteract Windows Explorer's delayed (~100ms) ABM_SETPOS window-shift on startup
+                // Dispatch strictly on the main UI thread so WRY/WebView2 DirectComposition never blanks out
+                let app_ui = app_clone.clone();
+                let _ = app_clone.run_on_main_thread(move || {
+                    if GEO_GENERATION.load(Ordering::SeqCst) != my_gen {
+                        return;
+                    }
+                    if let Some(d) = app_ui.get_webview_window("dock") {
+                        let _ = d.set_position(PhysicalPosition::new(x, y));
+                        let _ = d.set_size(PhysicalSize::new(phys_w, phys_h));
+                        enforce_z_order(&app_ui);
+                    }
+                });
+                // Counteract Windows Explorer's delayed (~100ms) ABM_SETPOS window-shift
                 std::thread::sleep(std::time::Duration::from_millis(140));
                 if GEO_GENERATION.load(Ordering::SeqCst) != my_gen {
                     return;
                 }
-                if let Some(d) = app_clone.get_webview_window("dock") {
-                    let _ = d.set_position(PhysicalPosition::new(x, y));
-                    let _ = d.set_size(PhysicalSize::new(phys_w, phys_h));
-                    enforce_z_order(&app_clone);
-                }
+                let app_ui2 = app_clone.clone();
+                let _ = app_clone.run_on_main_thread(move || {
+                    if GEO_GENERATION.load(Ordering::SeqCst) != my_gen {
+                        return;
+                    }
+                    if let Some(d) = app_ui2.get_webview_window("dock") {
+                        let _ = d.set_position(PhysicalPosition::new(x, y));
+                        enforce_z_order(&app_ui2);
+                    }
+                });
             });
         }
     }

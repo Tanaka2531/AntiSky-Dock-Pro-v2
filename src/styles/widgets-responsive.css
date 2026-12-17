@@ -215,6 +215,7 @@
 /* Vertical Mini Clock: stack cleanly inside narrow 76px sidebar */
 :root[data-orient="vertical"] .dock.l-mini .w-clk {
   padding: 7px 4px;
+  flex: none;
 }
 :root[data-orient="vertical"] .dock.l-mini .w-clk .clk-inner {
   flex-direction: column;
@@ -278,8 +279,8 @@
 :root[data-orient="vertical"] .dock.l-mini .w-apps {
   align-items: center;
   padding: 6px 3px;
-  flex: 0 1 auto;
-  min-height: 0;
+  flex: 1 1 auto;
+  min-height: 60px;
 }
 
 :root[data-orient="vertical"] .dock.l-mini .ar {

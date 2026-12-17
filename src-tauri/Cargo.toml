@@ -1,6 +1,6 @@
 [package]
 name = "antisky-dock"
-version = "1.0.1"
+version = "1.0.2"
 description = "antiSky Dock - Modern Windows Taskbar Replacement"
 authors = ["antiSky"]
 edition = "2021"

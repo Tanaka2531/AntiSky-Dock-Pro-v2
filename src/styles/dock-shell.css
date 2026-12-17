@@ -113,40 +113,14 @@
   transition: none !important;
 }
 
-/* Smooth spring morph animation when expanding/collapsing or switching edges */
+/* Smooth, WebView2-compositor-safe morph animation (no will-change/scale flicker during HWND resize) */
 .dock.dock-morph-in {
-  will-change: transform, opacity;
-  transform-origin: center bottom;
-  animation: dockMorphBottom 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-:root[data-pos="top"] .dock.dock-morph-in {
-  transform-origin: center top;
-  animation-name: dockMorphTop;
-}
-:root[data-pos="left"] .dock.dock-morph-in {
-  transform-origin: left center;
-  animation-name: dockMorphLeft;
-}
-:root[data-pos="right"] .dock.dock-morph-in {
-  transform-origin: right center;
-  animation-name: dockMorphRight;
+  animation: dockMorphFade 0.18s ease-out both;
 }
 
-@keyframes dockMorphBottom {
-  from { opacity: 0.82; transform: translateY(8px) scale(0.98, 0.95); }
-  to { opacity: 1; transform: translateY(0) scale(1, 1); }
-}
-@keyframes dockMorphTop {
-  from { opacity: 0.82; transform: translateY(-8px) scale(0.98, 0.95); }
-  to { opacity: 1; transform: translateY(0) scale(1, 1); }
-}
-@keyframes dockMorphLeft {
-  from { opacity: 0.82; transform: translateX(-10px) scale(0.95, 0.99); }
-  to { opacity: 1; transform: translateX(0) scale(1, 1); }
-}
-@keyframes dockMorphRight {
-  from { opacity: 0.82; transform: translateX(10px) scale(0.95, 0.99); }
-  to { opacity: 1; transform: translateX(0) scale(1, 1); }
+@keyframes dockMorphFade {
+  from { opacity: 0.92; }
+  to { opacity: 1; }
 }
 
 :root[data-orient="vertical"] .dock {
@@ -216,9 +190,10 @@
   border-radius: 18px;
 }
 
-.dock.pinned {
+:root[data-pos="left"] .dock.pinned {
   border-top: 0;
   border-right: 1px solid var(--bd);
+  border-radius: 0;
 }
 
 :root[data-pos="right"] .dock.l-mini {
@@ -228,9 +203,10 @@
   border-radius: 18px;
 }
 
-.dock.pinned {
+:root[data-pos="right"] .dock.pinned {
   border-top: 0;
   border-left: 1px solid var(--bd);
+  border-radius: 0;
 }
 
 /* Control Strip */
