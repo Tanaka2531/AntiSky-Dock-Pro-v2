@@ -225,6 +225,10 @@ export function openTaskManager(): Promise<void> {
   return safeInvoke("open_task_manager");
 }
 
+export function openTrayOverflow(): Promise<void> {
+  return safeInvoke("open_tray_overflow");
+}
+
 export function showAppContextPopup(
   entry: DockAppEntry,
   anchorX: number,

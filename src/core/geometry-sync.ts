@@ -117,7 +117,7 @@ export class GeometrySync {
   private computeVerticalMiniHeight(S: DockSettings): number {
     const appCount = Math.min(10, Math.max(1, this.src.getAppCount()));
     const iconStep = 58; // 46px icon + active dot + vertical gap
-    const clkH = S.showClock ? 176 : 0; // Time + 4 stacked system buttons (Start, WiFi, TaskMgr, Lang)
+    const clkH = S.showClock ? 202 : 0; // Time + 5 stacked system buttons (Tray, Start, WiFi, TaskMgr, Lang)
     const appsH = (appCount + 1) * iconStep + 22; // Running/pinned apps + '+' button + card padding
     const npH = S.np && this.src.hasActiveMedia() ? 62 : 0;
     const ctlH = 212; // 5 control buttons (power, pin, collapse, edit, settings) + gaps

@@ -310,6 +310,7 @@ pub fn run() {
             commands::system::switch_input_language,
             commands::system::open_wifi_settings,
             commands::system::open_task_manager,
+            commands::system::open_tray_overflow,
             commands::system::set_clipboard_text,
             commands::system::export_backup,
             commands::system::import_backup,

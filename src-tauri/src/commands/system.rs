@@ -91,6 +91,13 @@ pub async fn open_task_manager() -> Result<(), String> {
 }
 
 #[tauri::command]
+pub async fn open_tray_overflow() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(win::status::open_tray_overflow)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub async fn set_clipboard_text(text: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || win::clipboard::write_clipboard_text(&text))
         .await

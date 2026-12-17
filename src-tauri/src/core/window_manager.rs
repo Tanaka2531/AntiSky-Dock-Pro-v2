@@ -269,7 +269,7 @@ fn force_webview_bounds_sync(win: &WebviewWindow, phys_w: u32, phys_h: u32) {
             rect.top = 0;
             rect.right = w_i32;
             rect.bottom = h_i32;
-            let _ = ctrl.SetBounds(&rect);
+            let _ = ctrl.SetBounds(rect);
         }
     });
 }

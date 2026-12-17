@@ -4,6 +4,7 @@ import {
   broadcastSettings,
   openStartMenu,
   openTaskManager,
+  openTrayOverflow,
   openWifiSettings,
   safeEmit,
   switchInputLanguage,
@@ -36,6 +37,9 @@ export class ClockWidget implements DockWidget {
       `<i class="clk-badge"></i>` +
       `</div>` +
       `<div class="sys-bar">` +
+      `<button class="sys-btn" data-sys="tray" title="Khay ứng dụng chạy nền (System Tray)">` +
+      `<svg viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:2.3;stroke-linecap:round;stroke-linejoin:round"><polyline points="6 15 12 9 18 15"/></svg>` +
+      `</button>` +
       `<button class="sys-btn" data-sys="win" title="Mở Windows Start Menu">` +
       `<svg viewBox="0 0 24 24"><path d="M3 4.5l8-1.2v8.2H3V4.5zm9.5-1.4L21 2v9.5h-8.5V3.1zM3 12.8h8v8.1l-8-1.1v-7zm9.5 0H21V22l-8.5-1.1v-8.1z"/></svg>` +
       `</button>` +
@@ -61,7 +65,8 @@ export class ClockWidget implements DockWidget {
       if (sysBtn) {
         e.stopPropagation();
         const k = sysBtn.dataset.sys;
-        if (k === "win") void openStartMenu();
+        if (k === "tray") void openTrayOverflow();
+        else if (k === "win") void openStartMenu();
         else if (k === "wifi") void openWifiSettings();
         else if (k === "tm") void openTaskManager();
         else if (k === "lang") void switchInputLanguage();

@@ -96,6 +96,56 @@ pub fn open_task_manager() -> Result<(), String> {
     Ok(())
 }
 
+/// Opens the native Windows System Tray Overflow popup (`^` hidden background icons).
+#[cfg(target_os = "windows")]
+pub fn open_tray_overflow() -> Result<(), String> {
+    use windows::core::w;
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowExW, FindWindowW, IsWindowVisible, PostMessageW, SetForegroundWindow,
+        ShowWindow, SW_HIDE, SW_SHOW,
+    };
+
+    const BM_CLICK: u32 = 0x00F5;
+
+    unsafe {
+        // Toggle off if already visible
+        if let Ok(ov) = FindWindowW(w!("NotifyIconOverflowWindow"), None) {
+            if !ov.0.is_null() && IsWindowVisible(ov).as_bool() {
+                let _ = ShowWindow(ov, SW_HIDE);
+                return Ok(());
+            }
+        }
+
+        // Windows 10: click the real TrayNotifyWnd chevron Button so all live tray icons populate & work natively
+        if let Ok(tray) = FindWindowW(w!("Shell_TrayWnd"), None) {
+            if !tray.0.is_null() {
+                if let Ok(notify) = FindWindowExW(tray, None, w!("TrayNotifyWnd"), None) {
+                    if !notify.0.is_null() {
+                        if let Ok(btn) = FindWindowExW(notify, None, w!("Button"), None) {
+                            if !btn.0.is_null() {
+                                let _ = PostMessageW(btn, BM_CLICK, WPARAM(0), LPARAM(0));
+                                std::thread::sleep(std::time::Duration::from_millis(60));
+                                if let Ok(ov) = FindWindowW(w!("NotifyIconOverflowWindow"), None) {
+                                    if !ov.0.is_null() {
+                                        let _ = ShowWindow(ov, SW_SHOW);
+                                        let _ = SetForegroundWindow(ov);
+                                    }
+                                }
+                                return Ok(());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Windows 11 fallback: Win+B focuses system tray overflow chevron
+    let _ = crate::win::macros::run_macro("keys", "Win+B");
+    Ok(())
+}
+
 #[cfg(not(target_os = "windows"))]
 pub fn get_system_status() -> SystemStatus {
     SystemStatus {
@@ -121,5 +171,10 @@ pub fn open_wifi_settings() -> Result<(), String> {
 
 #[cfg(not(target_os = "windows"))]
 pub fn open_task_manager() -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn open_tray_overflow() -> Result<(), String> {
     Ok(())
 }
