@@ -207,6 +207,10 @@
   border-left: 1px solid var(--bd);
 }
 
+:root[data-orient="vertical"] .dock.l-mini.pinned {
+  max-width: 76px;
+}
+
 /* Control Strip */
 .ctl {
   display: flex;

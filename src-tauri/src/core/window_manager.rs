@@ -227,6 +227,43 @@ pub fn bring_popup_above_dock(app: &AppHandle, win: &WebviewWindow, focus: bool)
 #[cfg(not(target_os = "windows"))]
 pub fn bring_popup_above_dock(_app: &AppHandle, _win: &WebviewWindow, _focus: bool) {}
 
+/// Forces WRY's child WebView2 host (`WRY_WEBVIEW`) and `ICoreWebView2Controller` bounds
+/// to match the top-level HWND client size (fixes Windows clamping `WRY_WEBVIEW` to old width
+/// when shrinking to narrow 76px vertical mini mode while pinned).
+#[cfg(target_os = "windows")]
+fn force_webview_bounds_sync(win: &WebviewWindow, phys_w: u32, phys_h: u32) {
+    use windows::core::w;
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowExW, PostMessageW, SetWindowPos, SIZE_RESTORED, SWP_NOACTIVATE, SWP_NOZORDER,
+        WM_SIZE,
+    };
+
+    if let Ok(raw) = win.hwnd() {
+        let top = HWND(raw.0);
+        unsafe {
+            if let Ok(child) = FindWindowExW(top, None, w!("WRY_WEBVIEW"), None) {
+                if !child.0.is_null() {
+                    let _ = SetWindowPos(
+                        child,
+                        None,
+                        0,
+                        0,
+                        phys_w as i32,
+                        phys_h as i32,
+                        SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
+            }
+            let lparam = LPARAM((((phys_h & 0xFFFF) << 16) | (phys_w & 0xFFFF)) as isize);
+            let _ = PostMessageW(top, WM_SIZE, WPARAM(SIZE_RESTORED as usize), lparam);
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn force_webview_bounds_sync(_win: &WebviewWindow, _phys_w: u32, _phys_h: u32) {}
+
 /// Synchronizes Dock window geometry for all 4 edges: top, bottom, left, right.
 pub fn sync_dock_geometry(
     app: &AppHandle,
@@ -406,10 +443,11 @@ pub fn sync_dock_geometry(
         win::appbar::remove_appbar();
     }
 
-    // 1) Allow narrow 76px vertical mini width (bypass Windows 136px SM_CXMINTRACK), then resize & position immediately
+    // 1) Allow narrow 76px vertical mini width (bypass Windows 136px SM_CXMINTRACK), then resize & sync WebView2 bounds
     let _ = dock.set_min_size(Some(PhysicalSize::new(20, 20)));
     let _ = dock.set_position(PhysicalPosition::new(x, y));
     let _ = dock.set_size(PhysicalSize::new(phys_w, phys_h));
+    force_webview_bounds_sync(&dock, phys_w, phys_h);
 
     // 2) Apply tiered Z-order
     enforce_z_order(app);
@@ -443,8 +481,10 @@ pub fn sync_dock_geometry(
                         return;
                     }
                     if let Some(d) = app_ui.get_webview_window("dock") {
+                        let _ = d.set_min_size(Some(PhysicalSize::new(20, 20)));
                         let _ = d.set_position(PhysicalPosition::new(x, y));
                         let _ = d.set_size(PhysicalSize::new(phys_w, phys_h));
+                        force_webview_bounds_sync(&d, phys_w, phys_h);
                         enforce_z_order(&app_ui);
                     }
                 });
@@ -460,6 +500,7 @@ pub fn sync_dock_geometry(
                     }
                     if let Some(d) = app_ui2.get_webview_window("dock") {
                         let _ = d.set_position(PhysicalPosition::new(x, y));
+                        force_webview_bounds_sync(&d, phys_w, phys_h);
                         enforce_z_order(&app_ui2);
                     }
                 });
