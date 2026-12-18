@@ -80,6 +80,15 @@ export function setDockResizable(resizable: boolean): Promise<void> {
   return safeInvoke("set_dock_resizable", { resizable });
 }
 
+export function resizeDockLive(
+  width: number,
+  pos: DockPos,
+  monitorIndex = 0,
+  pinnedBar = false
+): Promise<void> {
+  return safeInvoke("resize_dock_live", { width, pos, monitorIndex, pinnedBar });
+}
+
 export function listMonitors(): Promise<MonitorInfo[] | undefined> {
   return safeInvoke<MonitorInfo[]>("list_monitors");
 }

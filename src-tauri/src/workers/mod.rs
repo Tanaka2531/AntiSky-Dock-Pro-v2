@@ -10,55 +10,96 @@ use crate::win::windows_tracker::DockAppEntry;
 use std::collections::{HashMap, HashSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::Ordering;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
+
+/// Preserves stable first-seen order for unpinned running apps so switching active windows
+/// NEVER reshuffles or jumps the active app to the front of the Dock.
+static RUNNING_APP_ORDER: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
+
+fn running_app_order() -> &'static Mutex<Vec<String>> {
+    RUNNING_APP_ORDER.get_or_init(|| Mutex::new(Vec::new()))
+}
 
 pub fn merge_running_and_pinned() -> Vec<DockAppEntry> {
     let running = win::windows_tracker::scan_running_windows();
     let pinned = load_pinned_apps();
 
     let mut run_by_id: HashMap<String, DockAppEntry> = running
-        .iter()
-        .cloned()
+        .into_iter()
         .map(|a| (a.id.clone(), a))
         .collect();
 
     let mut result: Vec<DockAppEntry> = Vec::new();
-    let mut seen = HashSet::<String>::new();
+    let mut consumed_running = HashSet::<String>::new();
 
-    for mut app in running {
-        let is_pinned = pinned
-            .iter()
-            .any(|p| p.id.eq_ignore_ascii_case(&app.id) || p.name.eq_ignore_ascii_case(&app.name));
-        app.pinned = is_pinned;
-        seen.insert(app.id.clone());
-        result.push(app);
-    }
-
-    for p in pinned {
+    // 1. Pinned apps ALWAYS stay in their exact pinned order (running or not).
+    //    Switching focus to a pinned app highlights it in-place without moving it!
+    for p in &pinned {
         let key = p.id.to_ascii_lowercase();
-        let already_running = seen.contains(&key)
-            || result
+        let matched_key = if run_by_id.contains_key(&key) {
+            Some(key.clone())
+        } else {
+            run_by_id
                 .iter()
-                .any(|r| r.name.eq_ignore_ascii_case(&p.name) || r.path.eq_ignore_ascii_case(&p.path));
-        if already_running {
-            let _ = run_by_id.remove(&key);
-            continue;
+                .find(|(rk, r)| {
+                    !consumed_running.contains(*rk)
+                        && (r.path.eq_ignore_ascii_case(&p.path)
+                            || r.name.eq_ignore_ascii_case(&p.name))
+                })
+                .map(|(rk, _)| rk.clone())
+        };
+
+        if let Some(rk) = matched_key {
+            if let Some(mut app) = run_by_id.remove(&rk) {
+                consumed_running.insert(rk);
+                app.pinned = true;
+                result.push(app);
+                continue;
+            }
         }
+
         let icon_data_url = win::windows_tracker::extract_icon_data_url(&p.path);
         result.push(DockAppEntry {
             id: key,
             name: p.name.clone(),
-            path: p.path,
+            path: p.path.clone(),
             icon_data_url,
             running: false,
             active: false,
             pinned: true,
             hwnd: None,
             window_count: 0,
-            title: p.name,
+            title: p.name.clone(),
             windows: Vec::new(),
         });
+    }
+
+    // 2. Unpinned running apps follow in stable first-seen order (never Z-order!).
+    let mut remaining_ids: Vec<String> = run_by_id.keys().cloned().collect();
+    // Deterministic tie-breaker for brand-new apps discovered in the same scan
+    remaining_ids.sort();
+
+    let ordered_unpinned_ids: Vec<String> = if let Ok(mut order) = running_app_order().lock() {
+        // Drop apps that are no longer running (or became pinned)
+        order.retain(|id| run_by_id.contains_key(id));
+        // Append newly launched unpinned apps to the end
+        for id in remaining_ids {
+            if !order.contains(&id) {
+                order.push(id);
+            }
+        }
+        order.clone()
+    } else {
+        remaining_ids
+    };
+
+    for id in ordered_unpinned_ids {
+        if let Some(mut app) = run_by_id.remove(&id) {
+            app.pinned = false;
+            result.push(app);
+        }
     }
 
     result

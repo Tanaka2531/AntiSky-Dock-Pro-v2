@@ -38,12 +38,12 @@ import {
   isTauri,
   listInstalledApps,
   pushNotification,
+  resizeDockLive,
   safeEmit,
   safeListen,
   sendBrowserCommand,
   setDockEcoMode,
   setDockOff,
-  setDockResizable,
   setDynamicIsland,
   setFullscreenAutoHide,
   setHideTaskbarOnly,
@@ -78,6 +78,8 @@ const editBar = $("#edit-bar");
 const compDrawer = $("#comp-drawer");
 const compPicker = $("#comp-picker");
 const undoBtn = $<HTMLButtonElement>("#ed-undo");
+const edgeResizeEl = $("#dock-edge-resize");
+const edgeBadgeEl = $("#dock-edge-badge");
 const tipEl = $("#app-tip");
 const ctxEl = $("#app-ctx");
 
@@ -301,10 +303,10 @@ function setCompDrawerOpen(open: boolean): void {
 // 6. Edit Mode & Animations
 function setEditMode(on: boolean): void {
   layoutEngine.setEditMode(on);
+  shell.classList.toggle("edit-active", on);
   editBar.classList.toggle("s", on);
   $("#cbe").classList.toggle("on", on);
   undoBtn.disabled = !store.canUndoLayout();
-  void setDockResizable(on);
   if (!on) setCompDrawerOpen(false);
   else renderComponentPicker();
   fsm.setLock("editMode", on);
@@ -374,6 +376,7 @@ function applyAll(fromRemote = false): void {
       ) === 1);
 
   shell.classList.toggle("pinned", Boolean(S.pinnedBar));
+  shell.classList.toggle("is-mini", effLayout === "mini");
   dock.className = `dock l-${effLayout}${S.pinnedBar ? " pinned" : ""}${isSingleRow ? " single-row" : ""}${S.compactControls ? " compact-ctl" : ""}`;
   dock.style.setProperty("--s", `${S.size}px`);
 
@@ -575,20 +578,126 @@ document.addEventListener("copy", () => {
   if (t) clipboardWidget.addEntry(t);
 });
 
-// Persist user's direct native window edge resize in vertical mode so collapsing/expanding NEVER reverts it
+// Custom Edge Resize Handle for vertical Left / Right Dock (smooth 60fps, zero Win32 WS_THICKFRAME clipping!)
+let edgeDrag: {
+  pointerId: number;
+  startScreenX: number;
+  startWidth: number;
+  targetWidth: number;
+  edge: "left" | "right";
+} | null = null;
+let edgeResizeRaf = 0;
+
+function applyLiveEdgeWidth(nextW: number): void {
+  const S = store.settings;
+  S.verticalWidth = nextW;
+  edgeBadgeEl.textContent = `${nextW} px`;
+  layoutEngine.applyLayout(widgetElements);
+  void resizeDockLive(nextW, S.pos, S.monitorIndex, S.pinnedBar);
+}
+
+edgeResizeEl.addEventListener("pointerdown", (e) => {
+  const S = store.settings;
+  if (e.button !== 0 || S.off || S.col || S.layout === "mini" || !isVerticalEdge(S.pos)) {
+    return;
+  }
+  e.preventDefault();
+  e.stopPropagation();
+  const startWidth = Math.max(220, Math.min(560, Math.round(S.verticalWidth || window.innerWidth || 310)));
+  edgeDrag = {
+    pointerId: e.pointerId,
+    startScreenX: e.screenX,
+    startWidth,
+    targetWidth: startWidth,
+    edge: S.pos as "left" | "right",
+  };
+  edgeResizeEl.classList.add("dragging");
+  edgeBadgeEl.textContent = `${startWidth} px`;
+  grid.classList.add("is-interacting");
+  fsm.setLock("editMode", true);
+  try {
+    edgeResizeEl.setPointerCapture(e.pointerId);
+  } catch {
+    // ignore
+  }
+});
+
+edgeResizeEl.addEventListener("pointermove", (e) => {
+  if (!edgeDrag) return;
+  const dx = e.screenX - edgeDrag.startScreenX;
+  const rawW = edgeDrag.edge === "left" ? edgeDrag.startWidth + dx : edgeDrag.startWidth - dx;
+  const clamped = Math.max(220, Math.min(560, Math.round(rawW)));
+  if (clamped === edgeDrag.targetWidth) return;
+  edgeDrag.targetWidth = clamped;
+  if (edgeResizeRaf) return;
+  edgeResizeRaf = requestAnimationFrame(() => {
+    edgeResizeRaf = 0;
+    if (!edgeDrag) return;
+    applyLiveEdgeWidth(edgeDrag.targetWidth);
+  });
+});
+
+const finishEdgeResize = () => {
+  if (!edgeDrag) return;
+  const finalW = edgeDrag.targetWidth;
+  const pid = edgeDrag.pointerId;
+  edgeDrag = null;
+  if (edgeResizeRaf) {
+    cancelAnimationFrame(edgeResizeRaf);
+    edgeResizeRaf = 0;
+  }
+  try {
+    edgeResizeEl.releasePointerCapture(pid);
+  } catch {
+    // ignore
+  }
+  edgeResizeEl.classList.remove("dragging");
+  grid.classList.remove("is-interacting");
+  fsm.setLock("editMode", layoutEngine.isEditMode());
+
+  const S = store.settings;
+  S.verticalWidth = finalW;
+  layoutEngine.applyLayout(widgetElements);
+  geo.invalidate();
+  geo.syncNow(true);
+  void broadcastSettings(S);
+  store.schedulePersist();
+  mediaCharWidget.refreshLive2D();
+};
+
+edgeResizeEl.addEventListener("pointerup", finishEdgeResize);
+edgeResizeEl.addEventListener("pointercancel", finishEdgeResize);
+window.addEventListener("pointerup", finishEdgeResize);
+
+edgeResizeEl.addEventListener("dblclick", (e) => {
+  const S = store.settings;
+  if (S.off || S.col || S.layout === "mini" || !isVerticalEdge(S.pos)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  S.verticalWidth = 310;
+  layoutEngine.applyLayout(widgetElements);
+  geo.invalidate();
+  geo.syncNow(true);
+  void broadcastSettings(S);
+  store.schedulePersist();
+  mediaCharWidget.refreshLive2D();
+  notify("↔️ Đã đặt lại độ rộng", "Độ rộng thanh Dock đã về mặc định 310px");
+});
+
+// Persist external window resize in vertical mode (ignored while dragging custom edge handle)
 let nativeResizeTimer = 0;
 window.addEventListener("resize", () => {
   const S = store.settings;
-  if (S.off || S.col || S.layout === "mini" || !isVerticalEdge(S.pos) || geo.isTransitioning()) {
+  if (edgeDrag || S.off || S.col || S.layout === "mini" || !isVerticalEdge(S.pos) || geo.isTransitioning()) {
     return;
   }
   window.clearTimeout(nativeResizeTimer);
   nativeResizeTimer = window.setTimeout(() => {
     const cur = store.settings;
-    if (cur.off || cur.col || cur.layout === "mini" || !isVerticalEdge(cur.pos) || geo.isTransitioning()) {
+    if (edgeDrag || cur.off || cur.col || cur.layout === "mini" || !isVerticalEdge(cur.pos) || geo.isTransitioning()) {
       return;
     }
-    const nextW = Math.max(210, Math.min(520, Math.round(window.innerWidth)));
+    const nextW = Math.max(220, Math.min(560, Math.round(window.innerWidth)));
     if (Math.abs(nextW - (cur.verticalWidth || 310)) >= 4) {
       cur.verticalWidth = nextW;
       layoutEngine.applyLayout(widgetElements);

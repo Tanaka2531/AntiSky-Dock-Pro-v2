@@ -293,20 +293,22 @@
   white-space: nowrap;
 }
 
-/* Slim 1-line Edit Bar + Floating Overlay Component Drawer (NEVER steals Dock space!) */
+/* Slim Edit Bar + Floating Overlay Component Drawer (NEVER steals Dock space or clips buttons!) */
 .edit-bar {
   flex-direction: row;
   align-items: center;
-  padding: 4px 8px;
+  padding: 5px 8px;
   min-height: 34px;
 }
 
 .edit-top {
   width: 100%;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 5px;
 }
 
 .comp-drawer {

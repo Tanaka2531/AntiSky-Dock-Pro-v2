@@ -282,6 +282,7 @@ pub fn run() {
             commands::dock::set_dock_off,
             commands::dock::set_dock_eco_mode,
             commands::dock::set_dock_resizable,
+            commands::dock::resize_dock_live,
             commands::dock::restore_dock,
             commands::dock::set_hide_taskbar_only,
             commands::dock::set_replace_taskbar,

@@ -54,11 +54,22 @@ pub fn set_dock_eco_mode(eco: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn set_dock_resizable(app: AppHandle, resizable: bool) -> Result<(), String> {
-    if let Some(dock) = app.get_webview_window("dock") {
-        let _ = dock.set_resizable(resizable);
-    }
+pub fn set_dock_resizable(_app: AppHandle, _resizable: bool) -> Result<(), String> {
+    // Keep frameless transparent dock window `resizable: false` on Windows so toggling WS_THICKFRAME
+    // NEVER corrupts WM_NCCALCSIZE or clips the WebView2 viewport. Resizing is handled smoothly
+    // via our dedicated edge resize handle + `resize_dock_live`.
     Ok(())
+}
+
+#[tauri::command]
+pub fn resize_dock_live(
+    app: AppHandle,
+    width: f64,
+    pos: String,
+    monitor_index: Option<usize>,
+    pinned_bar: Option<bool>,
+) -> Result<(), String> {
+    window_manager::resize_dock_live(&app, width, &pos, monitor_index, pinned_bar.unwrap_or(false))
 }
 
 #[tauri::command]

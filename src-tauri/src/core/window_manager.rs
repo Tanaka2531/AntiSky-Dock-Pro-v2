@@ -368,7 +368,7 @@ pub fn sync_dock_geometry(
         } else {
             width
                 .unwrap_or(310.0)
-                .clamp(210.0, (screen_logical_w * 0.44).max(320.0))
+                .clamp(220.0, (screen_logical_w * 0.44).max(320.0).min(560.0))
         };
 
         let pw = (target_w * m.scale).round() as u32;
@@ -561,6 +561,57 @@ pub fn sync_dock_geometry(
             });
         }
     }
+    Ok(())
+}
+
+/// Fast-path live width resize for vertical docks while dragging the custom edge handle.
+/// Updates HWND position/size + WebView2 bounds immediately without spamming SHAppBarMessage.
+pub fn resize_dock_live(
+    app: &AppHandle,
+    width: f64,
+    edge: &str,
+    monitor_index: Option<usize>,
+    is_pinned: bool,
+) -> Result<(), String> {
+    if edge != "left" && edge != "right" {
+        return Ok(());
+    }
+    let Some(dock) = app.get_webview_window("dock") else {
+        return Ok(());
+    };
+
+    let mon_idx = monitor_index.unwrap_or_else(|| ACTIVE_MONITOR_IDX.load(Ordering::SeqCst));
+    let m = get_monitor_metrics_by_index(app, mon_idx);
+    let screen_logical_w = m.w as f64 / m.scale;
+    let clamped_w = width.clamp(220.0, (screen_logical_w * 0.44).max(320.0).min(560.0));
+    let phys_w = (clamped_w * m.scale).round() as u32;
+
+    let cur_size = dock.outer_size().unwrap_or(PhysicalSize::new(phys_w, m.h as u32));
+    let cur_pos = dock.outer_position().unwrap_or(PhysicalPosition::new(m.x, m.y));
+    let phys_h = cur_size.height.max(200);
+
+    let margin = if is_pinned {
+        0
+    } else {
+        (4.0 * m.scale).round() as i32
+    };
+    let px = if edge == "left" {
+        m.x + margin
+    } else {
+        m.x + m.w - phys_w as i32 - margin
+    };
+    let py = cur_pos.y;
+
+    GEO_GENERATION.fetch_add(1, Ordering::SeqCst);
+    {
+        let mut last = lock_safe(&LAST_DOCK_GEO);
+        *last = (px, py, phys_w, phys_h);
+    }
+
+    let _ = dock.set_min_size(Some(PhysicalSize::new(20, 20)));
+    let _ = dock.set_position(PhysicalPosition::new(px, py));
+    let _ = dock.set_size(PhysicalSize::new(phys_w, phys_h));
+    force_webview_bounds_sync(&dock, phys_w, phys_h);
     Ok(())
 }
 

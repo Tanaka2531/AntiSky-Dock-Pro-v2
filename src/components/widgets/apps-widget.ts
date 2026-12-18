@@ -139,7 +139,7 @@ export class AppsWidget implements DockWidget {
 
       let h = "";
       this.realApps.forEach((a, i) => {
-        if (i && this.realApps[i - 1].running && !a.running) h += '<div class="sp"></div>';
+        if (i && this.realApps[i - 1].pinned && !a.pinned) h += '<div class="sp"></div>';
         const cls = `ai real-app${a.running ? " run" : ""}${a.active ? " act" : ""}`;
         const label = a.windowCount > 1 ? `${a.name} · ${a.windowCount} cửa sổ` : a.name;
         const inner = a.iconDataUrl

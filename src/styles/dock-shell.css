@@ -1,14 +1,18 @@
 /* Dock Shell, 4-Edge Orientation (top/bottom/left/right), Control Strip, Animations, Popovers */
 
 .dock-shell {
+  position: relative;
   width: 100%;
+  max-width: 100%;
   height: 100%;
+  min-width: 0;
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
+  overflow: hidden;
 }
 
 :root[data-pos="top"] .dock-shell {
@@ -18,13 +22,13 @@
 
 :root[data-pos="left"] .dock-shell {
   padding: 6px 6px 6px 5px;
-  align-items: flex-start;
+  align-items: stretch;
   justify-content: flex-start;
 }
 
 :root[data-pos="right"] .dock-shell {
   padding: 6px 5px 6px 6px;
-  align-items: flex-end;
+  align-items: stretch;
   justify-content: flex-start;
 }
 
@@ -32,15 +36,88 @@
   padding: 0 !important;
 }
 
+/* Custom Edge Resize Handle (vertical Left / Right full dock — zero Win32 WS_THICKFRAME clipping!) */
+.dock-edge-resize {
+  display: none;
+  position: fixed;
+  top: 8px;
+  bottom: 8px;
+  width: 10px;
+  z-index: 90;
+  cursor: ew-resize;
+  touch-action: none;
+  align-items: center;
+  justify-content: center;
+}
+
+:root[data-pos="left"] .dock-edge-resize {
+  right: 0;
+}
+
+:root[data-pos="right"] .dock-edge-resize {
+  left: 0;
+}
+
+:root[data-orient="vertical"] .dock-shell:not(.is-mini) .dock-edge-resize {
+  display: flex;
+}
+
+.dock-edge-grip {
+  width: 3px;
+  height: 44px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sf) 24%, transparent);
+  opacity: 0;
+  transition: opacity 0.16s ease, background 0.16s ease, height 0.16s ease, width 0.16s ease, box-shadow 0.16s ease;
+}
+
+.dock-shell.edit-active .dock-edge-grip {
+  opacity: 0.75;
+  height: 64px;
+  width: 4px;
+  background: color-mix(in srgb, var(--acc) 75%, transparent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--acc) 55%, transparent);
+}
+
+.dock-edge-resize:hover .dock-edge-grip,
+.dock-edge-resize.dragging .dock-edge-grip {
+  opacity: 1;
+  width: 4px;
+  height: 80px;
+  background: var(--acc);
+  box-shadow: 0 0 14px var(--acc);
+}
+
+.dock-edge-badge {
+  display: none;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--acc);
+  color: #06201a;
+  font: 700 12px/1.2 ui-monospace, Consolas, monospace;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.dock-edge-resize.dragging .dock-edge-badge {
+  display: block;
+}
+
 /* Edit Mode Toolbar */
 .edit-bar {
   display: none;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
-  padding: 6px 12px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
   border-radius: 12px;
   background: var(--cd);
   border: 1px solid var(--acc);
@@ -48,6 +125,7 @@
   font-size: 11.5px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   flex: none;
+  overflow: hidden;
 }
 
 .edit-bar.s {
@@ -57,20 +135,32 @@
 .edit-acts {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex: none;
 }
 
 .sb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
   background: var(--ov);
   color: var(--sf);
   border: 1px solid var(--ov2);
   border-radius: 8px;
-  padding: 4px 10px;
+  padding: 4px 9px;
   font: inherit;
   font-size: 11.5px;
+  line-height: 1.25;
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
+}
+
+:root[data-orient="vertical"] .edit-bar .sb {
+  padding: 4px 7px;
+  font-size: 11px;
 }
 
 .sb:hover {
@@ -97,6 +187,8 @@
   align-items: stretch;
   gap: var(--dk-gap, 8px);
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   padding: var(--dk-pad, 8px);
   border-radius: 22px;
   background: var(--gl);
@@ -106,6 +198,7 @@
   box-shadow: 0 10px 30px #0006;
   --s: 46px;
   transition: opacity 0.1s ease-out;
+  overflow: hidden;
 }
 
 .dock.dock-switching {

@@ -133,7 +133,7 @@ export class GeometrySync {
 
     if (isVert) {
       if (isMini) return 76;
-      return Math.max(210, Math.min(520, S.verticalWidth || 310));
+      return Math.max(220, Math.min(560, S.verticalWidth || 310));
     }
 
     return this.computeHorizontalHeight(S, isMini);
