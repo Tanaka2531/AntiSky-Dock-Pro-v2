@@ -177,9 +177,15 @@ export class AppsWidget implements DockWidget {
       this.hdrEl.textContent = `Ứng dụng · ${runningCount} đang chạy`;
 
       // Fast-path: if only the active window highlight changed, patch `.act` class in-place (zero innerHTML / PNG decode!)
-      const structSig = this.realApps
-        .map((a) => `${a.id}|${a.running ? 1 : 0}|${a.windowCount}|${Boolean(a.iconDataUrl) ? 1 : 0}`)
-        .join(";");
+      const folders = this.store.settings.appFolders || [];
+      const folderSig = folders.map((f) => `${f.id}:${f.name}:${f.apps.length}`).join(",");
+      const structSig =
+        this.realApps
+          .map(
+            (a) =>
+              `${a.id}|${a.running ? 1 : 0}|${a.windowCount}|${a.badgeCount || 0}|${Boolean(a.iconDataUrl) ? 1 : 0}`
+          )
+          .join(";") + `||${folderSig}`;
       if (structSig === this.lastStructureSig && this.rowEl.childElementCount > 0) {
         const nodes = this.rowEl.querySelectorAll<HTMLElement>(".ai.real-app");
         if (nodes.length === this.realApps.length) {
@@ -199,8 +205,28 @@ export class AppsWidget implements DockWidget {
         const inner = a.iconDataUrl
           ? `<img class="app-ico" src="${a.iconDataUrl}" alt="" />`
           : `<span>${esc(a.name.slice(0, 2).toUpperCase())}</span>`;
-        h += `<div class="${cls}" data-i="${i}" data-lbl="${esc(label)}" title="${esc(label)}" draggable="true">${inner}</div>`;
+        const badgeHtml =
+          a.badgeCount && a.badgeCount > 0
+            ? `<span class="app-badge">${a.badgeCount > 99 ? "99+" : a.badgeCount}</span>`
+            : "";
+        h += `<div class="${cls}" data-i="${i}" data-lbl="${esc(label)}" title="${esc(label)}" draggable="true">${inner}${badgeHtml}</div>`;
       });
+
+      if (folders.length > 0) {
+        h += '<div class="sp"></div>';
+        folders.forEach((f) => {
+          const minis = f.apps
+            .slice(0, 4)
+            .map((a) =>
+              a.iconDataUrl
+                ? `<span class="f-mini"><img src="${a.iconDataUrl}" alt="" /></span>`
+                : `<span class="f-mini">${esc(a.name.slice(0, 1).toUpperCase())}</span>`
+            )
+            .join("");
+          h += `<div class="ai app-folder" data-folder-id="${esc(f.id)}" data-lbl="📁 ${esc(f.name)} (${f.apps.length})" title="📁 ${esc(f.name)}">${minis || '<span class="f-mini">📁</span>'}</div>`;
+        });
+      }
+
       h += '<div class="ai" data-i="+" data-lbl="Ghim thêm ứng dụng" title="Ghim thêm ứng dụng" style="background:var(--ov2)">＋</div>';
       this.rowEl.innerHTML = h;
       this.updateOverflow();
@@ -359,6 +385,43 @@ export class AppsWidget implements DockWidget {
     });
   }
 
+  private showFolderPopup(el: HTMLElement, folder: { id: string; name: string; apps: Array<{ name: string; path: string; iconDataUrl?: string | null }> }): void {
+    this.hideTip();
+    let html = `<div class="ctx-hdr">📁 ${esc(folder.name)} (${folder.apps.length})</div>`;
+    if (folder.apps.length === 0) {
+      html += `<div class="ctx-row"><span>Thư mục trống — thêm app trong Cài đặt → Ứng dụng</span></div>`;
+    } else {
+      html += folder.apps
+        .map(
+          (app) =>
+            `<button class="ctx-row" data-ctx-new="${esc(app.path)}">` +
+            `<span>${esc(app.name)}</span>` +
+            `</button>`
+        )
+        .join("");
+    }
+    this.ctxEl.innerHTML = html;
+    this.ctxEl.style.maxHeight = `${Math.max(120, window.innerHeight - 16)}px`;
+    this.ctxEl.style.overflowY = "auto";
+    this.ctxEl.classList.add("s");
+
+    const cw = this.ctxEl.offsetWidth || 220;
+    const ch = Math.min(this.ctxEl.offsetHeight || 160, window.innerHeight - 16);
+    const S = this.store.settings;
+    this.hooks.onContextMenuToggle(true, 0);
+
+    requestAnimationFrame(() => {
+      const r = el.getBoundingClientRect();
+      const left = Math.max(8, Math.min(window.innerWidth - cw - 8, r.left + r.width / 2 - cw / 2));
+      const top =
+        S.pos === "top"
+          ? Math.min(window.innerHeight - ch - 8, r.bottom + 6)
+          : Math.max(8, Math.min(window.innerHeight - ch - 8, r.top - ch - 6));
+      this.ctxEl.style.left = `${left}px`;
+      this.ctxEl.style.top = `${top}px`;
+    });
+  }
+
   private bounce(a: HTMLElement | null): void {
     if (!a) return;
     a.classList.add("bn");
@@ -456,6 +519,11 @@ export class AppsWidget implements DockWidget {
     this.rowEl.addEventListener("click", (e) => {
       const a = (e.target as HTMLElement | null)?.closest<HTMLElement>(".ai");
       if (!a) return;
+      if (a.dataset.folderId) {
+        const folder = (this.store.settings.appFolders || []).find((f) => f.id === a.dataset.folderId);
+        if (folder) this.showFolderPopup(a, folder);
+        return;
+      }
       if (a.dataset.i === "+") {
         if (this.useReal) {
           void broadcastSettings(this.store.settings);

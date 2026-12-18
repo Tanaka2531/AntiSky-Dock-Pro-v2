@@ -1,5 +1,6 @@
 pub mod appbar;
 pub mod audio;
+pub mod audio_viz;
 pub mod autostart;
 pub mod brightness;
 pub mod clipboard;
@@ -12,5 +13,6 @@ pub mod status;
 pub mod sysinfo;
 pub mod taskbar;
 pub mod vibrancy;
+pub mod wallpaper;
 pub mod win_event_hook;
 pub mod windows_tracker;

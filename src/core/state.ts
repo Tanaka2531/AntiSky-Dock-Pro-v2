@@ -41,6 +41,19 @@ export interface VerticalWidgetItem {
   heightPx: number; // explicit height in vertical sidebar (64..340)
 }
 
+export interface AppFolderEntry {
+  id: string;
+  name: string;
+  path: string;
+  iconDataUrl?: string | null;
+}
+
+export interface AppFolder {
+  id: string;
+  name: string;
+  apps: AppFolderEntry[];
+}
+
 export type LayoutPresetId = "minimal" | "pro" | "dashboard";
 
 export interface DockSettings {
@@ -72,6 +85,12 @@ export interface DockSettings {
   wscn: boolean;
   lg: boolean;
   blur: number;
+  dynamicWallpaperAccent: boolean;
+  wallpaperAccentHex?: string;
+  adaptiveGlass: boolean;
+  audioVisualizer: boolean;
+  customCss: string;
+  appFolders: AppFolder[];
   hideTaskbarOnly: boolean;
   replaceTaskbar: boolean;
   pinnedBar: boolean;
@@ -128,6 +147,7 @@ export interface DockAppEntry {
   hwnd: number | null;
   windowCount: number;
   title: string;
+  badgeCount?: number;
   windows?: AppWindowInfo[];
 }
 
@@ -418,6 +438,12 @@ export const DEFAULT_SETTINGS: DockSettings = {
   wscn: true,
   lg: false,
   blur: 20,
+  dynamicWallpaperAccent: false,
+  wallpaperAccentHex: "",
+  adaptiveGlass: false,
+  audioVisualizer: true,
+  customCss: "",
+  appFolders: [],
   hideTaskbarOnly: false,
   replaceTaskbar: false,
   pinnedBar: false,
@@ -492,8 +518,10 @@ export function migrateSettings(raw?: Partial<DockSettings> | null): DockSetting
     merged.autoHideOnSwitch = false;
   }
 
-  merged.verticalWidth = Math.max(200, Math.min(520, Number(merged.verticalWidth) || 310));
+  merged.verticalWidth = Math.max(220, Math.min(560, Number(merged.verticalWidth) || 310));
   merged.rowHeight = Math.max(68, Math.min(150, Number(merged.rowHeight) || 92));
+  if (!Array.isArray(merged.appFolders)) merged.appFolders = [];
+  if (typeof merged.customCss !== "string") merged.customCss = "";
   merged.widgetLayout = normalizeWidgetLayout(raw?.widgetLayout);
   merged.verticalLayout = normalizeVerticalLayout(raw?.verticalLayout);
   return merged;
@@ -643,5 +671,29 @@ export function applyThemeTokens(s: DockSettings): void {
   root.dataset.pos = s.pos;
   root.dataset.orient = isVerticalEdge(s.pos) ? "vertical" : "horizontal";
   root.classList.toggle("lg", s.lg);
+  root.classList.toggle("adaptive-glass", Boolean(s.adaptiveGlass));
   root.style.setProperty("--lb", `${s.blur}px`);
+
+  // Dynamic Wallpaper Accent override
+  if (s.dynamicWallpaperAccent && s.wallpaperAccentHex && /^#[0-9a-f]{6}$/i.test(s.wallpaperAccentHex)) {
+    root.style.setProperty("--acc", s.wallpaperAccentHex);
+  } else {
+    root.style.removeProperty("--acc");
+  }
+
+  // Live Custom CSS injection
+  let styleEl = document.getElementById("antisky-custom-css") as HTMLStyleElement | null;
+  const css = (s.customCss || "").trim();
+  if (css) {
+    if (!styleEl) {
+      styleEl = document.createElement("style");
+      styleEl.id = "antisky-custom-css";
+      document.head.appendChild(styleEl);
+    }
+    if (styleEl.textContent !== css) {
+      styleEl.textContent = css;
+    }
+  } else if (styleEl) {
+    styleEl.remove();
+  }
 }

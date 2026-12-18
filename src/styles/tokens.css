@@ -201,6 +201,110 @@ textarea {
   border-color: color-mix(in srgb, var(--sf) 26%, transparent);
 }
 
+/* Specular Cursor Light on Liquid Glass (tracks --mx, --my on mousemove) */
+:root.lg .dock::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  opacity: var(--spec-op, 0);
+  background: radial-gradient(
+    240px circle at var(--mx, 50%) var(--my, 50%),
+    color-mix(in srgb, var(--acc) 22%, rgba(255, 255, 255, 0.24)),
+    transparent 70%
+  );
+  transition: opacity 0.25s ease;
+}
+
+/* Adaptive Glass (TranslucentTB-style: ultra-clear on desktop, frosted when a window is maximized) */
+:root.adaptive-glass .dock {
+  background: color-mix(in srgb, var(--cd) 30%, transparent);
+  backdrop-filter: blur(calc(var(--lb, 20px) * 0.65)) saturate(1.4);
+  -webkit-backdrop-filter: blur(calc(var(--lb, 20px) * 0.65)) saturate(1.4);
+  transition: background 0.28s ease, backdrop-filter 0.28s ease, border-color 0.28s ease;
+}
+
+:root.adaptive-glass.has-max-win .dock {
+  background: color-mix(in srgb, var(--cd) 86%, transparent);
+  backdrop-filter: blur(calc(var(--lb, 20px) * 1.35)) saturate(1.9);
+  -webkit-backdrop-filter: blur(calc(var(--lb, 20px) * 1.35)) saturate(1.9);
+  border-color: color-mix(in srgb, var(--sf) 24%, transparent);
+}
+
+/* Spring Physics for App Icons, Badges & Folder Stacks */
+.ai {
+  position: relative;
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.16s ease, box-shadow 0.18s ease;
+}
+
+@keyframes springBounce {
+  0% { transform: translateY(0) scale(1); }
+  30% { transform: translateY(-10px) scale(1.12); }
+  58% { transform: translateY(2px) scale(0.96); }
+  78% { transform: translateY(-4px) scale(1.03); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+.ai.bn {
+  animation: springBounce 0.46s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+/* Red Notification Badge on App Icons */
+.app-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: linear-gradient(145deg, #ff4d6d, #e11d48);
+  color: #fff;
+  font: 700 10px/17px system-ui, sans-serif;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(225, 29, 72, 0.65), 0 0 0 1.5px var(--cd);
+  pointer-events: none;
+  z-index: 6;
+}
+
+/* App Folder / Stack 2x2 Mini-Grid Tile */
+.ai.app-folder {
+  display: grid !important;
+  grid-template-columns: repeat(2, 1fr);
+  grid-template-rows: repeat(2, 1fr);
+  gap: 3px;
+  padding: 5px;
+  background: color-mix(in srgb, var(--sf) 11%, var(--pn));
+  border: 1px solid color-mix(in srgb, var(--acc) 35%, var(--ov2));
+}
+
+.ai.app-folder .f-mini {
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--sf);
+}
+
+.ai.app-folder .f-mini img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Live WASAPI Audio Spectrum Bars */
+.eq.live-viz i {
+  animation: none !important;
+  transition: height 0.06s linear;
+}
+
 :root.lg .cb.on {
   background: color-mix(in srgb, var(--acc) 22%, transparent);
   border-color: color-mix(in srgb, var(--acc) 70%, transparent);

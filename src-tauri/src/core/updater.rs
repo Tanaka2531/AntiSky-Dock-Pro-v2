@@ -1,7 +1,7 @@
 use serde::Serialize;
 use std::path::PathBuf;
 use std::process::Command;
-use tauri::AppHandle;
+use tauri::{AppHandle, Emitter};
 
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
@@ -222,12 +222,23 @@ pub fn install_github_update(
     std::fs::create_dir_all(&work_dir)
         .map_err(|e| format!("Không tạo được thư mục tạm cập nhật: {e}"))?;
 
+    let emit_stage = |msg: &str| {
+        let _ = app.emit("update:progress", msg);
+    };
+
+    emit_stage("⬇️ Đang tải từ GitHub...");
     let downloaded = work_dir.join(&safe_name);
     let mut dl_cmd = Command::new("curl.exe");
     dl_cmd.args([
         "-fSL",
+        "--connect-timeout",
+        "15",
         "--max-time",
         "120",
+        "--retry",
+        "2",
+        "--retry-delay",
+        "1",
         "-H",
         "User-Agent: antiSky-Dock-Updater",
         "-o",
@@ -241,7 +252,7 @@ pub fn install_github_update(
         .status()
         .map_err(|e| format!("Lỗi tải gói cập nhật: {e}"))?;
     if !dl_status.success() {
-        return Err("Tải file cập nhật từ GitHub thất bại.".into());
+        return Err("Tải file cập nhật từ GitHub thất bại (timeout hoặc lỗi mạng).".into());
     }
 
     let meta = std::fs::metadata(&downloaded)
@@ -250,27 +261,42 @@ pub fn install_github_update(
         return Err("File cập nhật tải về bị lỗi hoặc không đầy đủ.".into());
     }
 
+    emit_stage("📦 Đang giải nén nhanh...");
     let payload_dir: PathBuf;
     if safe_name.to_ascii_lowercase().ends_with(".zip") {
         let extracted = work_dir.join("extracted");
         std::fs::create_dir_all(&extracted)
             .map_err(|e| format!("Không tạo được thư mục giải nén: {e}"))?;
 
-        let ps_script = format!(
-            "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-            downloaded.to_string_lossy().replace('\'', "''"),
-            extracted.to_string_lossy().replace('\'', "''"),
-        );
-        let mut unzip_cmd = Command::new("powershell.exe");
-        unzip_cmd.args(["-NoProfile", "-NonInteractive", "-Command", &ps_script]);
+        // Fast native Windows tar.exe extraction (~0.1s vs 10-20s for PowerShell Expand-Archive!)
+        let mut tar_cmd = Command::new("tar.exe");
+        tar_cmd.args([
+            "-xf",
+            downloaded.to_string_lossy().as_ref(),
+            "-C",
+            extracted.to_string_lossy().as_ref(),
+        ]);
         #[cfg(target_os = "windows")]
-        unzip_cmd.creation_flags(CREATE_NO_WINDOW);
+        tar_cmd.creation_flags(CREATE_NO_WINDOW);
 
-        let unzip_status = unzip_cmd
-            .status()
-            .map_err(|e| format!("Không giải nén được gói cập nhật: {e}"))?;
-        if !unzip_status.success() {
-            return Err("Giải nén gói cập nhật .zip thất bại.".into());
+        let tar_ok = tar_cmd.status().map(|s| s.success()).unwrap_or(false);
+        if !tar_ok {
+            let ps_script = format!(
+                "$ProgressPreference = 'SilentlyContinue'; Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+                downloaded.to_string_lossy().replace('\'', "''"),
+                extracted.to_string_lossy().replace('\'', "''"),
+            );
+            let mut unzip_cmd = Command::new("powershell.exe");
+            unzip_cmd.args(["-NoProfile", "-NonInteractive", "-Command", &ps_script]);
+            #[cfg(target_os = "windows")]
+            unzip_cmd.creation_flags(CREATE_NO_WINDOW);
+
+            let unzip_status = unzip_cmd
+                .status()
+                .map_err(|e| format!("Không giải nén được gói cập nhật: {e}"))?;
+            if !unzip_status.success() {
+                return Err("Giải nén gói cập nhật .zip thất bại.".into());
+            }
         }
         payload_dir = extracted;
     } else {
@@ -283,6 +309,8 @@ pub fn install_github_update(
             .map_err(|e| format!("Không chuẩn bị được file .exe mới: {e}"))?;
         payload_dir = extracted;
     }
+
+    emit_stage("🚀 Đang áp dụng & khởi động lại...");
 
     let pid = std::process::id();
     let script_path = work_dir.join("apply_update.ps1");
@@ -300,22 +328,20 @@ pub fn install_github_update(
 
     let ps_content = format!(
         "$ErrorActionPreference = 'SilentlyContinue'\r\n\
-        for ($i = 0; $i -lt 50; $i++) {{\r\n\
-          if (-not (Get-Process -Id {pid} -ErrorAction SilentlyContinue)) {{ break }}\r\n\
-          Start-Sleep -Milliseconds 200\r\n\
-        }}\r\n\
+        $ProgressPreference = 'SilentlyContinue'\r\n\
+        Wait-Process -Id {pid} -Timeout 10\r\n\
         Stop-Process -Name 'antisky-watchdog' -Force -ErrorAction SilentlyContinue\r\n\
-        Start-Sleep -Milliseconds 350\r\n\
+        Start-Sleep -Milliseconds 180\r\n\
         for ($try = 0; $try -lt 15; $try++) {{\r\n\
           try {{\r\n\
             Copy-Item -Path '{payload_dir_ps}\\*' -Destination '{install_dir_ps}' -Recurse -Force -ErrorAction Stop\r\n\
             break\r\n\
           }} catch {{\r\n\
-            Start-Sleep -Milliseconds 300\r\n\
+            Start-Sleep -Milliseconds 250\r\n\
           }}\r\n\
         }}\r\n\
         Start-Process -FilePath '{exe_path_ps}' -WorkingDirectory '{install_dir_ps}'\r\n\
-        Start-Sleep -Seconds 2\r\n\
+        Start-Sleep -Seconds 1\r\n\
         Remove-Item -Path '{work_dir_ps}' -Recurse -Force -ErrorAction SilentlyContinue\r\n"
     );
 

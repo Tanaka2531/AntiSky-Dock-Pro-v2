@@ -24,7 +24,31 @@ pub struct DockAppEntry {
     pub hwnd: Option<isize>,
     pub window_count: usize,
     pub title: String,
+    pub badge_count: u32,
     pub windows: Vec<AppWindowInfo>,
+}
+
+/// Extracts unread notification count from common chat/mail/browser window titles
+/// such as `(3) Zalo`, `(12) Discord`, `[4] Slack`, `(99+) Messenger`.
+fn parse_badge_count_from_title(title: &str) -> u32 {
+    let trimmed = title.trim_start();
+    let bytes = trimmed.as_bytes();
+    if bytes.len() < 3 {
+        return 0;
+    }
+    let close = match bytes[0] {
+        b'(' => b')',
+        b'[' => b']',
+        _ => return 0,
+    };
+    if let Some(end) = bytes[1..].iter().position(|&b| b == close) {
+        let inner = &trimmed[1..1 + end];
+        let digits = inner.trim_end_matches('+');
+        if !digits.is_empty() && digits.len() <= 4 && digits.bytes().all(|b| b.is_ascii_digit()) {
+            return digits.parse::<u32>().unwrap_or(0).min(999);
+        }
+    }
+    0
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -482,8 +506,10 @@ pub fn scan_running_windows() -> Vec<DockAppEntry> {
             title: w.title.clone(),
             active: w.active,
         };
+        let badge = parse_badge_count_from_title(&w.title);
         if let Some(entry) = grouped.get_mut(&key) {
             entry.window_count += 1;
+            entry.badge_count = entry.badge_count.saturating_add(badge).min(999);
             entry.windows.push(win_info);
             if w.active {
                 entry.active = true;
@@ -507,6 +533,7 @@ pub fn scan_running_windows() -> Vec<DockAppEntry> {
                     hwnd: Some(w.hwnd),
                     window_count: 1,
                     title: w.title,
+                    badge_count: badge,
                     windows: vec![win_info],
                 },
             );

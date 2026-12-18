@@ -100,6 +100,26 @@ export class NowPlayingWidget implements DockWidget {
     return this.realMedia?.hasSession ? this.realMedia.playing : this.demoPlaying;
   }
 
+  /** Drives the equalizer bars directly from real-time WASAPI Loopback audio spectrum (10 bands, 0..100). */
+  public setAudioSpectrum(bands: number[]): void {
+    const eq = this.el.querySelector<HTMLElement>(".eq");
+    if (!eq) return;
+    const bars = eq.querySelectorAll<HTMLElement>("i");
+    if (!bars.length) return;
+    const peak = bands.reduce((m, v) => (v > m ? v : m), 0);
+    if (peak <= 2) {
+      eq.classList.remove("live-viz");
+      bars.forEach((b) => (b.style.height = ""));
+      return;
+    }
+    eq.classList.add("live-viz");
+    bars.forEach((b, i) => {
+      const idx = Math.min(bands.length - 1, Math.floor((i * bands.length) / bars.length));
+      const pct = Math.max(14, Math.min(100, bands[idx] || 0));
+      b.style.height = `${pct}%`;
+    });
+  }
+
   private resolveCoverUrl(m: MediaState): string | null {
     // Prefer real YouTube video thumbnail whenever playing media matches a YouTube tab
     // (fixes Cốc Cốc / Chrome GSMTC returning browser logo instead of video thumbnail)

@@ -110,6 +110,18 @@ export function setIntellihide(enabled: boolean): Promise<void> {
   return safeInvoke("set_intellihide", { enabled });
 }
 
+export function setAdaptiveGlass(enabled: boolean): Promise<void> {
+  return safeInvoke("set_adaptive_glass", { enabled });
+}
+
+export function setAudioVisualizer(enabled: boolean): Promise<void> {
+  return safeInvoke("set_audio_visualizer", { enabled });
+}
+
+export function getWallpaperAccent(): Promise<string | undefined> {
+  return safeInvoke<string>("get_wallpaper_accent");
+}
+
 export function restoreSystemTaskbar(): Promise<void> {
   return safeInvoke("restore_system_taskbar");
 }

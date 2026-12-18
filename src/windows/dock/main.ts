@@ -34,6 +34,7 @@ import {
   getBrightness,
   getMediaState,
   getSystemStatus,
+  getWallpaperAccent,
   hideTabPreview,
   isTauri,
   listInstalledApps,
@@ -43,6 +44,8 @@ import {
   safeEmit,
   safeListen,
   sendBrowserCommand,
+  setAdaptiveGlass,
+  setAudioVisualizer,
   setDockEcoMode,
   setDockOff,
   setDynamicIsland,
@@ -354,6 +357,9 @@ let lastReplaceState = false;
 let lastThemeSent = "";
 let lastFsAuto = true;
 let lastIntellihide = false;
+let lastAdaptiveGlass = false;
+let lastAudioViz: boolean | null = null;
+let lastWallpaperDyn = false;
 let lastEdgeSent = "";
 let lastLayoutModeSent = "";
 let lastIslandSent: boolean | null = null;
@@ -434,6 +440,22 @@ function applyAll(fromRemote = false): void {
     lastIntellihide = wantIntellihide;
     void setIntellihide(wantIntellihide);
   }
+  const wantAdaptive = Boolean(S.adaptiveGlass) && !S.off;
+  if (wantAdaptive !== lastAdaptiveGlass) {
+    lastAdaptiveGlass = wantAdaptive;
+    void setAdaptiveGlass(wantAdaptive);
+    if (!wantAdaptive) document.documentElement.classList.remove("has-max-win");
+  }
+  const wantViz = Boolean(S.audioVisualizer ?? true) && !S.off;
+  if (wantViz !== lastAudioViz) {
+    lastAudioViz = wantViz;
+    void setAudioVisualizer(wantViz);
+  }
+  if (Boolean(S.dynamicWallpaperAccent) !== lastWallpaperDyn) {
+    lastWallpaperDyn = Boolean(S.dynamicWallpaperAccent);
+    if (lastWallpaperDyn) void refreshWallpaperAccent();
+  }
+  appsWidget.render();
   const wantHideTb = Boolean(S.hideTaskbarOnly || S.pinnedBar) && !S.off;
   if (wantHideTb !== lastHideTbOnly) {
     lastHideTbOnly = wantHideTb;
@@ -463,8 +485,20 @@ function applyAll(fromRemote = false): void {
 }
 
 // 8. DOM Event Bindings
-dock.addEventListener("mouseenter", () => fsm.setLock("mouseInside", true));
-dock.addEventListener("mouseleave", () => fsm.setLock("mouseInside", false));
+dock.addEventListener("mouseenter", () => {
+  fsm.setLock("mouseInside", true);
+  dock.style.setProperty("--spec-op", "1");
+});
+dock.addEventListener("mousemove", (e) => {
+  if (!store.settings.lg) return;
+  const r = dock.getBoundingClientRect();
+  dock.style.setProperty("--mx", `${Math.round(e.clientX - r.left)}px`);
+  dock.style.setProperty("--my", `${Math.round(e.clientY - r.top)}px`);
+});
+dock.addEventListener("mouseleave", () => {
+  fsm.setLock("mouseInside", false);
+  dock.style.setProperty("--spec-op", "0");
+});
 
 dock.addEventListener("click", (e) => {
   const b = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-c]");
@@ -606,7 +640,14 @@ function applyLiveEdgeWidth(nextW: number): void {
 
 edgeResizeEl.addEventListener("pointerdown", (e) => {
   const S = store.settings;
-  if (e.button !== 0 || S.off || S.col || S.layout === "mini" || !isVerticalEdge(S.pos)) {
+  if (
+    e.button !== 0 ||
+    !layoutEngine.isEditMode() ||
+    S.off ||
+    S.col ||
+    S.layout === "mini" ||
+    !isVerticalEdge(S.pos)
+  ) {
     return;
   }
   e.preventDefault();
@@ -764,6 +805,33 @@ void safeListen<boolean>("dock:fullscreen-state", (hidden) => {
 void safeListen<boolean>("dock:overlap-state", (overlapped) => {
   fsm.onOverlapChanged(overlapped);
 });
+
+void safeListen<boolean>("dock:maximized-state", (maximized) => {
+  document.documentElement.classList.toggle("has-max-win", maximized && Boolean(store.settings.adaptiveGlass));
+});
+
+void safeListen<number[]>("audio:spectrum", (bands) => {
+  if (Array.isArray(bands)) {
+    nowPlayingWidget.setAudioSpectrum(bands);
+  }
+});
+
+async function refreshWallpaperAccent(): Promise<void> {
+  if (!isTauri() || !store.settings.dynamicWallpaperAccent) return;
+  const hex = await getWallpaperAccent();
+  if (hex && hex !== store.settings.wallpaperAccentHex) {
+    store.settings.wallpaperAccentHex = hex;
+    applyThemeTokens(store.settings);
+    void broadcastSettings(store.settings);
+    store.schedulePersist();
+  }
+}
+
+window.setInterval(() => {
+  if (store.settings.dynamicWallpaperAccent && !store.settings.off) {
+    void refreshWallpaperAccent();
+  }
+}, 30_000);
 
 void safeListen<{ paths?: string[]; x?: number; y?: number }>("dock:file-drop", (payload) => {
   const paths = Array.isArray(payload.paths) ? payload.paths : [];

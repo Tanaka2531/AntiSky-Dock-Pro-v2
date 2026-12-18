@@ -197,3 +197,96 @@ pub fn is_any_window_overlapping_rect(
 ) -> bool {
     false
 }
+
+/// Adaptive Background detector (TranslucentTB-style): returns `true` if any visible normal app
+/// window is currently maximized on the target monitor.
+#[cfg(target_os = "windows")]
+pub fn is_any_window_maximized_on_monitor(
+    mon_x: i32,
+    mon_y: i32,
+    mon_w: i32,
+    mon_h: i32,
+    dock_hwnd_raw: isize,
+) -> bool {
+    use windows::Win32::Foundation::{BOOL, HWND, LPARAM, RECT};
+    use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+        IsWindowVisible, IsZoomed, GWL_EXSTYLE, WS_EX_TOOLWINDOW,
+    };
+
+    struct Ctx {
+        self_pid: u32,
+        dock_hwnd: isize,
+        mx: i32,
+        my: i32,
+        mw: i32,
+        mh: i32,
+        found: bool,
+    }
+
+    unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let ctx = &mut *(lparam.0 as *mut Ctx);
+        if hwnd.0 as isize == ctx.dock_hwnd
+            || !IsWindowVisible(hwnd).as_bool()
+            || IsIconic(hwnd).as_bool()
+            || !IsZoomed(hwnd).as_bool()
+        {
+            return BOOL(1);
+        }
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 || pid == ctx.self_pid {
+            return BOOL(1);
+        }
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        if (ex & WS_EX_TOOLWINDOW.0) != 0 {
+            return BOOL(1);
+        }
+        let mut cloaked: u32 = 0;
+        let _ = DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAKED,
+            &mut cloaked as *mut u32 as *mut _,
+            std::mem::size_of::<u32>() as u32,
+        );
+        if cloaked != 0 {
+            return BOOL(1);
+        }
+        let mut rc = RECT::default();
+        if GetWindowRect(hwnd, &mut rc).is_ok() {
+            let cx = (rc.left + rc.right) / 2;
+            let cy = (rc.top + rc.bottom) / 2;
+            if cx >= ctx.mx && cx < ctx.mx + ctx.mw && cy >= ctx.my && cy < ctx.my + ctx.mh {
+                ctx.found = true;
+                return BOOL(0);
+            }
+        }
+        BOOL(1)
+    }
+
+    let mut ctx = Ctx {
+        self_pid: std::process::id(),
+        dock_hwnd: dock_hwnd_raw,
+        mx: mon_x,
+        my: mon_y,
+        mw: mon_w,
+        mh: mon_h,
+        found: false,
+    };
+    unsafe {
+        let _ = EnumWindows(Some(enum_proc), LPARAM(&mut ctx as *mut Ctx as isize));
+    }
+    ctx.found
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn is_any_window_maximized_on_monitor(
+    _mon_x: i32,
+    _mon_y: i32,
+    _mon_w: i32,
+    _mon_h: i32,
+    _dock_hwnd_raw: isize,
+) -> bool {
+    false
+}

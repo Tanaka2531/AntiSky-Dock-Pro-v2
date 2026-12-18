@@ -58,7 +58,7 @@
   left: 0;
 }
 
-:root[data-orient="vertical"] .dock-shell:not(.is-mini) .dock-edge-resize {
+:root[data-orient="vertical"] .dock-shell.edit-active:not(.is-mini) .dock-edge-resize {
   display: flex;
 }
 

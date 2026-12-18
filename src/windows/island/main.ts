@@ -311,6 +311,26 @@ void safeListen<TabItem[]>("tabs:sync", (next) => {
   if (media?.hasSession) render();
 });
 
+void safeListen<number[]>("audio:spectrum", (bands) => {
+  if (!Array.isArray(bands) || !bands.length) return;
+  const eq = pill.querySelector<HTMLElement>(".isl-eq");
+  if (!eq) return;
+  const bars = eq.querySelectorAll<HTMLElement>("i");
+  if (!bars.length) return;
+  const peak = bands.reduce((m, v) => (v > m ? v : m), 0);
+  if (peak <= 2) {
+    eq.classList.remove("live-viz");
+    bars.forEach((b) => (b.style.height = ""));
+    return;
+  }
+  eq.classList.add("live-viz");
+  bars.forEach((b, i) => {
+    const idx = Math.min(bands.length - 1, Math.floor((i * bands.length) / bars.length));
+    const px = Math.max(3, Math.round(((bands[idx] || 0) / 100) * 16));
+    b.style.height = `${px}px`;
+  });
+});
+
 void getMediaState().then((m) => {
   if (m) {
     media = m;

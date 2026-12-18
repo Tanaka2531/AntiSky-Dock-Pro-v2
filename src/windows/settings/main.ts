@@ -53,8 +53,10 @@ let macroTypeSelected: MacroType = "app";
 let isInteractingInput = false;
 let updateChecking = false;
 let updateInstalling = false;
+let updateProgressText = "⏳ Đang cài…";
 let updateResult: UpdateCheckResult | null = null;
 let updateError = "";
+let activeFolderId = "";
 
 async function refreshAutostart(): Promise<void> {
   const val = await getAutostart();
@@ -183,10 +185,21 @@ function renderTabBody(): string {
           `<div class="tc${S.th === t[0] ? " on" : ""}" data-th="${t[0]}"><s style="background:${t[2]}"></s><span>${t[1]}</span></div>`
       ).join("") +
       `</div></div>` +
-      `<h3>Kính & Liquid Glass</h3><div class="set-card">` +
-      tg("lg", "Liquid glass (kính mờ viền sáng)") +
+      `<h3>Kính, Hiệu ứng & Liquid Glass</h3><div class="set-card">` +
+      tg("lg", "Liquid glass (kính mờ viền sáng + ánh sáng theo chuột)") +
+      tg("dynamicWallpaperAccent", "🎨 Màu nhấn động tự trích xuất từ hình nền Windows") +
+      tg("adaptiveGlass", "🪟 Adaptive Glass (trong khi ở Desktop, mờ đục khi mở cửa sổ phóng to)") +
+      tg("audioVisualizer", "🎵 Sóng nhạc WASAPI thật theo âm thanh hệ thống") +
       `<div class="rw"><span class="rw-lbl">Độ mờ kính <b class="val-pill" id="l3">${S.blur}px</b></span><input type="range" min="8" max="40" value="${S.blur}" data-r="blur"></div>` +
       tg("dynamicIsland", "✨ Dynamic Island (đảo động trên đỉnh màn hình: icon mặt cười động & sóng nhạc)") +
+      `</div>` +
+      `<h3>Custom CSS & Gói Theme (.json)</h3><div class="set-card pad">` +
+      `<textarea id="custom-css-inp" rows="3" placeholder="/* Dán CSS tùy chỉnh cho Dock, ví dụ: .dock { border-radius: 28px; } */" style="width:100%;resize:vertical;border-radius:8px;padding:7px 9px;background:var(--ov);color:var(--sf);border:1px solid var(--ov2);font:11.5px/1.4 ui-monospace,Consolas,monospace">${esc(S.customCss || "")}</textarea>` +
+      `<div class="rw" style="padding:6px 0 0"><span class="rw-lbl">Áp dụng & chia sẻ Theme</span><span class="rw-acts">` +
+      `<button class="sb on" data-css-save="1">💾 Áp dụng CSS</button>` +
+      `<button class="sb" data-th-exp="1">📤 Xuất Theme</button>` +
+      `<button class="sb" data-th-imp="1">📥 Nhập Theme</button>` +
+      `</span></div>` +
       `</div>` +
       `<h3>Tự động thu gọn khi không sử dụng</h3><div class="set-card">` +
       `<div class="rw"><span class="rw-lbl">Chế độ tự động</span><span class="rw-acts">` +
@@ -245,7 +258,7 @@ function renderTabBody(): string {
       `</div>` +
       `<h3>Cập nhật phần mềm (GitHub Releases)</h3><div class="set-card">` +
       tg("autoCheckUpdate", "Tự động kiểm tra bản mới khi mở Dock") +
-      `<div class="rw"><span class="rw-lbl">Phiên bản: <b>v${esc(updateResult?.currentVersion || "1.6.0")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
+      `<div class="rw"><span class="rw-lbl">Phiên bản: <b>v${esc(updateResult?.currentVersion || "1.7.0")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
       `<span class="rw-acts"><button class="sb${updateChecking ? "" : " on"}" data-upd-chk="1"${updateChecking ? " disabled" : ""}>${updateChecking ? "⏳ Đang kiểm tra…" : "🔍 Kiểm tra"}</button></span></div>` +
       (updateError
         ? `<div class="rw"><span style="color:#ff8f8f">${esc(updateError)}</span></div>`
@@ -254,7 +267,7 @@ function renderTabBody(): string {
         ? `<div class="rw"><span class="rw-lbl">${updateResult.hasUpdate ? "🎉 " : "✅ "}<b>${esc(updateResult.message)}</b></span>` +
           `<span class="rw-acts">` +
           (updateResult.hasUpdate && updateResult.downloadUrl && updateResult.assetName
-            ? `<button class="sb on" data-upd-go="1"${updateInstalling ? " disabled" : ""}>${updateInstalling ? "⏳ Đang cài…" : "⬇️ Cập nhật"}</button>`
+            ? `<button class="sb on" data-upd-go="1"${updateInstalling ? " disabled" : ""}>${updateInstalling ? esc(updateProgressText) : "⬇️ Cập nhật"}</button>`
             : "") +
           `<button class="sb" data-upd-open="1">🌐 Release</button></span></div>` +
           (updateResult.hasUpdate && updateResult.notes
@@ -325,15 +338,34 @@ function renderTabBody(): string {
     );
   }
 
+  const folders = S.appFolders || [];
   return (
-    `<h3>Ghim ứng dụng từ Start Menu</h3>` +
+    `<h3>📁 Thư mục ứng dụng (App Stacks) trên Dock</h3>` +
+    `<div class="set-card pad">` +
+    `<div class="rw" style="padding:0 0 8px"><input id="fld-name" placeholder="Tên thư mục mới (vd: Dev, Office, Game…)" style="flex:1;min-width:0;border-radius:8px;padding:6px 9px;background:var(--ov);color:var(--sf);border:1px solid var(--ov2);font:inherit;font-size:12px" /><button class="sb on" data-fld-add="1">＋ Tạo thư mục</button></div>` +
+    (folders.length > 0
+      ? `<div class="sn" style="gap:6px;flex-wrap:wrap;display:flex">` +
+        folders
+          .map(
+            (f) =>
+              `<button class="sb${activeFolderId === f.id ? " on" : ""}" data-fld-sel="${esc(f.id)}">📁 ${esc(f.name)} (${f.apps.length})</button>` +
+              `<button class="sb" data-fld-del="${esc(f.id)}" title="Xóa thư mục">×</button>`
+          )
+          .join("") +
+        `</div>` +
+        (activeFolderId
+          ? `<div class="th" style="margin-top:6px">Đang chọn thư mục — bấm vào bất kỳ ứng dụng nào bên dưới để <b>thêm vào thư mục</b> (bấm lại tên thư mục để bỏ chọn).</div>`
+          : "")
+      : `<div class="th">Tạo thư mục để gom nhiều app vào 1 icon lưới 2×2 gọn gàng trên Dock.</div>`) +
+    `</div>` +
+    `<h3>${activeFolderId ? "Chọn ứng dụng thêm vào thư mục" : "Ghim ứng dụng từ Start Menu"}</h3>` +
     `<div class="set-card pad">` +
     `<div class="ap-search-wrap">` +
     `<input class="ap-search" id="ap-q" placeholder="Tìm ứng dụng để ghim lên Dock… (Ctrl+F)" value="${esc(appQuery)}" autocomplete="off" />` +
     `<span class="ap-count" id="ap-cnt"></span>` +
     `<button type="button" class="ap-clr" id="ap-clr" data-ap-clr="1" title="Xóa từ khóa" style="display:${appQuery ? "grid" : "none"}">×</button>` +
     `</div>` +
-    `<div class="ap-grid" id="ap-grid" style="max-height: 410px"></div>` +
+    `<div class="ap-grid" id="ap-grid" style="max-height: 330px"></div>` +
     `</div>`
   );
 }
@@ -351,7 +383,7 @@ function drawS(resetScroll = false): void {
       ([id, ico, label]) =>
         `<button class="set-tab${activeTab === id ? " on" : ""}" data-tab="${id}">${ico}<span>${label}</span></button>`
     ).join("") +
-    `<div class="set-ver">v${esc(updateResult?.currentVersion || "1.5.1")}</div>` +
+    `<div class="set-ver">v${esc(updateResult?.currentVersion || "1.7.0")}</div>` +
     `</aside>` +
     `<div class="set-body">${renderTabBody()}</div>` +
     `</div>`;
@@ -424,9 +456,99 @@ cd.addEventListener("click", (e) => {
   }
 
   const t = target?.closest<HTMLElement>(
-    "[data-l],[data-th],[data-pos],[data-wm],[data-mon],[data-ah],[data-t],[data-nt],[data-sc],[data-sv],[data-rtb],[data-pin],[data-sc-vis],[data-sc-del],[data-add-macro],[data-as],[data-ln],[data-exp],[data-imp],[data-ed-go],[data-ed-rst],[data-logs],[data-sreset],[data-upd-chk],[data-upd-go],[data-upd-open]"
+    "[data-l],[data-th],[data-pos],[data-wm],[data-mon],[data-ah],[data-t],[data-nt],[data-sc],[data-sv],[data-rtb],[data-pin],[data-sc-vis],[data-sc-del],[data-add-macro],[data-as],[data-ln],[data-exp],[data-imp],[data-ed-go],[data-ed-rst],[data-logs],[data-sreset],[data-upd-chk],[data-upd-go],[data-upd-open],[data-css-save],[data-th-exp],[data-th-imp],[data-fld-add],[data-fld-sel],[data-fld-del]"
   );
   if (!t) return;
+
+  if (t.dataset.cssSave) {
+    const cssVal = document.querySelector<HTMLTextAreaElement>("#custom-css-inp")?.value || "";
+    S.customCss = cssVal;
+    applyThemeTokens(S);
+    void safeEmit("settings:update", { customCss: cssVal });
+    void pushNotification({ title: "🎨 Đã áp dụng Custom CSS", body: "Giao diện Dock đã cập nhật" }, S.pos);
+    return;
+  }
+
+  if (t.dataset.thExp) {
+    const themePack = {
+      name: `antiSky-theme-${S.th}`,
+      th: S.th,
+      lg: S.lg,
+      blur: S.blur,
+      dynamicWallpaperAccent: S.dynamicWallpaperAccent,
+      adaptiveGlass: S.adaptiveGlass,
+      customCss: S.customCss || "",
+    };
+    const blob = new Blob([JSON.stringify(themePack, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `${themePack.name}.theme.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    void pushNotification({ title: "📤 Đã xuất gói Theme", body: `${themePack.name}.theme.json` }, S.pos);
+    return;
+  }
+
+  if (t.dataset.thImp) {
+    const fi = document.createElement("input");
+    fi.type = "file";
+    fi.accept = ".json";
+    fi.onchange = () => {
+      const f = fi.files?.[0];
+      if (!f) return;
+      void f.text().then((txt) => {
+        try {
+          const parsed = JSON.parse(txt) as Partial<DockSettings>;
+          const patch: Partial<DockSettings> = {};
+          if (parsed.th) patch.th = parsed.th;
+          if (typeof parsed.lg === "boolean") patch.lg = parsed.lg;
+          if (typeof parsed.blur === "number") patch.blur = parsed.blur;
+          if (typeof parsed.dynamicWallpaperAccent === "boolean")
+            patch.dynamicWallpaperAccent = parsed.dynamicWallpaperAccent;
+          if (typeof parsed.adaptiveGlass === "boolean") patch.adaptiveGlass = parsed.adaptiveGlass;
+          if (typeof parsed.customCss === "string") patch.customCss = parsed.customCss;
+          Object.assign(S, patch);
+          applyThemeTokens(S);
+          drawS();
+          void safeEmit("settings:update", patch);
+          void pushNotification({ title: "📥 Đã nhập gói Theme", body: f.name }, S.pos);
+        } catch {
+          void pushNotification({ title: "⚠️ Lỗi nhập Theme", body: "File JSON không hợp lệ" }, S.pos);
+        }
+      });
+    };
+    fi.click();
+    return;
+  }
+
+  if (t.dataset.fldAdd) {
+    const inp = document.querySelector<HTMLInputElement>("#fld-name");
+    const name = inp?.value.trim() || "";
+    if (!name) return;
+    const nextFolders = [...(S.appFolders || [])];
+    const id = `fld_${Date.now()}`;
+    nextFolders.push({ id, name, apps: [] });
+    S.appFolders = nextFolders;
+    activeFolderId = id;
+    drawS();
+    void safeEmit("settings:update", { appFolders: nextFolders });
+    return;
+  }
+
+  if (t.dataset.fldSel) {
+    activeFolderId = activeFolderId === t.dataset.fldSel ? "" : t.dataset.fldSel;
+    drawS();
+    return;
+  }
+
+  if (t.dataset.fldDel) {
+    const nextFolders = (S.appFolders || []).filter((f) => f.id !== t.dataset.fldDel);
+    if (activeFolderId === t.dataset.fldDel) activeFolderId = "";
+    S.appFolders = nextFolders;
+    drawS();
+    void safeEmit("settings:update", { appFolders: nextFolders });
+    return;
+  }
 
   if (t.dataset.updChk) {
     if (updateChecking) return;
@@ -594,6 +716,29 @@ cd.addEventListener("click", (e) => {
     const filtered = getFilteredApps();
     const chosen = filtered[Number(t.dataset.pin)];
     if (chosen) {
+      if (activeFolderId) {
+        const nextFolders = (S.appFolders || []).map((f) => {
+          if (f.id !== activeFolderId) return f;
+          if (f.apps.some((a) => a.path.toLowerCase() === chosen.path.toLowerCase())) return f;
+          return {
+            ...f,
+            apps: [
+              ...f.apps,
+              {
+                id: chosen.path.toLowerCase(),
+                name: chosen.name,
+                path: chosen.path,
+                iconDataUrl: chosen.iconDataUrl,
+              },
+            ],
+          };
+        });
+        S.appFolders = nextFolders;
+        drawS();
+        void safeEmit("settings:update", { appFolders: nextFolders });
+        void pushNotification({ title: "📁 Đã thêm vào thư mục", body: chosen.name }, S.pos);
+        return;
+      }
       void pinApp(chosen.name, chosen.path);
       void pushNotification({ title: "📌 Đã ghim lên Dock", body: chosen.name }, S.pos);
     }
@@ -751,6 +896,13 @@ void safeListen("settings:focus-apps", () => {
   drawS();
   if (!installedApps.length) void refreshInstalledApps();
   document.querySelector<HTMLInputElement>("#ap-q")?.focus();
+});
+
+void safeListen<string>("update:progress", (stage) => {
+  if (stage) {
+    updateProgressText = stage;
+    if (activeTab === "system") drawS();
+  }
 });
 
 drawS();

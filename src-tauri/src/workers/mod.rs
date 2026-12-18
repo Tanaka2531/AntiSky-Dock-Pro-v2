@@ -1,7 +1,7 @@
 use crate::core::logger::{log_error, log_info};
 use crate::core::state::{
     get_last_dock_geo, is_dock_off, is_eco_mode, reset_last_dock_geo, ACTIVE_MONITOR_IDX,
-    DOCK_IS_LOCKED, DYNAMIC_ISLAND_ON, FULLSCREEN_AUTO_HIDE, INTELLIHIDE_ON,
+    ADAPTIVE_GLASS_ON, DOCK_IS_LOCKED, DYNAMIC_ISLAND_ON, FULLSCREEN_AUTO_HIDE, INTELLIHIDE_ON,
 };
 use crate::core::window_manager::{enforce_z_order, get_monitor_metrics_by_index};
 use crate::storage::pinned::load_pinned_apps;
@@ -72,6 +72,7 @@ pub fn merge_running_and_pinned() -> Vec<DockAppEntry> {
             hwnd: None,
             window_count: 0,
             title: p.name.clone(),
+            badge_count: 0,
             windows: Vec::new(),
         });
     }
@@ -205,7 +206,12 @@ pub fn spawn_all_workers(app: AppHandle) {
             let apps = merge_running_and_pinned();
             let sig: String = apps
                 .iter()
-                .map(|a| format!("{}|{}|{}|{};", a.id, a.running as u8, a.active as u8, a.window_count))
+                .map(|a| {
+                    format!(
+                        "{}|{}|{}|{}|{};",
+                        a.id, a.running as u8, a.active as u8, a.window_count, a.badge_count
+                    )
+                })
                 .collect();
             if sig != last_sig {
                 last_sig = sig;
@@ -313,11 +319,12 @@ pub fn spawn_all_workers(app: AppHandle) {
         });
     }
 
-    // 5. Fullscreen, Intellihide Overlap, Display/DPI Change & Taskbar Eliminator Guard
+    // 5. Fullscreen, Intellihide Overlap, Adaptive Glass, Display/DPI Change & Taskbar Eliminator Guard
     {
         let app = app.clone();
         let mut hidden_for_fs = false;
         let mut last_overlapped = false;
+        let mut last_maximized = false;
         let mut last_mon_sig: (i32, i32, i32, i32, i32) = (0, 0, 0, 0, 0);
         spawn_safe_loop("fullscreen", move || {
             // Built-in Taskbar Eliminator Guard: if user enabled hide taskbar in antiSky Dock,
@@ -371,6 +378,22 @@ pub fn spawn_all_workers(app: AppHandle) {
                 let _ = app.emit("dock:overlap-state", false);
             }
 
+            if !is_dock_off() && ADAPTIVE_GLASS_ON.load(Ordering::SeqCst) {
+                if let Some(dock) = app.get_webview_window("dock") {
+                    let dock_hwnd = dock.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+                    let maximized = win::fullscreen::is_any_window_maximized_on_monitor(
+                        m.x, m.y, m.w, m.h, dock_hwnd,
+                    );
+                    if maximized != last_maximized {
+                        last_maximized = maximized;
+                        let _ = app.emit("dock:maximized-state", maximized);
+                    }
+                }
+            } else if last_maximized {
+                last_maximized = false;
+                let _ = app.emit("dock:maximized-state", false);
+            }
+
             if !FULLSCREEN_AUTO_HIDE.load(Ordering::SeqCst) || is_dock_off() {
                 if hidden_for_fs {
                     hidden_for_fs = false;
@@ -414,5 +437,18 @@ pub fn spawn_all_workers(app: AppHandle) {
 
             Duration::from_millis(500)
         });
+    }
+
+    // 6. Real-time WASAPI Loopback Audio Spectrum Visualizer
+    {
+        let app = app.clone();
+        std::thread::Builder::new()
+            .name("worker-audio-viz".into())
+            .spawn(move || {
+                let _ = catch_unwind(AssertUnwindSafe(|| {
+                    win::audio_viz::run_audio_visualizer_loop(app);
+                }));
+            })
+            .ok();
     }
 }
