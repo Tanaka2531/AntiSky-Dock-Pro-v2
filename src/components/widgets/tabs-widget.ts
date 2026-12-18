@@ -21,6 +21,8 @@ export class TabsWidget implements DockWidget {
   private tabsByClient = new Map<number, { browser: string; tabs: TabItem[] }>();
   private hdrEl: HTMLElement;
   private stripEl: HTMLElement;
+  private previewTimer = 0;
+  private lastCycleAt = 0;
 
   constructor(
     private readonly store: AppStore,
@@ -32,21 +34,6 @@ export class TabsWidget implements DockWidget {
     this.el.innerHTML = `<div class="th">Chrome</div><div class="strip"></div>`;
     this.hdrEl = this.el.querySelector(".th")!;
     this.stripEl = this.el.querySelector(".strip")!;
-
-    this.stripEl.addEventListener(
-      "wheel",
-      (e) => {
-        // Shift+Wheel (or wheel on horizontal strip without overflow) cycles browser tabs directly!
-        const canVertScroll = this.stripEl.scrollHeight > this.stripEl.clientHeight + 2;
-        if (e.shiftKey || !canVertScroll) {
-          if (this.tabs.length > 1) {
-            e.preventDefault();
-            this.cycleTab(e.deltaY > 0 ? 1 : -1);
-          }
-        }
-      },
-      { passive: false }
-    );
 
     this.bindEvents();
     sortable(
@@ -208,18 +195,36 @@ export class TabsWidget implements DockWidget {
   private bindEvents(): void {
     this.stripEl.addEventListener("mouseover", (e) => {
       const t = (e.target as HTMLElement | null)?.closest<HTMLElement>(".tb");
-      if (t) this.triggerPreview(t);
+      window.clearTimeout(this.previewTimer);
+      if (t) {
+        // 220ms dwell delay prevents preview window churn while smoothly scrolling the tab list
+        this.previewTimer = window.setTimeout(() => this.triggerPreview(t), 220);
+      }
     });
 
-    this.stripEl.addEventListener("mouseleave", () => void hideTabPreview());
+    this.stripEl.addEventListener("mouseleave", () => {
+      window.clearTimeout(this.previewTimer);
+      void hideTabPreview();
+    });
 
     this.stripEl.addEventListener(
       "wheel",
       (e) => {
-        if (this.stripEl.scrollWidth > this.stripEl.clientWidth) {
+        window.clearTimeout(this.previewTimer);
+        void hideTabPreview();
+        // Shift+Wheel cycles browser tabs with 140ms throttle; normal wheel scrolls smoothly without stutter!
+        if (e.shiftKey && this.tabs.length > 1) {
+          e.preventDefault();
+          const now = Date.now();
+          if (now - this.lastCycleAt > 140) {
+            this.lastCycleAt = now;
+            this.cycleTab(e.deltaY > 0 ? 1 : -1);
+          }
+          return;
+        }
+        if (this.stripEl.scrollWidth > this.stripEl.clientWidth + 2) {
           e.preventDefault();
           this.stripEl.scrollLeft += e.deltaY + e.deltaX;
-          void hideTabPreview();
         }
       },
       { passive: false }

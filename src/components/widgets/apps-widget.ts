@@ -58,6 +58,17 @@ export class AppsWidget implements DockWidget {
   private springFolderId: string | null = null;
   private springFolderTimer = 0;
   private activeFolderPopupId: string | null = null;
+  private ptrDrag: {
+    pointerId: number;
+    dragIdx: number;
+    tile: HTMLElement;
+    startX: number;
+    startY: number;
+    active: boolean;
+    ghost: HTMLElement | null;
+    mergeTarget: HTMLElement | null;
+  } | null = null;
+  private suppressNextClick = false;
 
   constructor(
     private readonly store: AppStore,
@@ -72,22 +83,7 @@ export class AppsWidget implements DockWidget {
 
     this.bindEvents();
     if (this.useReal) {
-      sortable(
-        this.rowEl,
-        ".ai.real-app",
-        this.realApps,
-        () => {
-          this.lastStructureSig = "";
-          this.render();
-          const pinnedIds = this.realApps.filter((a) => a.pinned).map((a) => a.id);
-          if (pinnedIds.length > 1) {
-            void reorderPinnedApps(pinnedIds);
-          }
-        },
-        undefined,
-        () => this.scheduleMag(null),
-        (dragIdx, targetEl) => this.handleAppMerge(dragIdx, targetEl)
-      );
+      this.bindPointerAppDrag();
     } else {
       sortable(this.rowEl, ".ai", this.demoApps, () => this.render(), undefined, () =>
         this.scheduleMag(null)
@@ -150,6 +146,101 @@ export class AppsWidget implements DockWidget {
         this.store.settings.pos
       );
     }, 300);
+  }
+
+  /**
+   * Reliable Pointer-Events Drag-to-Group & Reorder for Tauri v2 WebView2
+   * (avoids HTML5 drag-drop interception by native OLE file drop!).
+   * Drop an app icon directly onto another app icon -> creates a Folder Stack!
+   * Drop an app icon onto an existing Folder Stack -> adds app to that Folder!
+   */
+  private bindPointerAppDrag(): void {
+    const clearMergeTarget = () => {
+      if (this.ptrDrag?.mergeTarget) {
+        this.ptrDrag.mergeTarget.classList.remove("merge-target");
+        this.ptrDrag.mergeTarget = null;
+      }
+    };
+
+    this.rowEl.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || this.el.closest(".dock-grid.edit-mode")) return;
+      const tile = (e.target as HTMLElement | null)?.closest<HTMLElement>(".ai.real-app");
+      if (!tile || tile.dataset.i === undefined || tile.dataset.i === "+") return;
+      const dragIdx = Number(tile.dataset.i);
+      if (!this.realApps[dragIdx]) return;
+      this.ptrDrag = {
+        pointerId: e.pointerId,
+        dragIdx,
+        tile,
+        startX: e.clientX,
+        startY: e.clientY,
+        active: false,
+        ghost: null,
+        mergeTarget: null,
+      };
+    });
+
+    window.addEventListener("pointermove", (e) => {
+      const st = this.ptrDrag;
+      if (!st || e.pointerId !== st.pointerId) return;
+      if (!st.active) {
+        if (Math.hypot(e.clientX - st.startX, e.clientY - st.startY) < 7) return;
+        st.active = true;
+        this.hideTip();
+        this.scheduleMag(null);
+        st.tile.classList.add("dg");
+        const app = this.realApps[st.dragIdx];
+        const ghost = document.createElement("div");
+        ghost.className = "drag-ghost";
+        ghost.textContent = `📁 ${app?.name || "App"}`;
+        ghost.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0) translate(-50%, -50%)`;
+        document.body.appendChild(ghost);
+        st.ghost = ghost;
+      }
+
+      if (st.ghost) {
+        st.ghost.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0) translate(-50%, -50%)`;
+        st.ghost.style.display = "none";
+      }
+      const under = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+      if (st.ghost) st.ghost.style.display = "";
+
+      const targetTile = under?.closest<HTMLElement>(".ai.real-app, .ai.app-folder") ?? null;
+      if (targetTile && targetTile !== st.tile && targetTile.dataset.i !== "+") {
+        if (st.mergeTarget !== targetTile) {
+          clearMergeTarget();
+          st.mergeTarget = targetTile;
+          targetTile.classList.add("merge-target");
+        }
+      } else {
+        clearMergeTarget();
+      }
+    });
+
+    const finishDrag = (e: PointerEvent) => {
+      const st = this.ptrDrag;
+      if (!st || e.pointerId !== st.pointerId) return;
+      this.ptrDrag = null;
+      const wasActive = st.active;
+      const target = st.mergeTarget;
+      const fromIdx = st.dragIdx;
+      st.tile.classList.remove("dg");
+      if (target) target.classList.remove("merge-target");
+      st.ghost?.remove();
+
+      if (!wasActive) return;
+      this.suppressNextClick = true;
+      window.setTimeout(() => {
+        this.suppressNextClick = false;
+      }, 120);
+
+      if (target) {
+        this.handleAppMerge(fromIdx, target);
+      }
+    };
+
+    window.addEventListener("pointerup", finishDrag);
+    window.addEventListener("pointercancel", finishDrag);
   }
 
   /** Smartphone-style drag-to-group: drop app A onto app B (creates folder) or onto existing folder (adds app). */
@@ -300,7 +391,7 @@ export class AppsWidget implements DockWidget {
           a.badgeCount && a.badgeCount > 0
             ? `<span class="app-badge">${a.badgeCount > 99 ? "99+" : a.badgeCount}</span>`
             : "";
-        h += `<div class="${cls}" data-i="${i}" data-lbl="${esc(label)}" title="${esc(label)}" draggable="true">${inner}${badgeHtml}</div>`;
+        h += `<div class="${cls}" data-i="${i}" data-lbl="${esc(label)}" title="${esc(label)}">${inner}${badgeHtml}</div>`;
       });
 
       if (folders.length > 0) {
@@ -658,6 +749,11 @@ export class AppsWidget implements DockWidget {
     });
 
     this.rowEl.addEventListener("click", (e) => {
+      if (this.suppressNextClick) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       const a = (e.target as HTMLElement | null)?.closest<HTMLElement>(".ai");
       if (!a) return;
       if (a.dataset.folderId) {

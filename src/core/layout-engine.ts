@@ -303,6 +303,7 @@ export class LayoutEngine {
     if (isVert) {
       // Strictly use independent Vertical Profile (`verticalLayout`) — NEVER reads or mutates horizontal grid!
       const orderedVert = [...S.verticalLayout].sort((a, b) => a.order - b.order);
+      const targetOrder: HTMLElement[] = [];
       for (const vItem of orderedVert) {
         const el = widgetElements.get(vItem.id);
         if (!el) continue;
@@ -323,7 +324,20 @@ export class LayoutEngine {
             el.style.minHeight = `${vItem.heightPx || 92}px`;
           }
         }
-        this.gridEl.appendChild(el);
+        targetOrder.push(el);
+      }
+      // CRITICAL: Only reorder/appendChild when DOM order actually changed — re-appending an already-mounted
+      // widget reloads embedded iframes (like YouTube in MediaCharWidget)!
+      const currentCards = [...this.gridEl.children].filter((c) =>
+        c.classList.contains("widget-card")
+      );
+      const orderMatches =
+        currentCards.length === targetOrder.length &&
+        currentCards.every((c, idx) => c === targetOrder[idx]);
+      if (!orderMatches) {
+        for (const el of targetOrder) {
+          this.gridEl.appendChild(el);
+        }
       }
     } else {
       // Strictly use independent Horizontal 12-col Profile (`widgetLayout`)
