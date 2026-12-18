@@ -287,6 +287,7 @@ pub fn run() {
             commands::dock::set_hide_taskbar_only,
             commands::dock::set_replace_taskbar,
             commands::dock::set_fullscreen_auto_hide,
+            commands::dock::set_intellihide,
             commands::dock::restore_system_taskbar,
             commands::apps::get_dock_apps,
             commands::apps::activate_app,
@@ -295,6 +296,7 @@ pub fn run() {
             commands::apps::reorder_pinned_apps,
             commands::apps::list_installed_apps,
             commands::apps::close_app_window,
+            commands::apps::open_files_with_app,
             commands::media::get_media_state,
             commands::media::media_control,
             commands::media::get_audio_state,
@@ -331,6 +333,7 @@ pub fn run() {
             commands::windows::toggle_launcher_window,
             commands::windows::toggle_calendar_window,
             commands::windows::show_tab_preview,
+            commands::windows::show_window_preview,
             commands::windows::hide_tab_preview,
             commands::windows::show_app_context_popup,
             commands::windows::push_notification,
@@ -350,39 +353,36 @@ pub fn run() {
         }
         RunEvent::WindowEvent {
             label,
-            event: tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }),
+            event: tauri::WindowEvent::ScaleFactorChanged { .. },
             ..
         } if label == "dock" => {
-            let app_c = _app_handle.clone();
-            tauri::async_runtime::spawn(async move {
-                for p in paths {
-                    let ext = p
-                        .extension()
-                        .and_then(|s| s.to_str())
-                        .map(|s| s.to_ascii_lowercase())
-                        .unwrap_or_default();
-                    if ext == "exe" || ext == "lnk" {
-                        let name = p
-                            .file_stem()
-                            .and_then(|s| s.to_str())
-                            .unwrap_or("App")
-                            .to_string();
-                        let path_str = p.to_string_lossy().to_string();
-                        if commands::apps::pin_app(app_c.clone(), name.clone(), path_str)
-                            .await
-                            .is_ok()
-                        {
-                            let _ = app_c.emit(
-                                "app:ctx-toast",
-                                serde_json::json!({
-                                    "title": "📌 Đã ghim lên Dock",
-                                    "body": name
-                                }),
-                            );
-                        }
-                    }
-                }
-            });
+            core::state::reset_last_dock_geo();
+            let _ = _app_handle.emit("dock:reposition", ());
+        }
+        RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }),
+            ..
+        } if label == "dock" => {
+            let scale = _app_handle
+                .get_webview_window("dock")
+                .and_then(|w| w.scale_factor().ok())
+                .unwrap_or(1.0)
+                .max(0.5);
+            let lx = position.x / scale;
+            let ly = position.y / scale;
+            let path_strings: Vec<String> = paths
+                .iter()
+                .map(|p| p.to_string_lossy().to_string())
+                .collect();
+            let _ = _app_handle.emit(
+                "dock:file-drop",
+                serde_json::json!({
+                    "paths": path_strings,
+                    "x": lx,
+                    "y": ly,
+                }),
+            );
         }
         RunEvent::WindowEvent {
             label,

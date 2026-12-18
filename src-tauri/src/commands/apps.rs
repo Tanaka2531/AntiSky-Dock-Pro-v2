@@ -107,3 +107,12 @@ pub async fn close_app_window(hwnd: isize) -> Result<(), String> {
         .await
         .map_err(|e| e.to_string())?
 }
+
+#[tauri::command]
+pub async fn open_files_with_app(app_path: String, files: Vec<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        win::windows_tracker::open_files_with_app(&app_path, &files)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}

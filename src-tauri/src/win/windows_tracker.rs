@@ -102,37 +102,21 @@ pub fn extract_icon_data_url(path: &str) -> Option<String> {
 }
 
 #[cfg(target_os = "windows")]
-fn extract_icon_uncached(path: &str) -> Option<String> {
+fn hicon_to_png_data_url(hicon: windows::Win32::UI::WindowsAndMessaging::HICON) -> Option<String> {
     use base64::Engine;
-    use std::ffi::OsStr;
-    use std::os::windows::ffi::OsStrExt;
-    use windows::core::PCWSTR;
     use windows::Win32::Graphics::Gdi::{
         CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC,
         BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HGDIOBJ,
     };
-    use windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES;
-    use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};
-    use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO};
+    use windows::Win32::UI::WindowsAndMessaging::{GetIconInfo, ICONINFO};
 
-    let wide: Vec<u16> = OsStr::new(path).encode_wide().chain(Some(0)).collect();
-    let mut sfi = SHFILEINFOW::default();
+    if hicon.0.is_null() {
+        return None;
+    }
 
     unsafe {
-        let ok = SHGetFileInfoW(
-            PCWSTR(wide.as_ptr()),
-            FILE_FLAGS_AND_ATTRIBUTES(0),
-            Some(&mut sfi),
-            std::mem::size_of::<SHFILEINFOW>() as u32,
-            SHGFI_ICON | SHGFI_LARGEICON,
-        );
-        if ok == 0 || sfi.hIcon.0.is_null() {
-            return None;
-        }
-
         let mut icon_info = ICONINFO::default();
-        if GetIconInfo(sfi.hIcon, &mut icon_info).is_err() {
-            let _ = DestroyIcon(sfi.hIcon);
+        if GetIconInfo(hicon, &mut icon_info).is_err() {
             return None;
         }
 
@@ -179,7 +163,6 @@ fn extract_icon_uncached(path: &str) -> Option<String> {
                 let _ = ReleaseDC(None, screen_dc);
 
                 if lines > 0 {
-                    // Convert BGRA -> RGBA and check if alpha channel is all-zero (legacy icons)
                     let mut has_alpha = false;
                     for px in pixels.chunks_exact_mut(4) {
                         px.swap(0, 2);
@@ -218,9 +201,115 @@ fn extract_icon_uncached(path: &str) -> Option<String> {
         if !hbm_mask.0.is_null() {
             let _ = DeleteObject(HGDIOBJ(hbm_mask.0));
         }
+        out
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn extract_icon_uncached(path: &str) -> Option<String> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::PCWSTR;
+    use windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES;
+    use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};
+    use windows::Win32::UI::WindowsAndMessaging::DestroyIcon;
+
+    let wide: Vec<u16> = OsStr::new(path).encode_wide().chain(Some(0)).collect();
+    let mut sfi = SHFILEINFOW::default();
+
+    unsafe {
+        let ok = SHGetFileInfoW(
+            PCWSTR(wide.as_ptr()),
+            FILE_FLAGS_AND_ATTRIBUTES(0),
+            Some(&mut sfi),
+            std::mem::size_of::<SHFILEINFOW>() as u32,
+            SHGFI_ICON | SHGFI_LARGEICON,
+        );
+        if ok == 0 || sfi.hIcon.0.is_null() {
+            return None;
+        }
+        let out = hicon_to_png_data_url(sfi.hIcon);
         let _ = DestroyIcon(sfi.hIcon);
         out
     }
+}
+
+/// Extracts a crisp window-specific icon (fixes UWP/Store apps hosted in `ApplicationFrameHost.exe`
+/// and Electron/PWA apps that override their window HICON), falling back to executable icon cache.
+#[cfg(target_os = "windows")]
+pub fn extract_icon_for_window(hwnd_raw: isize, path: &str, title: &str) -> Option<String> {
+    let lower_path = path.to_ascii_lowercase();
+    let is_uwp_host = lower_path.ends_with("\\applicationframehost.exe");
+    let cache_key = if is_uwp_host {
+        format!("uwp::{}", title.to_ascii_lowercase())
+    } else {
+        lower_path.clone()
+    };
+
+    if let Ok(cache) = icon_cache().lock() {
+        if let Some(cached) = cache.get(&cache_key) {
+            if cached.is_some() {
+                return cached.clone();
+            }
+        }
+    }
+
+    // Try WM_GETICON / GCLP_HICON first for UWP apps or when exe icon isn't cached yet
+    let mut result: Option<String> = None;
+    if is_uwp_host {
+        use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetClassLongPtrW, SendMessageTimeoutW, GCLP_HICON, HICON, ICON_BIG, ICON_SMALL2,
+            SMTO_ABORTIFHUNG, WM_GETICON,
+        };
+        let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
+        unsafe {
+            let mut res: usize = 0;
+            let _ = SendMessageTimeoutW(
+                hwnd,
+                WM_GETICON,
+                WPARAM(ICON_BIG as usize),
+                LPARAM(0),
+                SMTO_ABORTIFHUNG,
+                80,
+                Some(&mut res),
+            );
+            if res == 0 {
+                let _ = SendMessageTimeoutW(
+                    hwnd,
+                    WM_GETICON,
+                    WPARAM(ICON_SMALL2 as usize),
+                    LPARAM(0),
+                    SMTO_ABORTIFHUNG,
+                    80,
+                    Some(&mut res),
+                );
+            }
+            if res == 0 {
+                res = GetClassLongPtrW(hwnd, GCLP_HICON);
+            }
+            if res != 0 {
+                result = hicon_to_png_data_url(HICON(res as *mut core::ffi::c_void));
+            }
+        }
+    }
+
+    if result.is_none() {
+        result = extract_icon_uncached(path);
+    }
+
+    if let Ok(mut cache) = icon_cache().lock() {
+        if cache.len() >= 256 {
+            cache.clear();
+        }
+        cache.insert(cache_key, result.clone());
+    }
+    result
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn extract_icon_for_window(_hwnd_raw: isize, path: &str, _title: &str) -> Option<String> {
+    extract_icon_data_url(path)
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -403,7 +492,7 @@ pub fn scan_running_windows() -> Vec<DockAppEntry> {
             }
         } else {
             let name = friendly_name_from_path(&w.path, &w.title);
-            let icon_data_url = extract_icon_data_url(&w.path);
+            let icon_data_url = extract_icon_for_window(w.hwnd, &w.path, &w.title);
             order.push(key.clone());
             grouped.insert(
                 key.clone(),
@@ -530,6 +619,43 @@ pub fn activate_or_launch_app(
             SW_SHOWNORMAL,
         );
     }
+    Ok(())
+}
+
+/// Launches `app_path` with one or more dropped file paths passed as quoted command-line arguments.
+#[cfg(target_os = "windows")]
+pub fn open_files_with_app(app_path: &str, files: &[String]) -> Result<(), String> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    if app_path.is_empty() || files.is_empty() {
+        return Err("Missing app path or files".into());
+    }
+    let params = files
+        .iter()
+        .map(|f| format!("\"{}\"", f.replace('"', "\\\"")))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let wide_app: Vec<u16> = OsStr::new(app_path).encode_wide().chain(Some(0)).collect();
+    let wide_params: Vec<u16> = OsStr::new(&params).encode_wide().chain(Some(0)).collect();
+    unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            PCWSTR(wide_app.as_ptr()),
+            PCWSTR(wide_params.as_ptr()),
+            None,
+            SW_SHOWNORMAL,
+        );
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn open_files_with_app(_app_path: &str, _files: &[String]) -> Result<(), String> {
     Ok(())
 }
 

@@ -1,6 +1,5 @@
 use serde::Serialize;
-use std::os::windows::process::CommandExt;
-use std::sync::atomic::{AtomicI8, Ordering};
+use std::sync::OnceLock;
 use sysinfo::System;
 
 #[derive(Clone, Debug, Serialize)]
@@ -12,38 +11,116 @@ pub struct SystemStats {
     pub temp: Option<u32>,
 }
 
-// -1 = unchecked, 0 = unavailable, 1 = available
-static NVIDIA_SMI_STATE: AtomicI8 = AtomicI8::new(-1);
+/// Zero-process in-memory NVIDIA NVML client (loads `nvml.dll` once instead of spawning `nvidia-smi.exe`).
+/// Eliminates the periodic CPU spike caused by creating a child process every 2.5 seconds!
+#[cfg(target_os = "windows")]
+mod nvml {
+    use super::OnceLock;
+    use std::ffi::c_void;
 
-fn query_nvidia_gpu() -> (Option<u32>, Option<u32>) {
-    if NVIDIA_SMI_STATE.load(Ordering::Relaxed) == 0 {
-        return (None, None);
+    #[repr(C)]
+    struct NvmlUtilization {
+        gpu: u32,
+        memory: u32,
     }
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let out = std::process::Command::new("nvidia-smi")
-        .args([
-            "--query-gpu=utilization.gpu,temperature.gpu",
-            "--format=csv,noheader,nounits",
-        ])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output();
 
-    let Ok(output) = out else {
-        NVIDIA_SMI_STATE.store(0, Ordering::Relaxed);
-        return (None, None);
-    };
-    if !output.status.success() {
-        NVIDIA_SMI_STATE.store(0, Ordering::Relaxed);
-        return (None, None);
+    type FnInit = unsafe extern "C" fn() -> i32;
+    type FnGetHandle = unsafe extern "C" fn(u32, *mut *mut c_void) -> i32;
+    type FnGetUtil = unsafe extern "C" fn(*mut c_void, *mut NvmlUtilization) -> i32;
+    type FnGetTemp = unsafe extern "C" fn(*mut c_void, u32, *mut u32) -> i32;
+
+    struct NvmlClient {
+        device: *mut c_void,
+        get_util: FnGetUtil,
+        get_temp: FnGetTemp,
     }
-    NVIDIA_SMI_STATE.store(1, Ordering::Relaxed);
 
-    let line = String::from_utf8_lossy(&output.stdout);
-    let first = line.lines().next().unwrap_or("");
-    let mut parts = first.split(',').map(|s| s.trim().parse::<u32>().ok());
-    let gpu = parts.next().flatten();
-    let temp = parts.next().flatten();
-    (gpu, temp)
+    // Safety: NVML device handles and function pointers are thread-safe across calls.
+    unsafe impl Send for NvmlClient {}
+    unsafe impl Sync for NvmlClient {}
+
+    static NVML: OnceLock<Option<NvmlClient>> = OnceLock::new();
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LoadLibraryA(lp_lib_file_name: *const u8) -> *mut c_void;
+        fn GetProcAddress(h_module: *mut c_void, lp_proc_name: *const u8) -> *mut c_void;
+    }
+
+    fn init_nvml() -> Option<NvmlClient> {
+        unsafe {
+            let mut hmod = LoadLibraryA(b"nvml.dll\0".as_ptr());
+            if hmod.is_null() {
+                hmod = LoadLibraryA(
+                    b"C:\\Windows\\System32\\nvml.dll\0".as_ptr(),
+                );
+            }
+            if hmod.is_null() {
+                return None;
+            }
+
+            let init_ptr = GetProcAddress(hmod, b"nvmlInit_v2\0".as_ptr());
+            let handle_ptr = GetProcAddress(hmod, b"nvmlDeviceGetHandleByIndex_v2\0".as_ptr());
+            let util_ptr = GetProcAddress(hmod, b"nvmlDeviceGetUtilizationRates\0".as_ptr());
+            let temp_ptr = GetProcAddress(hmod, b"nvmlDeviceGetTemperature\0".as_ptr());
+
+            if init_ptr.is_null()
+                || handle_ptr.is_null()
+                || util_ptr.is_null()
+                || temp_ptr.is_null()
+            {
+                return None;
+            }
+
+            let init_fn: FnInit = std::mem::transmute(init_ptr);
+            let get_handle: FnGetHandle = std::mem::transmute(handle_ptr);
+            let get_util: FnGetUtil = std::mem::transmute(util_ptr);
+            let get_temp: FnGetTemp = std::mem::transmute(temp_ptr);
+
+            if init_fn() != 0 {
+                return None;
+            }
+            let mut dev: *mut c_void = std::ptr::null_mut();
+            if get_handle(0, &mut dev) != 0 || dev.is_null() {
+                return None;
+            }
+
+            Some(NvmlClient {
+                device: dev,
+                get_util,
+                get_temp,
+            })
+        }
+    }
+
+    pub fn query() -> (Option<u32>, Option<u32>) {
+        let Some(client) = NVML.get_or_init(init_nvml) else {
+            return (None, None);
+        };
+        unsafe {
+            let mut util = NvmlUtilization { gpu: 0, memory: 0 };
+            let gpu = if (client.get_util)(client.device, &mut util) == 0 {
+                Some(util.gpu.min(100))
+            } else {
+                None
+            };
+            let mut temp: u32 = 0;
+            // NVML_TEMPERATURE_GPU = 0
+            let t = if (client.get_temp)(client.device, 0, &mut temp) == 0 {
+                Some(temp)
+            } else {
+                None
+            };
+            (gpu, t)
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+mod nvml {
+    pub fn query() -> (Option<u32>, Option<u32>) {
+        (None, None)
+    }
 }
 
 pub struct SysMonitor {
@@ -68,7 +145,7 @@ impl SysMonitor {
         let ram = ((used_mem as f64 / total_mem as f64) * 100.0)
             .round()
             .clamp(0.0, 100.0) as u32;
-        let (gpu, temp) = query_nvidia_gpu();
+        let (gpu, temp) = nvml::query();
 
         SystemStats { cpu, ram, gpu, temp }
     }

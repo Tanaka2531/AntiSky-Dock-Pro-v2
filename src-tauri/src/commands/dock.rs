@@ -1,7 +1,7 @@
 use crate::core::state::{
     get_current_edge, get_replace_cfg, reset_last_dock_geo, set_replace_cfg, spawn_watchdog_once,
     ReplaceTaskbarConfig, ACTIVE_MONITOR_IDX, DOCK_IS_ECO, FULLSCREEN_AUTO_HIDE, HIDE_TASKBAR_ONLY,
-    PINNED_BAR_ON,
+    INTELLIHIDE_ON, PINNED_BAR_ON,
 };
 use crate::core::window_manager::{self, get_monitor_metrics_by_index, MonitorInfo};
 use crate::win;
@@ -148,6 +148,12 @@ pub fn set_replace_taskbar(
 #[tauri::command]
 pub fn set_fullscreen_auto_hide(enabled: bool) -> Result<(), String> {
     FULLSCREEN_AUTO_HIDE.store(enabled, Ordering::SeqCst);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_intellihide(enabled: bool) -> Result<(), String> {
+    INTELLIHIDE_ON.store(enabled, Ordering::SeqCst);
     Ok(())
 }
 

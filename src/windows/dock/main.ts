@@ -37,6 +37,7 @@ import {
   hideTabPreview,
   isTauri,
   listInstalledApps,
+  pinApp,
   pushNotification,
   resizeDockLive,
   safeEmit,
@@ -47,6 +48,7 @@ import {
   setDynamicIsland,
   setFullscreenAutoHide,
   setHideTaskbarOnly,
+  setIntellihide,
   setReplaceTaskbar,
   toggleLauncherWindow,
   toggleSettingsWindow,
@@ -351,6 +353,7 @@ let lastHideTbOnly = false;
 let lastReplaceState = false;
 let lastThemeSent = "";
 let lastFsAuto = true;
+let lastIntellihide = false;
 let lastEdgeSent = "";
 let lastLayoutModeSent = "";
 let lastIslandSent: boolean | null = null;
@@ -425,6 +428,11 @@ function applyAll(fromRemote = false): void {
   if (S.autoHideFullscreen !== lastFsAuto) {
     lastFsAuto = S.autoHideFullscreen;
     void setFullscreenAutoHide(S.autoHideFullscreen);
+  }
+  const wantIntellihide = S.autoHideMode === "intellihide" && !S.off && !S.pinnedBar;
+  if (wantIntellihide !== lastIntellihide) {
+    lastIntellihide = wantIntellihide;
+    void setIntellihide(wantIntellihide);
   }
   const wantHideTb = Boolean(S.hideTaskbarOnly || S.pinnedBar) && !S.off;
   if (wantHideTb !== lastHideTbOnly) {
@@ -751,6 +759,30 @@ void safeListen<{ label: string; open: boolean }>("popup:visibility", ({ label, 
 void safeListen<boolean>("dock:fullscreen-state", (hidden) => {
   fsm.setFullscreenHidden(hidden);
   mediaCharWidget.setEcoPaused(hidden);
+});
+
+void safeListen<boolean>("dock:overlap-state", (overlapped) => {
+  fsm.onOverlapChanged(overlapped);
+});
+
+void safeListen<{ paths?: string[]; x?: number; y?: number }>("dock:file-drop", (payload) => {
+  const paths = Array.isArray(payload.paths) ? payload.paths : [];
+  if (paths.length === 0) return;
+  const x = typeof payload.x === "number" ? payload.x : -1;
+  const y = typeof payload.y === "number" ? payload.y : -1;
+  // 1. If dropped directly on an app icon, open the files with that app!
+  if (x >= 0 && y >= 0 && appsWidget.handleFileDrop(paths, x, y)) {
+    return;
+  }
+  // 2. Otherwise, pin any dropped .exe / .lnk shortcuts onto the Dock
+  for (const p of paths) {
+    const lower = p.toLowerCase();
+    if (lower.endsWith(".exe") || lower.endsWith(".lnk")) {
+      const base = p.split(/[\\/]/).pop() || "App";
+      const name = base.replace(/\.(exe|lnk)$/i, "");
+      void pinApp(name, p).then(() => notify("📌 Đã ghim lên Dock", name));
+    }
+  }
 });
 
 void safeListen<boolean>("dock:lock-state", (locked) => {

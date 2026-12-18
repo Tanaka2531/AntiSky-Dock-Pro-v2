@@ -8,7 +8,7 @@ export type ThemeMode =
   | "catppuccin"
   | "frost";
 export type DockPos = "top" | "bottom" | "left" | "right";
-export type AutoHideMode = "off" | "mini" | "line";
+export type AutoHideMode = "off" | "mini" | "line" | "intellihide";
 export type DockWidthMode = "compact" | "wide" | "full";
 
 export type WidgetId =

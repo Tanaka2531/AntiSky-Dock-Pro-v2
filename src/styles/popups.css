@@ -20,10 +20,43 @@
 
 .pu {
   display: flex;
+  align-items: center;
+  gap: 6px;
   padding: 6px 8px;
   font-size: 11px;
   color: #97a1ba;
   background: #ffffff10;
+}
+
+.pu.pv-win-hdr {
+  cursor: pointer;
+}
+
+.pv-close {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.08);
+  color: #cfd8ea;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background 0.14s, color 0.14s;
+}
+
+.pv-close:hover {
+  background: rgba(239, 68, 68, 0.8);
+  color: #fff;
+}
+
+.pb.pv-dwm-slot {
+  height: 148px;
+  background: transparent;
+  cursor: pointer;
 }
 
 .pu span {

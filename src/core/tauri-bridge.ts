@@ -106,6 +106,10 @@ export function setFullscreenAutoHide(enabled: boolean): Promise<void> {
   return safeInvoke("set_fullscreen_auto_hide", { enabled });
 }
 
+export function setIntellihide(enabled: boolean): Promise<void> {
+  return safeInvoke("set_intellihide", { enabled });
+}
+
 export function restoreSystemTaskbar(): Promise<void> {
   return safeInvoke("restore_system_taskbar");
 }
@@ -233,6 +237,10 @@ export function closeAppWindow(hwnd: number): Promise<void> {
   return safeInvoke("close_app_window", { hwnd });
 }
 
+export function openFilesWithApp(appPath: string, files: string[]): Promise<void> {
+  return safeInvoke("open_files_with_app", { appPath, files });
+}
+
 export function showAppContextMenu(entry: DockAppEntry): Promise<void> {
   return safeInvoke("show_app_context_menu", { entry });
 }
@@ -324,6 +332,22 @@ export function showTabPreview(payload: TabPreviewPayload, pos: DockPos): Promis
     previewDataUrl: payload.previewDataUrl ?? null,
     anchorX: payload.x,
     anchorY: payload.y,
+    pos,
+  });
+}
+
+export function showWindowPreview(
+  hwnd: number,
+  title: string,
+  anchorX: number,
+  anchorY: number,
+  pos: DockPos
+): Promise<void> {
+  return safeInvoke("show_window_preview", {
+    hwnd,
+    title,
+    anchorX,
+    anchorY,
     pos,
   });
 }

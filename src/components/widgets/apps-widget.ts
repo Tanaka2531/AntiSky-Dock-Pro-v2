@@ -13,11 +13,14 @@ import {
   broadcastSettings,
   closeAppWindow,
   getDockApps,
+  hideTabPreview,
   isTauri,
+  openFilesWithApp,
   pinApp,
   reorderPinnedApps,
   safeEmit,
   showAppContextPopup,
+  showWindowPreview,
   toggleSettingsWindow,
   unpinApp,
 } from "../../core/tauri-bridge";
@@ -45,6 +48,9 @@ export class AppsWidget implements DockWidget {
   private lastStructureSig = "";
   private magRaf = 0;
   private lastMagPos: number | null = null;
+  private previewTimer = 0;
+  private previewHideTimer = 0;
+  private previewHwnd: number | null = null;
 
   constructor(
     private readonly store: AppStore,
@@ -105,6 +111,54 @@ export class AppsWidget implements DockWidget {
 
   public hideTip(): void {
     this.tipEl.classList.remove("s");
+    this.cancelWindowPreview(true);
+  }
+
+  private cancelWindowPreview(hideNow = false): void {
+    window.clearTimeout(this.previewTimer);
+    window.clearTimeout(this.previewHideTimer);
+    this.previewTimer = 0;
+    this.previewHideTimer = 0;
+    if (hideNow && this.previewHwnd !== null) {
+      this.previewHwnd = null;
+      void hideTabPreview();
+    }
+  }
+
+  private scheduleWindowPreview(el: HTMLElement, app: DockAppEntry): void {
+    if (!this.useReal || !app.running || !app.hwnd || this.ctxEl.classList.contains("s")) return;
+    window.clearTimeout(this.previewTimer);
+    window.clearTimeout(this.previewHideTimer);
+    this.previewTimer = window.setTimeout(() => {
+      this.previewTimer = 0;
+      if (!this.isHovering || !app.hwnd) return;
+      const r = el.getBoundingClientRect();
+      this.previewHwnd = app.hwnd;
+      void showWindowPreview(
+        app.hwnd,
+        app.title || app.name,
+        Math.round(r.left + r.width / 2),
+        Math.round(r.top + r.height / 2),
+        this.store.settings.pos
+      );
+    }, 300);
+  }
+
+  /** Opens dropped files with the app icon located at logical coordinates (x, y), if any. */
+  public handleFileDrop(paths: string[], x: number, y: number): boolean {
+    if (!this.useReal || paths.length === 0) return false;
+    const hit = document.elementFromPoint(x, y) as HTMLElement | null;
+    const tile = hit?.closest<HTMLElement>(".ai.real-app");
+    if (!tile || tile.dataset.i === undefined) return false;
+    const app = this.realApps[Number(tile.dataset.i)];
+    if (!app || !app.path) return false;
+    this.bounce(tile);
+    void openFilesWithApp(app.path, paths);
+    this.hooks.onNotify(
+      `📂 Đã mở bằng ${app.name}`,
+      paths.length === 1 ? paths[0].split(/[\\/]/).pop() || paths[0] : `${paths.length} tệp`
+    );
+    return true;
   }
 
   public hideCtx(): void {
@@ -332,7 +386,15 @@ export class AppsWidget implements DockWidget {
 
     this.el.addEventListener("mouseleave", () => {
       this.isHovering = false;
-      this.hideTip();
+      this.tipEl.classList.remove("s");
+      window.clearTimeout(this.previewTimer);
+      this.previewTimer = 0;
+      if (this.previewHwnd !== null) {
+        this.previewHideTimer = window.setTimeout(() => {
+          this.previewHwnd = null;
+          void hideTabPreview();
+        }, 280);
+      }
       this.scheduleMag(null);
       if (this.pendingSync) {
         this.realApps = this.pendingSync;
@@ -356,12 +418,39 @@ export class AppsWidget implements DockWidget {
       const a = (e.target as HTMLElement | null)?.closest<HTMLElement>(".ai");
       if (a?.dataset.lbl && !this.ctxEl.classList.contains("s")) {
         this.showTip(a, a.dataset.lbl);
+        if (this.useReal && a.classList.contains("real-app") && a.dataset.i !== undefined) {
+          const app = this.realApps[Number(a.dataset.i)];
+          if (app?.running && app.hwnd) {
+            this.scheduleWindowPreview(a, app);
+          } else {
+            this.cancelWindowPreview(true);
+          }
+        }
       }
     });
 
     this.rowEl.addEventListener("mouseout", (e) => {
       const to = e.relatedTarget as HTMLElement | null;
-      if (!to?.closest(".ai")) this.hideTip();
+      if (!to?.closest(".ai")) {
+        this.tipEl.classList.remove("s");
+        window.clearTimeout(this.previewTimer);
+        this.previewTimer = 0;
+      }
+    });
+
+    // Middle-click on an app icon launches a fresh new window instance (like Windows Taskbar / Seelen-UI)
+    this.rowEl.addEventListener("auxclick", (e) => {
+      if (e.button !== 1 || !this.useReal) return;
+      const a = (e.target as HTMLElement | null)?.closest<HTMLElement>(".ai.real-app");
+      if (!a || a.dataset.i === undefined) return;
+      e.preventDefault();
+      const app = this.realApps[Number(a.dataset.i)];
+      if (!app || !app.path) return;
+      this.hideTip();
+      this.bounce(a);
+      void activateApp(null, app.path);
+      this.hooks.onNotify(`🚀 Mở cửa sổ mới`, app.name);
+      this.hooks.onAppActivated();
     });
 
     this.rowEl.addEventListener("click", (e) => {

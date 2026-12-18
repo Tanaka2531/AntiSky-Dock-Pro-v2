@@ -1,6 +1,6 @@
 [package]
 name = "antisky-dock"
-version = "1.5.1"
+version = "1.6.0"
 description = "antiSky Dock - Modern Windows Taskbar Replacement"
 authors = ["antiSky"]
 edition = "2021"
@@ -42,6 +42,7 @@ windows = { version = "0.58", features = [
   "Media_Control",
   "Storage_Streams",
   "Win32_Foundation",
+  "Win32_UI_Accessibility",
   "Win32_UI_WindowsAndMessaging",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_Graphics_Dwm",

@@ -25,6 +25,7 @@ impl Default for ReplaceTaskbarConfig {
 
 pub static WATCHDOG_SPAWNED: AtomicBool = AtomicBool::new(false);
 pub static FULLSCREEN_AUTO_HIDE: AtomicBool = AtomicBool::new(true);
+pub static INTELLIHIDE_ON: AtomicBool = AtomicBool::new(false);
 pub static DOCK_IS_OFF: AtomicBool = AtomicBool::new(false);
 pub static DOCK_IS_ECO: AtomicBool = AtomicBool::new(false);
 pub static DOCK_IS_LOCKED: AtomicBool = AtomicBool::new(false);

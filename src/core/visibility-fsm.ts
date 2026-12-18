@@ -88,7 +88,29 @@ export class VisibilityStateMachine {
       this.syncEcoState();
       return;
     }
+    if (S.autoHideMode === "intellihide") {
+      this.cancelIdleTimer();
+      this.syncEcoState();
+      return;
+    }
     this.armIdleTimer();
+    this.syncEcoState();
+  }
+
+  /** Smart Intellihide: collapse ONLY when another normal window overlaps the Dock rect. */
+  public onOverlapChanged(overlapped: boolean): void {
+    const S = this.cb.getSettings();
+    if (S.autoHideMode !== "intellihide" || S.off || S.pinnedBar) return;
+    if (overlapped) {
+      if (this.hasAnyLock()) return;
+      if (!S.col && S.layout !== "mini") {
+        this.wasAutoCollapsed = true;
+        this.cb.onSetCollapsed(true);
+      }
+    } else if (this.wasAutoCollapsed && S.col) {
+      this.wasAutoCollapsed = false;
+      this.cb.onSetCollapsed(false);
+    }
     this.syncEcoState();
   }
 

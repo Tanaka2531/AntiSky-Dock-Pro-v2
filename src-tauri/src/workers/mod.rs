@@ -1,7 +1,7 @@
 use crate::core::logger::{log_error, log_info};
 use crate::core::state::{
-    is_dock_off, is_eco_mode, ACTIVE_MONITOR_IDX, DOCK_IS_LOCKED, DYNAMIC_ISLAND_ON,
-    FULLSCREEN_AUTO_HIDE,
+    get_last_dock_geo, is_dock_off, is_eco_mode, reset_last_dock_geo, ACTIVE_MONITOR_IDX,
+    DOCK_IS_LOCKED, DYNAMIC_ISLAND_ON, FULLSCREEN_AUTO_HIDE, INTELLIHIDE_ON,
 };
 use crate::core::window_manager::{enforce_z_order, get_monitor_metrics_by_index};
 use crate::storage::pinned::load_pinned_apps;
@@ -184,14 +184,24 @@ fn get_external_foreground_hwnd() -> Option<isize> {
 pub fn spawn_all_workers(app: AppHandle) {
     log_info("workers", "Starting all protected background workers");
 
-    // 1. Apps watcher (Eco-aware: 2s active, 6s eco)
+    // Start OS-level Win32 SetWinEventHook (event-driven window tracking, ~0% idle CPU!)
+    win::win_event_hook::start_win_event_hook_once();
+
+    // 1. Event-driven Apps watcher (wakes instantly on SetWinEventHook, 15s fallback safety poll)
     {
         let app = app.clone();
         let mut last_sig = String::new();
+        let mut last_evt_seq: u64 = 0;
+        let mut last_fg_seq: u64 = 0;
         spawn_safe_loop("apps", move || {
             if is_dock_off() {
-                return Duration::from_millis(4000);
+                last_evt_seq = win::win_event_hook::wait_for_window_event(
+                    last_evt_seq,
+                    Duration::from_millis(4000),
+                );
+                return Duration::from_millis(50);
             }
+
             let apps = merge_running_and_pinned();
             let sig: String = apps
                 .iter()
@@ -201,10 +211,27 @@ pub fn spawn_all_workers(app: AppHandle) {
                 last_sig = sig;
                 let _ = app.emit("apps:sync", &apps);
             }
-            if is_eco_mode() && !DYNAMIC_ISLAND_ON.load(Ordering::SeqCst) {
-                Duration::from_millis(6000)
+
+            let fg_seq = win::win_event_hook::current_foreground_seq();
+            if fg_seq != last_fg_seq {
+                last_fg_seq = fg_seq;
+                if get_external_foreground_hwnd().is_some() {
+                    let _ = app.emit("window:switched", ());
+                }
+            }
+
+            let max_wait = if is_eco_mode() && !DYNAMIC_ISLAND_ON.load(Ordering::SeqCst) {
+                Duration::from_secs(18)
             } else {
-                Duration::from_millis(2000)
+                Duration::from_secs(12)
+            };
+            let next_seq = win::win_event_hook::wait_for_window_event(last_evt_seq, max_wait);
+            if next_seq != last_evt_seq {
+                last_evt_seq = next_seq;
+                // Short 65ms debounce to coalesce bursts of Win32 window events
+                Duration::from_millis(65)
+            } else {
+                Duration::from_millis(10)
             }
         });
     }
@@ -286,11 +313,12 @@ pub fn spawn_all_workers(app: AppHandle) {
         });
     }
 
-    // 5. Fullscreen, Foreground Switch & Built-in Taskbar Eliminator Guard (400ms)
+    // 5. Fullscreen, Intellihide Overlap, Display/DPI Change & Taskbar Eliminator Guard
     {
         let app = app.clone();
         let mut hidden_for_fs = false;
-        let mut last_ext_fg: Option<isize> = get_external_foreground_hwnd();
+        let mut last_overlapped = false;
+        let mut last_mon_sig: (i32, i32, i32, i32, i32) = (0, 0, 0, 0, 0);
         spawn_safe_loop("fullscreen", move || {
             // Built-in Taskbar Eliminator Guard: if user enabled hide taskbar in antiSky Dock,
             // keep Shell_TrayWnd hidden even if Windows Explorer tries to pop it back up!
@@ -307,12 +335,40 @@ pub fn spawn_all_workers(app: AppHandle) {
                 return Duration::from_millis(1200);
             }
 
-            let cur_fg = get_external_foreground_hwnd();
-            if cur_fg.is_some() && cur_fg != last_ext_fg {
-                last_ext_fg = cur_fg;
-                if !is_dock_off() {
-                    let _ = app.emit("window:switched", ());
+            let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+            let m = get_monitor_metrics_by_index(&app, mon_idx);
+            let mon_sig = (m.x, m.y, m.w, m.h, (m.scale * 100.0).round() as i32);
+            if last_mon_sig.2 != 0 && mon_sig != last_mon_sig {
+                last_mon_sig = mon_sig;
+                reset_last_dock_geo();
+                let _ = app.emit("dock:reposition", ());
+            } else {
+                last_mon_sig = mon_sig;
+            }
+
+            if !is_dock_off() && INTELLIHIDE_ON.load(Ordering::SeqCst) {
+                if let Some(dock) = app.get_webview_window("dock") {
+                    let dock_hwnd = dock.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+                    let (dx, dy, dw, dh) = get_last_dock_geo();
+                    let overlapped = if dw > 20 && dh > 20 {
+                        win::fullscreen::is_any_window_overlapping_rect(
+                            dx,
+                            dy,
+                            dx + dw as i32,
+                            dy + dh as i32,
+                            dock_hwnd,
+                        )
+                    } else {
+                        false
+                    };
+                    if overlapped != last_overlapped {
+                        last_overlapped = overlapped;
+                        let _ = app.emit("dock:overlap-state", overlapped);
+                    }
                 }
+            } else if last_overlapped {
+                last_overlapped = false;
+                let _ = app.emit("dock:overlap-state", false);
             }
 
             if !FULLSCREEN_AUTO_HIDE.load(Ordering::SeqCst) || is_dock_off() {
@@ -330,8 +386,6 @@ pub fn spawn_all_workers(app: AppHandle) {
             let Some(dock) = app.get_webview_window("dock") else {
                 return Duration::from_millis(500);
             };
-            let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
-            let m = get_monitor_metrics_by_index(&app, mon_idx);
             let dock_hwnd = dock.hwnd().map(|h| h.0 as isize).unwrap_or(0);
 
             let fs = win::fullscreen::is_fullscreen_active_on_monitor(m.x, m.y, m.w, m.h, dock_hwnd);

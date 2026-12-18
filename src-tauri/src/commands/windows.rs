@@ -12,7 +12,9 @@ use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize};
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct PreviewPayload {
+    mode: String,
     tab_id: Option<i64>,
+    hwnd: Option<isize>,
     title: String,
     url: String,
     color: String,
@@ -133,10 +135,13 @@ pub fn show_tab_preview(
         return Ok(());
     };
 
+    win::dwm_preview::unregister_thumbnail();
     let _ = app.emit(
         "preview:data",
         PreviewPayload {
+            mode: "tab".into(),
             tab_id,
+            hwnd: None,
             title,
             url,
             color,
@@ -162,7 +167,63 @@ pub fn show_tab_preview(
 }
 
 #[tauri::command]
+pub fn show_window_preview(
+    app: AppHandle,
+    hwnd: isize,
+    title: String,
+    anchor_x: f64,
+    anchor_y: Option<f64>,
+    pos: String,
+) -> Result<(), String> {
+    let Some(pv) = app.get_webview_window("preview") else {
+        return Ok(());
+    };
+
+    let _ = app.emit(
+        "preview:data",
+        PreviewPayload {
+            mode: "window".into(),
+            tab_id: None,
+            hwnd: Some(hwnd),
+            title: title.clone(),
+            url: title,
+            color: "#3ddbb0".into(),
+            preview_data_url: None,
+        },
+    );
+
+    let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+    let m = get_monitor_metrics_by_index(&app, mon_idx);
+    let pv_w = (290.0 * m.scale).round() as u32;
+    let pv_h = (196.0 * m.scale).round() as u32;
+    let pv_size = PhysicalSize::new(pv_w, pv_h);
+    let _ = pv.set_size(pv_size);
+    if let Some(target_pos) =
+        compute_anchored_popup_pos(&app, pv_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, true)
+    {
+        let _ = pv.set_position(target_pos);
+    }
+    let _ = pv.show();
+    bring_popup_above_dock(&app, &pv, false);
+
+    if let Ok(dst_raw) = pv.hwnd() {
+        let pad = (10.0 * m.scale).round() as i32;
+        let top = (36.0 * m.scale).round() as i32;
+        let _ = win::dwm_preview::attach_thumbnail(
+            dst_raw.0 as isize,
+            hwnd,
+            pad,
+            top,
+            (pv_w as i32 - pad).max(pad + 1),
+            (pv_h as i32 - pad).max(top + 1),
+        );
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub fn hide_tab_preview(app: AppHandle) -> Result<(), String> {
+    win::dwm_preview::unregister_thumbnail();
     if let Some(pv) = app.get_webview_window("preview") {
         let _ = pv.hide();
         enforce_z_order(&app);
