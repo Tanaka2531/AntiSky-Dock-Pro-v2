@@ -22,7 +22,7 @@ function renderPreview(data: PreviewData): void {
   if (data.mode === "window" && data.hwnd) {
     pv.innerHTML =
       `<div class="pu pv-win-hdr" data-pv-focus="${data.hwnd}">` +
-      `<span title="${esc(data.title)}">🪟 ${esc(data.title)}</span>` +
+      `<span title="${esc(data.title)}">🖥️ ${esc(data.title)}</span>` +
       `<button class="pv-close" data-pv-close="${data.hwnd}" title="Đóng cửa sổ">×</button>` +
       `</div>` +
       `<div class="pb pv-dwm-slot" data-pv-focus="${data.hwnd}"></div>`;

@@ -188,18 +188,18 @@ function renderTabBody(): string {
       `<h3>Kính, Hiệu ứng & Liquid Glass</h3><div class="set-card">` +
       tg("lg", "Liquid glass (kính mờ viền sáng + ánh sáng theo chuột)") +
       tg("dynamicWallpaperAccent", "🎨 Màu nhấn động tự trích xuất từ hình nền Windows") +
-      tg("adaptiveGlass", "🪟 Adaptive Glass (trong khi ở Desktop, mờ đục khi mở cửa sổ phóng to)") +
+      tg("adaptiveGlass", "💎 Adaptive Glass (trong khi ở Desktop, mờ đục khi mở cửa sổ phóng to)") +
       tg("audioVisualizer", "🎵 Sóng nhạc WASAPI thật theo âm thanh hệ thống") +
       `<div class="rw"><span class="rw-lbl">Độ mờ kính <b class="val-pill" id="l3">${S.blur}px</b></span><input type="range" min="8" max="40" value="${S.blur}" data-r="blur"></div>` +
       tg("dynamicIsland", "✨ Dynamic Island (đảo động trên đỉnh màn hình: icon mặt cười động & sóng nhạc)") +
       `</div>` +
       `<h3>Custom CSS & Gói Theme (.json)</h3><div class="set-card pad">` +
       `<textarea id="custom-css-inp" rows="3" placeholder="/* Dán CSS tùy chỉnh cho Dock, ví dụ: .dock { border-radius: 28px; } */" style="width:100%;resize:vertical;border-radius:8px;padding:7px 9px;background:var(--ov);color:var(--sf);border:1px solid var(--ov2);font:11.5px/1.4 ui-monospace,Consolas,monospace">${esc(S.customCss || "")}</textarea>` +
-      `<div class="rw" style="padding:6px 0 0"><span class="rw-lbl">Áp dụng & chia sẻ Theme</span><span class="rw-acts">` +
+      `<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px;margin-top:8px">` +
       `<button class="sb on" data-css-save="1">💾 Áp dụng CSS</button>` +
       `<button class="sb" data-th-exp="1">📤 Xuất Theme</button>` +
       `<button class="sb" data-th-imp="1">📥 Nhập Theme</button>` +
-      `</span></div>` +
+      `</div>` +
       `</div>` +
       `<h3>Tự động thu gọn khi không sử dụng</h3><div class="set-card">` +
       `<div class="rw"><span class="rw-lbl">Chế độ tự động</span><span class="rw-acts">` +
@@ -210,7 +210,9 @@ function renderTabBody(): string {
       `</span></div>` +
       (S.autoHideMode === "mini" || S.autoHideMode === "line"
         ? `<div class="rw"><span class="rw-lbl">Thời gian chờ <b class="val-pill" id="l4">${S.autoHideDelay}s</b></span><input type="range" min="2" max="20" value="${S.autoHideDelay}" data-r="autoHideDelay"></div>`
-        : "") +
+        : S.autoHideMode === "intellihide"
+          ? `<div class="rw"><span class="th" style="white-space:normal;line-height:1.45">💡 <b>Thông minh (Intellihide):</b> Tự thu gọn sang Mini chỉ khi có cửa sổ app khác chồng đè lên vùng Dock; tự mở rộng lại khi ở Desktop trống.</span></div>`
+          : "") +
       `</div>` +
       `<h3>Vị trí & Kích thước Dock</h3><div class="set-card">` +
       `<div class="rw"><span class="rw-lbl">Vị trí cạnh màn hình</span><span class="rw-acts">` +
@@ -258,7 +260,7 @@ function renderTabBody(): string {
       `</div>` +
       `<h3>Cập nhật phần mềm (GitHub Releases)</h3><div class="set-card">` +
       tg("autoCheckUpdate", "Tự động kiểm tra bản mới khi mở Dock") +
-      `<div class="rw"><span class="rw-lbl">Phiên bản: <b>v${esc(updateResult?.currentVersion || "1.7.0")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
+      `<div class="rw"><span class="rw-lbl">Phiên bản: <b>v${esc(updateResult?.currentVersion || "1.7.1")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
       `<span class="rw-acts"><button class="sb${updateChecking ? "" : " on"}" data-upd-chk="1"${updateChecking ? " disabled" : ""}>${updateChecking ? "⏳ Đang kiểm tra…" : "🔍 Kiểm tra"}</button></span></div>` +
       (updateError
         ? `<div class="rw"><span style="color:#ff8f8f">${esc(updateError)}</span></div>`
@@ -383,7 +385,7 @@ function drawS(resetScroll = false): void {
       ([id, ico, label]) =>
         `<button class="set-tab${activeTab === id ? " on" : ""}" data-tab="${id}">${ico}<span>${label}</span></button>`
     ).join("") +
-    `<div class="set-ver">v${esc(updateResult?.currentVersion || "1.7.0")}</div>` +
+    `<div class="set-ver">v${esc(updateResult?.currentVersion || "1.7.1")}</div>` +
     `</aside>` +
     `<div class="set-body">${renderTabBody()}</div>` +
     `</div>`;
@@ -395,12 +397,6 @@ function drawS(resetScroll = false): void {
 
   if (activeTab === "apps") {
     renderAppPickerList();
-    requestAnimationFrame(() => {
-      const inp = document.querySelector<HTMLInputElement>("#ap-q");
-      if (inp && document.activeElement !== inp) {
-        inp.focus();
-      }
-    });
   }
 }
 
@@ -524,7 +520,11 @@ cd.addEventListener("click", (e) => {
   if (t.dataset.fldAdd) {
     const inp = document.querySelector<HTMLInputElement>("#fld-name");
     const name = inp?.value.trim() || "";
-    if (!name) return;
+    if (!name) {
+      inp?.focus();
+      void pushNotification({ title: "📁 Nhập tên thư mục", body: "Hãy gõ tên thư mục trước khi bấm Tạo" }, S.pos);
+      return;
+    }
     const nextFolders = [...(S.appFolders || [])];
     const id = `fld_${Date.now()}`;
     nextFolders.push({ id, name, apps: [] });
@@ -532,6 +532,7 @@ cd.addEventListener("click", (e) => {
     activeFolderId = id;
     drawS();
     void safeEmit("settings:update", { appFolders: nextFolders });
+    void pushNotification({ title: "📁 Đã tạo thư mục", body: `Bấm vào các ứng dụng bên dưới để thêm vào "${name}"` }, S.pos);
     return;
   }
 
@@ -839,6 +840,11 @@ cd.addEventListener("input", (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.target as HTMLElement | null)?.id === "fld-name") {
+    e.preventDefault();
+    cd.querySelector<HTMLElement>("[data-fld-add]")?.click();
+    return;
+  }
   if (e.key === "Escape") {
     void toggleSettingsWindow(false);
   } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && activeTab === "apps") {
