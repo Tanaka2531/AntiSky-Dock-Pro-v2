@@ -16,6 +16,7 @@ import {
   listInstalledApps,
   openTaskManager,
   openTrayOverflow,
+  openWifiSettings,
   safeEmit,
   safeListen,
   sendBrowserCommand,
@@ -93,15 +94,72 @@ const QUICK_COMMANDS: Array<{ keywords: string; title: string; sub: string; icon
       void toggleLauncherWindow(false);
     },
   },
+  {
+    keywords: "sleep ngu standby nghi",
+    title: "Đưa máy vào chế độ Ngủ (Sleep)",
+    sub: "Tạm nghỉ tiết kiệm điện năng",
+    icon: "🌙",
+    run: () => {
+      void executeMacro("app", "rundll32.exe powrprof.dll,SetSuspendState 0,1,0");
+      void toggleLauncherWindow(false);
+    },
+  },
+  {
+    keywords: "restart khoi dong lai reboot",
+    title: "Khởi động lại Windows (Restart)",
+    sub: "Khởi động lại máy tính sau 3 giây",
+    icon: "🔄",
+    run: () => {
+      void executeMacro("app", "shutdown /r /t 3");
+      void toggleLauncherWindow(false);
+    },
+  },
+  {
+    keywords: "shutdown tat may power off",
+    title: "Tắt máy tính (Shutdown)",
+    sub: "Tắt nguồn Windows sau 3 giây",
+    icon: "⏻",
+    run: () => {
+      void executeMacro("app", "shutdown /s /t 3");
+      void toggleLauncherWindow(false);
+    },
+  },
+  {
+    keywords: "recycle trash don thung rac empty clean",
+    title: "Dọn sạch Thùng rác (Empty Recycle Bin)",
+    sub: "Xóa vĩnh viễn các tệp trong Recycle Bin",
+    icon: "🗑️",
+    run: () => {
+      void executeMacro(
+        "app",
+        'powershell.exe -NoProfile -WindowStyle Hidden -Command "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"'
+      );
+      void toggleLauncherWindow(false);
+    },
+  },
+  {
+    keywords: "wifi mang network internet",
+    title: "Mở cài đặt Wi-Fi & Mạng",
+    sub: "Mở Windows Network Settings",
+    icon: "📶",
+    run: () => {
+      void openWifiSettings();
+      void toggleLauncherWindow(false);
+    },
+  },
 ];
 
-function tryCalc(raw: string): string | null {
-  const cleaned = raw.trim();
-  if (!/^[\d\s+\-*/().%]+$/.test(cleaned) || !/[+\-*/%]/.test(cleaned)) return null;
+function tryCalc(raw: string): { rawVal: string; formatted: string } | null {
+  const cleaned = raw.trim().replace(/,/g, "").replace(/(\d+(?:\.\d+)?)%/g, "($1/100)");
+  if (!/^[\d\s+\-*/().]+$/.test(cleaned) || !/[+\-*/]/.test(cleaned)) return null;
   try {
     const val = Function(`"use strict"; return (${cleaned})`)();
     if (typeof val === "number" && Number.isFinite(val)) {
-      return String(Math.round(val * 10000) / 10000);
+      const rounded = Math.round(val * 10000) / 10000;
+      return {
+        rawVal: String(rounded),
+        formatted: rounded.toLocaleString("en-US", { maximumFractionDigits: 4 }),
+      };
     }
   } catch {
     return null;
@@ -114,17 +172,18 @@ function buildResults(): void {
   const ql = q.toLowerCase();
   const out: ResultItem[] = [];
 
-  // 1. Inline calculator
+  // 1. Inline calculator (supports %, commas & instant clipboard copy)
   if (q) {
     const calc = tryCalc(q);
     if (calc !== null) {
       out.push({
-        title: `= ${calc}`,
+        title: `= ${calc.formatted}`,
         sub: `Bấm Enter để sao chép kết quả (${q})`,
         iconHtml: "🧮",
-        badge: "Tính nhanh",
+        badge: "Tính nhanh ↵",
         run: () => {
-          navigator.clipboard?.writeText(calc).catch(() => {});
+          void setClipboardText(calc.rawVal);
+          navigator.clipboard?.writeText(calc.rawVal).catch(() => {});
           void toggleLauncherWindow(false);
         },
       });
@@ -272,7 +331,7 @@ function renderList(): void {
           `<button class="ln-item${i === selIdx ? " on" : ""}" data-i="${i}">` +
           `<div class="ln-ico">${r.iconHtml}</div>` +
           `<div class="ln-txt"><b>${esc(r.title)}</b><span>${esc(r.sub)}</span></div>` +
-          `<span class="ln-bd">${esc(r.badge)}</span>` +
+          `<span class="ln-bd">${esc(r.badge)}${i === selIdx ? " · ↵" : ""}</span>` +
           `</button>`
       )
       .join("") || '<div class="em" style="padding:14px">Nhập từ khóa để tìm ứng dụng, tab hoặc macro…</div>';

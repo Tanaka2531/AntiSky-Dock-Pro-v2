@@ -1,7 +1,7 @@
 use crate::core::state::{
     get_current_edge, get_last_dock_geo, get_replace_cfg, is_dock_off, lock_safe,
     reset_last_dock_geo, set_current_edge, set_replace_cfg, spawn_watchdog_once,
-    ACTIVE_MONITOR_IDX, DOCK_IS_OFF, LAST_DOCK_GEO, PINNED_BAR_ON,
+    ACTIVE_MONITOR_IDX, DOCK_IS_OFF, LAST_DOCK_GEO, LAST_FULL_DOCK_GEO, PINNED_BAR_ON,
 };
 use crate::win;
 use crate::win::appbar::AppBarEdge;
@@ -457,6 +457,9 @@ pub fn sync_dock_geometry(
         }
         *last = (x, y, phys_w, phys_h);
     }
+    if !mini {
+        *lock_safe(&LAST_FULL_DOCK_GEO) = (x, y, phys_w, phys_h);
+    }
 
     // Keep AppBar config updated
     let mut cfg = get_replace_cfg();
@@ -607,6 +610,7 @@ pub fn resize_dock_live(
         let mut last = lock_safe(&LAST_DOCK_GEO);
         *last = (px, py, phys_w, phys_h);
     }
+    *lock_safe(&LAST_FULL_DOCK_GEO) = (px, py, phys_w, phys_h);
 
     let _ = dock.set_min_size(Some(PhysicalSize::new(20, 20)));
     let _ = dock.set_position(PhysicalPosition::new(px, py));

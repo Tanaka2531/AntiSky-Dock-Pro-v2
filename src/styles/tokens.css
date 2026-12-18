@@ -305,6 +305,74 @@ textarea {
   transition: height 0.06s linear;
 }
 
+/* Smartphone-style drag-to-group merge highlight */
+.ai.merge-target {
+  transform: scale(1.14) !important;
+  box-shadow: 0 0 0 2.5px var(--acc), 0 0 18px color-mix(in srgb, var(--acc) 65%, transparent) !important;
+  border-radius: 14px;
+  z-index: 8;
+}
+
+/* Folder popup color swatches & inline rename */
+.fld-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px 6px;
+}
+
+.fld-name-inp {
+  flex: 1;
+  min-width: 0;
+  background: var(--ov);
+  color: var(--sf);
+  border: 1px solid var(--acc);
+  border-radius: 6px;
+  padding: 3px 6px;
+  font: 600 11.5px/1.2 inherit;
+  outline: none;
+}
+
+.fld-colors {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px 6px;
+}
+
+.fld-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.fld-dot:hover,
+.fld-dot.on {
+  transform: scale(1.2);
+  border-color: #fff;
+}
+
+/* Transient volume wheel pill on Music widget */
+.np-vol-pill {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 20;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--cd);
+  border: 1px solid var(--acc);
+  color: var(--acc);
+  font: 700 10.5px/1.4 ui-monospace, Consolas, monospace;
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
 :root.lg .cb.on {
   background: color-mix(in srgb, var(--acc) 22%, transparent);
   border-color: color-mix(in srgb, var(--acc) 70%, transparent);

@@ -1,6 +1,6 @@
 use crate::core::logger::{log_error, log_info};
 use crate::core::state::{
-    get_last_dock_geo, is_dock_off, is_eco_mode, reset_last_dock_geo, ACTIVE_MONITOR_IDX,
+    get_last_full_dock_geo, is_dock_off, is_eco_mode, reset_last_dock_geo, ACTIVE_MONITOR_IDX,
     ADAPTIVE_GLASS_ON, DOCK_IS_LOCKED, DYNAMIC_ISLAND_ON, FULLSCREEN_AUTO_HIDE, INTELLIHIDE_ON,
 };
 use crate::core::window_manager::{enforce_z_order, get_monitor_metrics_by_index};
@@ -356,13 +356,16 @@ pub fn spawn_all_workers(app: AppHandle) {
             if !is_dock_off() && INTELLIHIDE_ON.load(Ordering::SeqCst) {
                 if let Some(dock) = app.get_webview_window("dock") {
                     let dock_hwnd = dock.hwnd().map(|h| h.0 as isize).unwrap_or(0);
-                    let (dx, dy, dw, dh) = get_last_dock_geo();
+                    // Always test against the EXPANDED (full) Dock rect so collapsing to Mini
+                    // never causes a expand <-> collapse oscillation loop!
+                    let (dx, dy, dw, dh) = get_last_full_dock_geo();
+                    let pad = if last_overlapped { 6 } else { 0 };
                     let overlapped = if dw > 20 && dh > 20 {
                         win::fullscreen::is_any_window_overlapping_rect(
-                            dx,
-                            dy,
-                            dx + dw as i32,
-                            dy + dh as i32,
+                            dx - pad,
+                            dy - pad,
+                            dx + dw as i32 + pad,
+                            dy + dh as i32 + pad,
                             dock_hwnd,
                         )
                     } else {

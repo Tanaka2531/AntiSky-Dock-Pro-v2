@@ -39,6 +39,7 @@ pub static ACTIVE_MONITOR_IDX: AtomicUsize = AtomicUsize::new(0);
 pub static CURRENT_EDGE: Mutex<String> = Mutex::new(String::new());
 pub static LAST_REPLACE_CFG: Mutex<Option<ReplaceTaskbarConfig>> = Mutex::new(None);
 pub static LAST_DOCK_GEO: Mutex<(i32, i32, u32, u32)> = Mutex::new((0, 0, 0, 0));
+pub static LAST_FULL_DOCK_GEO: Mutex<(i32, i32, u32, u32)> = Mutex::new((0, 0, 0, 0));
 pub static INSTALLED_CACHE: Mutex<Option<Vec<InstalledAppEntry>>> = Mutex::new(None);
 
 pub fn get_current_edge() -> String {
@@ -74,6 +75,15 @@ pub fn reset_last_dock_geo() {
 
 pub fn get_last_dock_geo() -> (i32, i32, u32, u32) {
     *lock_safe(&LAST_DOCK_GEO)
+}
+
+pub fn get_last_full_dock_geo() -> (i32, i32, u32, u32) {
+    let full = *lock_safe(&LAST_FULL_DOCK_GEO);
+    if full.2 > 20 && full.3 > 20 {
+        full
+    } else {
+        *lock_safe(&LAST_DOCK_GEO)
+    }
 }
 
 pub fn get_replace_cfg() -> ReplaceTaskbarConfig {

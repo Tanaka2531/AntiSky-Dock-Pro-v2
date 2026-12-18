@@ -1,5 +1,5 @@
 import { esc, INITIAL_TRACKS, type MediaState, type TabItem } from "../../core/state";
-import { isTauri, mediaControl } from "../../core/tauri-bridge";
+import { getAudioState, isTauri, mediaControl, setMasterVolume } from "../../core/tauri-bridge";
 import { createWidgetCard, type DockWidget } from "../base-widget";
 
 function extractYtId(url: string): string | null {
@@ -25,6 +25,8 @@ export class NowPlayingWidget implements DockWidget {
   private demoPlaying = true;
   private lastRenderKey = "";
   private lastActiveMedia = false;
+  private cachedVol = 65;
+  private volPillTimer = 0;
 
   constructor(
     private readonly onPlayingStateChange: (playing: boolean) => void,
@@ -83,7 +85,39 @@ export class NowPlayingWidget implements DockWidget {
       }
     });
 
+    // Scroll wheel on Music widget adjusts system master volume ±5% with transient pill
+    this.el.addEventListener(
+      "wheel",
+      (e) => {
+        if (!isTauri()) return;
+        e.preventDefault();
+        const delta = e.deltaY < 0 ? 5 : -5;
+        void getAudioState().then((st) => {
+          const cur = st ? st.volume : this.cachedVol;
+          const next = Math.max(0, Math.min(100, cur + delta));
+          this.cachedVol = next;
+          void setMasterVolume(next);
+          this.showVolumePill(next);
+        });
+      },
+      { passive: false }
+    );
+
     this.render();
+  }
+
+  private showVolumePill(vol: number): void {
+    let pill = this.el.querySelector<HTMLElement>(".np-vol-pill");
+    if (!pill) {
+      pill = document.createElement("div");
+      pill.className = "np-vol-pill";
+      this.el.appendChild(pill);
+    }
+    pill.textContent = `${vol === 0 ? "🔇" : "🔊"} ${vol}%`;
+    window.clearTimeout(this.volPillTimer);
+    this.volPillTimer = window.setTimeout(() => {
+      pill?.remove();
+    }, 950);
   }
 
   public hasActiveMedia(): boolean {

@@ -833,6 +833,12 @@ window.setInterval(() => {
   }
 }, 30_000);
 
+void safeListen<{ x?: number; y?: number }>("dock:file-drag-over", (payload) => {
+  if (typeof payload.x === "number" && typeof payload.y === "number") {
+    appsWidget.handleFileDragOver(payload.x, payload.y);
+  }
+});
+
 void safeListen<{ paths?: string[]; x?: number; y?: number }>("dock:file-drop", (payload) => {
   const paths = Array.isArray(payload.paths) ? payload.paths : [];
   if (paths.length === 0) return;

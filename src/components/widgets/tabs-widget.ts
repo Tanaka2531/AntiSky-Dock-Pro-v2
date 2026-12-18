@@ -33,6 +33,21 @@ export class TabsWidget implements DockWidget {
     this.hdrEl = this.el.querySelector(".th")!;
     this.stripEl = this.el.querySelector(".strip")!;
 
+    this.stripEl.addEventListener(
+      "wheel",
+      (e) => {
+        // Shift+Wheel (or wheel on horizontal strip without overflow) cycles browser tabs directly!
+        const canVertScroll = this.stripEl.scrollHeight > this.stripEl.clientHeight + 2;
+        if (e.shiftKey || !canVertScroll) {
+          if (this.tabs.length > 1) {
+            e.preventDefault();
+            this.cycleTab(e.deltaY > 0 ? 1 : -1);
+          }
+        }
+      },
+      { passive: false }
+    );
+
     this.bindEvents();
     sortable(
       this.stripEl,

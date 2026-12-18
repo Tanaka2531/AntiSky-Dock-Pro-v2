@@ -364,6 +364,24 @@ pub fn run() {
         }
         RunEvent::WindowEvent {
             label,
+            event: tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Over { position }),
+            ..
+        } if label == "dock" => {
+            let scale = _app_handle
+                .get_webview_window("dock")
+                .and_then(|w| w.scale_factor().ok())
+                .unwrap_or(1.0)
+                .max(0.5);
+            let _ = _app_handle.emit(
+                "dock:file-drag-over",
+                serde_json::json!({
+                    "x": position.x / scale,
+                    "y": position.y / scale,
+                }),
+            );
+        }
+        RunEvent::WindowEvent {
+            label,
             event: tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }),
             ..
         } if label == "dock" => {

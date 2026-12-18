@@ -51,6 +51,7 @@ export interface AppFolderEntry {
 export interface AppFolder {
   id: string;
   name: string;
+  color?: string;
   apps: AppFolderEntry[];
 }
 
