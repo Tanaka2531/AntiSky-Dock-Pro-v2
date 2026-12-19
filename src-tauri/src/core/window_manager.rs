@@ -267,6 +267,78 @@ pub fn focus_webview_controller(app: &AppHandle, win: &WebviewWindow) {
 #[cfg(not(target_os = "windows"))]
 pub fn focus_webview_controller(_app: &AppHandle, _win: &WebviewWindow) {}
 
+/// Trims idle RAM working set of the main process and WebView2 renderer child processes
+/// whenever secondary popup windows (`settings`, `calendar`, `launcher`, `contextmenu`, `preview`) are hidden.
+#[cfg(target_os = "windows")]
+pub fn trim_hidden_window_memory(app: &AppHandle, win: &WebviewWindow) {
+    let label = win.label().to_string();
+    let app_ui = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Threading::{
+            GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
+        };
+
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn K32EmptyWorkingSet(h_process: *mut core::ffi::c_void) -> i32;
+        }
+
+        let Some(w) = app_ui.get_webview_window(&label) else {
+            return;
+        };
+        if w.is_visible().unwrap_or(false) {
+            return;
+        }
+        let _ = w.with_webview(move |wv| unsafe {
+            let ctrl = wv.controller();
+            // Hint WebView2 compositor that this hidden window needs zero frame composition
+            let _ = ctrl.SetIsVisible(false);
+            let mut browser_pid: u32 = 0;
+            if let Ok(core) = ctrl.CoreWebView2() {
+                let _ = core.BrowserProcessId(&mut browser_pid);
+            }
+            // Trim OS working set on background thread so UI thread never blocks
+            std::thread::spawn(move || {
+                let cur = GetCurrentProcess();
+                let _ = K32EmptyWorkingSet(cur.0);
+                if browser_pid != 0 {
+                    if let Ok(hproc) = OpenProcess(
+                        PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION,
+                        false,
+                        browser_pid,
+                    ) {
+                        if !hproc.0.is_null() {
+                            let _ = K32EmptyWorkingSet(hproc.0);
+                            let _ = CloseHandle(hproc);
+                        }
+                    }
+                }
+            });
+        });
+    });
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn trim_hidden_window_memory(_app: &AppHandle, _win: &WebviewWindow) {}
+
+/// Restores WebView2 controller visibility right before showing a previously trimmed popup window.
+#[cfg(target_os = "windows")]
+pub fn wake_webview_visibility(app: &AppHandle, win: &WebviewWindow) {
+    let label = win.label().to_string();
+    let app_ui = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(w) = app_ui.get_webview_window(&label) {
+            let _ = w.with_webview(|wv| unsafe {
+                let _ = wv.controller().SetIsVisible(true);
+            });
+        }
+    });
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn wake_webview_visibility(_app: &AppHandle, _win: &WebviewWindow) {}
+
 #[cfg(target_os = "windows")]
 pub fn bring_popup_above_dock(app: &AppHandle, win: &WebviewWindow, focus: bool) {
     use windows::Win32::Foundation::HWND;
@@ -736,9 +808,11 @@ pub fn position_and_show_settings(app: &AppHandle, open: Option<bool>) -> Result
     };
     if !should_open {
         let _ = win.hide();
+        trim_hidden_window_memory(app, &win);
         enforce_z_order(app);
         return Ok(());
     }
+    wake_webview_visibility(app, &win);
 
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(app, mon_idx);
@@ -946,8 +1020,10 @@ pub fn position_dynamic_island(
 
     if !enabled {
         let _ = island.hide();
+        trim_hidden_window_memory(app, &island);
         return Ok(());
     }
+    wake_webview_visibility(app, &island);
 
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(app, mon_idx);

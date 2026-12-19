@@ -390,7 +390,7 @@ function drawS(resetScroll = false): void {
       ([id, ico, label]) =>
         `<button class="set-tab${activeTab === id ? " on" : ""}" data-tab="${id}">${ico}<span>${label}</span></button>`
     ).join("") +
-    `<div class="set-ver">v${esc(updateResult?.currentVersion || "1.8.4")}</div>` +
+    `<div class="set-ver">v${esc(updateResult?.currentVersion || "1.9.0")}</div>` +
     `</aside>` +
     `<div class="set-body">${renderTabBody()}</div>` +
     `</div>`;

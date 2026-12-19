@@ -2,7 +2,7 @@ use crate::core::state::{lock_safe, INSTALLED_CACHE};
 use crate::storage::pinned::{load_pinned_apps, save_pinned_apps, PinnedApp};
 use crate::win;
 use crate::win::windows_tracker::{DockAppEntry, InstalledAppEntry};
-use crate::workers::merge_running_and_pinned;
+use crate::workers::{merge_running_and_pinned, set_running_app_order};
 use tauri::{AppHandle, Emitter};
 
 #[tauri::command]
@@ -65,16 +65,17 @@ pub async fn reorder_pinned_apps(
     let merged = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<DockAppEntry>, String> {
         let mut pinned = load_pinned_apps();
         let mut ordered = Vec::with_capacity(pinned.len());
-        for id in ids {
+        for id in &ids {
             if let Some(pos) = pinned
                 .iter()
-                .position(|p| p.id.eq_ignore_ascii_case(&id) || p.path.eq_ignore_ascii_case(&id))
+                .position(|p| p.id.eq_ignore_ascii_case(id) || p.path.eq_ignore_ascii_case(id))
             {
                 ordered.push(pinned.remove(pos));
             }
         }
         ordered.extend(pinned);
         save_pinned_apps(&ordered)?;
+        set_running_app_order(&ids);
         Ok(merge_running_and_pinned())
     })
     .await

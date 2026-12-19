@@ -1,7 +1,8 @@
 use crate::core::state::{
     get_current_edge, get_replace_cfg, reset_last_dock_geo, set_replace_cfg, spawn_watchdog_once,
     ReplaceTaskbarConfig, ACTIVE_MONITOR_IDX, ADAPTIVE_GLASS_ON, AUDIO_VIZ_ON, DOCK_IS_ECO,
-    FULLSCREEN_AUTO_HIDE, HIDE_TASKBAR_ONLY, INTELLIHIDE_ON, PINNED_BAR_ON,
+    FULLSCREEN_AUTO_HIDE, HIDE_TASKBAR_ONLY, INTELLIHIDE_ON, PINNED_BAR_ON, WIDGET_CLIPBOARD_ON,
+    WIDGET_CLOCK_ON, WIDGET_MEDIA_ON, WIDGET_SYSINFO_ON, WIDGET_VOLUME_ON,
 };
 use crate::core::window_manager::{self, get_monitor_metrics_by_index, MonitorInfo};
 use crate::win;
@@ -166,6 +167,23 @@ pub fn set_adaptive_glass(enabled: bool) -> Result<(), String> {
 #[tauri::command]
 pub fn set_audio_visualizer(enabled: bool) -> Result<(), String> {
     AUDIO_VIZ_ON.store(enabled, Ordering::SeqCst);
+    Ok(())
+}
+
+/// Syncs active widget visibility flags so background workers achieve 0% CPU when corresponding widgets are hidden.
+#[tauri::command]
+pub fn set_active_widgets(
+    sysinfo: bool,
+    media: bool,
+    volume: bool,
+    clipboard: bool,
+    clock: bool,
+) -> Result<(), String> {
+    WIDGET_SYSINFO_ON.store(sysinfo, Ordering::Relaxed);
+    WIDGET_MEDIA_ON.store(media, Ordering::Relaxed);
+    WIDGET_VOLUME_ON.store(volume, Ordering::Relaxed);
+    WIDGET_CLIPBOARD_ON.store(clipboard, Ordering::Relaxed);
+    WIDGET_CLOCK_ON.store(clock, Ordering::Relaxed);
     Ok(())
 }
 

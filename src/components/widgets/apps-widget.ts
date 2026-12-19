@@ -60,15 +60,19 @@ export class AppsWidget implements DockWidget {
   private springFolderId: string | null = null;
   private springFolderTimer = 0;
   private activeFolderPopupId: string | null = null;
+  private openNativePopupKey: string | null = null;
   private ptrDrag: {
     pointerId: number;
+    dragKind: "app" | "folder";
     dragIdx: number;
+    dragFolderId: string | null;
     tile: HTMLElement;
     startX: number;
     startY: number;
     active: boolean;
     ghost: HTMLElement | null;
-    mergeTarget: HTMLElement | null;
+    dropTarget: HTMLElement | null;
+    dropAction: "merge" | "before" | "after" | null;
   } | null = null;
   private suppressNextClick = false;
 
@@ -150,35 +154,69 @@ export class AppsWidget implements DockWidget {
     }, 300);
   }
 
+  public clearOpenPopupKey(): void {
+    this.openNativePopupKey = null;
+  }
+
+  public closeOpenNativePopup(): void {
+    if (this.openNativePopupKey) {
+      this.openNativePopupKey = null;
+      void safeEmit("ctxmenu:close");
+    }
+  }
+
   /**
-   * Reliable Pointer-Events Drag-to-Group & Reorder for Tauri v2 WebView2
+   * Reliable Pointer-Events Drag-to-Reorder & Drag-to-Group for Tauri v2 WebView2
    * (avoids HTML5 drag-drop interception by native OLE file drop!).
-   * Drop an app icon directly onto another app icon -> creates a Folder Stack!
-   * Drop an app icon onto an existing Folder Stack -> adds app to that Folder!
+   * - Drag onto outer 30% edge of another tile -> Reorder position!
+   * - Drag onto center 40% of another app/folder -> Merge into Folder Stack!
    */
   private bindPointerAppDrag(): void {
-    const clearMergeTarget = () => {
-      if (this.ptrDrag?.mergeTarget) {
-        this.ptrDrag.mergeTarget.classList.remove("merge-target");
-        this.ptrDrag.mergeTarget = null;
+    const clearDropTarget = () => {
+      if (this.ptrDrag?.dropTarget) {
+        this.ptrDrag.dropTarget.classList.remove("merge-target", "drop-before", "drop-after");
+        this.ptrDrag.dropTarget = null;
+        this.ptrDrag.dropAction = null;
       }
     };
 
     this.rowEl.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || this.el.closest(".dock-grid.edit-mode")) return;
-      const tile = (e.target as HTMLElement | null)?.closest<HTMLElement>(".ai.real-app");
-      if (!tile || tile.dataset.i === undefined || tile.dataset.i === "+") return;
+      const tile = (e.target as HTMLElement | null)?.closest<HTMLElement>(".ai.real-app, .ai.app-folder");
+      if (!tile || tile.dataset.i === "+") return;
+
+      if (tile.classList.contains("app-folder") && tile.dataset.folderId) {
+        this.ptrDrag = {
+          pointerId: e.pointerId,
+          dragKind: "folder",
+          dragIdx: -1,
+          dragFolderId: tile.dataset.folderId,
+          tile,
+          startX: e.clientX,
+          startY: e.clientY,
+          active: false,
+          ghost: null,
+          dropTarget: null,
+          dropAction: null,
+        };
+        return;
+      }
+
+      if (tile.dataset.i === undefined) return;
       const dragIdx = Number(tile.dataset.i);
       if (!this.realApps[dragIdx]) return;
       this.ptrDrag = {
         pointerId: e.pointerId,
+        dragKind: "app",
         dragIdx,
+        dragFolderId: null,
         tile,
         startX: e.clientX,
         startY: e.clientY,
         active: false,
         ghost: null,
-        mergeTarget: null,
+        dropTarget: null,
+        dropAction: null,
       };
     });
 
@@ -189,12 +227,16 @@ export class AppsWidget implements DockWidget {
         if (Math.hypot(e.clientX - st.startX, e.clientY - st.startY) < 7) return;
         st.active = true;
         this.hideTip();
+        this.closeOpenNativePopup();
         this.scheduleMag(null);
         st.tile.classList.add("dg");
-        const app = this.realApps[st.dragIdx];
+        const labelName =
+          st.dragKind === "folder"
+            ? (this.store.settings.appFolders || []).find((f) => f.id === st.dragFolderId)?.name || "Nhóm"
+            : this.realApps[st.dragIdx]?.name || "App";
         const ghost = document.createElement("div");
         ghost.className = "drag-ghost";
-        ghost.textContent = `📁 ${app?.name || "App"}`;
+        ghost.textContent = st.dragKind === "folder" ? `📁 ${labelName}` : `📦 ${labelName}`;
         ghost.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0) translate(-50%, -50%)`;
         document.body.appendChild(ghost);
         st.ghost = ghost;
@@ -208,14 +250,52 @@ export class AppsWidget implements DockWidget {
       if (st.ghost) st.ghost.style.display = "";
 
       const targetTile = under?.closest<HTMLElement>(".ai.real-app, .ai.app-folder") ?? null;
-      if (targetTile && targetTile !== st.tile && targetTile.dataset.i !== "+") {
-        if (st.mergeTarget !== targetTile) {
-          clearMergeTarget();
-          st.mergeTarget = targetTile;
-          targetTile.classList.add("merge-target");
+      if (!targetTile || targetTile === st.tile || targetTile.dataset.i === "+") {
+        clearDropTarget();
+        return;
+      }
+
+      const rect = targetTile.getBoundingClientRect();
+      const vertStrip = this.isVerticalStrip();
+      const rel = vertStrip
+        ? (e.clientY - rect.top) / Math.max(1, rect.height)
+        : (e.clientX - rect.left) / Math.max(1, rect.width);
+
+      let nextAction: "merge" | "before" | "after" | null = null;
+      if (st.dragKind === "folder") {
+        if (targetTile.classList.contains("app-folder")) {
+          nextAction = rel < 0.5 ? "before" : "after";
         }
       } else {
-        clearMergeTarget();
+        if (targetTile.classList.contains("app-folder")) {
+          nextAction = "merge";
+        } else if (targetTile.classList.contains("real-app")) {
+          if (rel < 0.28) nextAction = "before";
+          else if (rel > 0.72) nextAction = "after";
+          else nextAction = "merge";
+        }
+      }
+
+      if (!nextAction) {
+        clearDropTarget();
+        return;
+      }
+
+      if (st.dropTarget !== targetTile || st.dropAction !== nextAction) {
+        clearDropTarget();
+        st.dropTarget = targetTile;
+        st.dropAction = nextAction;
+        targetTile.classList.add(
+          nextAction === "merge" ? "merge-target" : nextAction === "before" ? "drop-before" : "drop-after"
+        );
+        if (st.ghost) {
+          const baseName =
+            st.dragKind === "folder"
+              ? (this.store.settings.appFolders || []).find((f) => f.id === st.dragFolderId)?.name || "Nhóm"
+              : this.realApps[st.dragIdx]?.name || "App";
+          st.ghost.textContent =
+            nextAction === "merge" ? `📁 Gom nhóm: ${baseName}` : `⇄ Đổi vị trí: ${baseName}`;
+        }
       }
     });
 
@@ -224,10 +304,10 @@ export class AppsWidget implements DockWidget {
       if (!st || e.pointerId !== st.pointerId) return;
       this.ptrDrag = null;
       const wasActive = st.active;
-      const target = st.mergeTarget;
-      const fromIdx = st.dragIdx;
+      const target = st.dropTarget;
+      const action = st.dropAction;
       st.tile.classList.remove("dg");
-      if (target) target.classList.remove("merge-target");
+      if (target) target.classList.remove("merge-target", "drop-before", "drop-after");
       st.ghost?.remove();
 
       if (!wasActive) return;
@@ -236,13 +316,71 @@ export class AppsWidget implements DockWidget {
         this.suppressNextClick = false;
       }, 120);
 
-      if (target) {
-        this.handleAppMerge(fromIdx, target);
+      if (!target || !action) return;
+
+      if (action === "merge" && st.dragKind === "app") {
+        this.handleAppMerge(st.dragIdx, target);
+      } else if (action === "before" || action === "after") {
+        if (st.dragKind === "app" && target.classList.contains("real-app") && target.dataset.i !== undefined) {
+          this.handleAppReorder(st.dragIdx, Number(target.dataset.i), action);
+        } else if (
+          st.dragKind === "folder" &&
+          st.dragFolderId &&
+          target.classList.contains("app-folder") &&
+          target.dataset.folderId
+        ) {
+          this.handleFolderReorder(st.dragFolderId, target.dataset.folderId, action);
+        }
       }
     };
 
     window.addEventListener("pointerup", finishDrag);
     window.addEventListener("pointercancel", finishDrag);
+  }
+
+  private handleAppReorder(fromIdx: number, toIdx: number, place: "before" | "after"): void {
+    if (fromIdx === toIdx || !this.realApps[fromIdx] || !this.realApps[toIdx]) return;
+    const targetId = this.realApps[toIdx].id;
+    const next = [...this.realApps];
+    const [moved] = next.splice(fromIdx, 1);
+    let insertAt = next.findIndex((a) => a.id === targetId);
+    if (insertAt < 0) return;
+    if (place === "after") insertAt += 1;
+
+    // Keep pinned apps grouped cleanly if moving among pinned/unpinned sections:
+    // If dragged onto a pinned app while unpinned, auto-pin it so user's custom position is permanent!
+    const targetWasPinned = this.realApps[toIdx].pinned;
+    if (targetWasPinned && !moved.pinned && moved.path) {
+      moved.pinned = true;
+      this.realApps = next;
+      this.realApps.splice(insertAt, 0, moved);
+      this.lastStructureSig = "";
+      this.render();
+      const orderedIds = this.realApps.map((a) => a.id);
+      void pinApp(moved.name, moved.path).then(() => reorderPinnedApps(orderedIds));
+      return;
+    }
+
+    next.splice(insertAt, 0, moved);
+    this.realApps = next;
+    this.lastStructureSig = "";
+    this.render();
+    void reorderPinnedApps(this.realApps.map((a) => a.id));
+  }
+
+  private handleFolderReorder(fromId: string, toId: string, place: "before" | "after"): void {
+    if (fromId === toId) return;
+    const list = [...(this.store.settings.appFolders || [])];
+    const fromIdx = list.findIndex((f) => f.id === fromId);
+    if (fromIdx < 0) return;
+    const [moved] = list.splice(fromIdx, 1);
+    let insertAt = list.findIndex((f) => f.id === toId);
+    if (insertAt < 0) return;
+    if (place === "after") insertAt += 1;
+    list.splice(insertAt, 0, moved);
+    this.store.patchSettings({ appFolders: list });
+    void broadcastSettings(this.store.settings);
+    this.render();
   }
 
   /** Smartphone-style drag-to-group: drop app A onto app B (creates folder) or onto existing folder (adds app). */
@@ -360,9 +498,18 @@ export class AppsWidget implements DockWidget {
       const runningCount = this.realApps.filter((a) => a.running).length;
       this.hdrEl.textContent = `Ứng dụng · ${runningCount} đang chạy`;
 
-      // Fast-path: if only the active window highlight changed, patch `.act` class in-place (zero innerHTML / PNG decode!)
       const folders = this.store.settings.appFolders || [];
-      const folderSig = folders.map((f) => `${f.id}:${f.name}:${f.color || ""}:${f.apps.length}`).join(",");
+      const groupedPaths = new Set<string>();
+      for (const f of folders) {
+        for (const fa of f.apps) {
+          if (fa.path) groupedPaths.add(fa.path.toLowerCase());
+        }
+      }
+
+      // Fast-path: if only the active window highlight changed, patch `.act` class in-place (zero innerHTML / PNG decode!)
+      const folderSig = folders
+        .map((f) => `${f.id}:${f.name}:${f.color || ""}:${f.apps.map((a) => a.path.toLowerCase()).join("|")}`)
+        .join(",");
       const structSig =
         this.realApps
           .map(
@@ -372,18 +519,35 @@ export class AppsWidget implements DockWidget {
           .join(";") + `||${folderSig}`;
       if (structSig === this.lastStructureSig && this.rowEl.childElementCount > 0) {
         const nodes = this.rowEl.querySelectorAll<HTMLElement>(".ai.real-app");
-        if (nodes.length === this.realApps.length) {
-          this.realApps.forEach((a, i) => {
-            nodes[i].classList.toggle("act", a.active);
-          });
-          return;
-        }
+        nodes.forEach((node) => {
+          const idx = Number(node.dataset.i);
+          const app = this.realApps[idx];
+          if (app) node.classList.toggle("act", app.active);
+        });
+        folders.forEach((f) => {
+          const fNode = this.rowEl.querySelector<HTMLElement>(`.ai.app-folder[data-folder-id="${CSS.escape(f.id)}"]`);
+          if (fNode) {
+            const anyAct = f.apps.some((fa) =>
+              this.realApps.some((ra) => ra.active && ra.path.toLowerCase() === fa.path.toLowerCase())
+            );
+            fNode.classList.toggle("act", anyAct);
+          }
+        });
+        return;
       }
       this.lastStructureSig = structSig;
 
+      const byPath = new Map<string, DockAppEntry>();
+      this.realApps.forEach((a) => {
+        if (a.path) byPath.set(a.path.toLowerCase(), a);
+      });
+
       let h = "";
+      let prevRenderedPinned: boolean | null = null;
       this.realApps.forEach((a, i) => {
-        if (i && this.realApps[i - 1].pinned && !a.pinned) h += '<div class="sp"></div>';
+        if (a.path && groupedPaths.has(a.path.toLowerCase())) return;
+        if (prevRenderedPinned === true && !a.pinned) h += '<div class="sp"></div>';
+        prevRenderedPinned = a.pinned;
         const cls = `ai real-app${a.running ? " run" : ""}${a.active ? " act" : ""}`;
         const label = a.windowCount > 1 ? `${a.name} · ${a.windowCount} cửa sổ` : a.name;
         const inner = a.iconDataUrl
@@ -397,18 +561,36 @@ export class AppsWidget implements DockWidget {
       });
 
       if (folders.length > 0) {
-        h += '<div class="sp"></div>';
+        if (prevRenderedPinned !== null) h += '<div class="sp"></div>';
         folders.forEach((f) => {
+          let anyRun = false;
+          let anyAct = false;
+          let folderBadge = 0;
+          f.apps.forEach((fa) => {
+            const live = fa.path ? byPath.get(fa.path.toLowerCase()) : undefined;
+            if (live) {
+              if (live.running) anyRun = true;
+              if (live.active) anyAct = true;
+              folderBadge += live.badgeCount || 0;
+            }
+          });
           const minis = f.apps
             .slice(0, 4)
-            .map((a) =>
-              a.iconDataUrl
-                ? `<span class="f-mini"><img src="${a.iconDataUrl}" alt="" /></span>`
-                : `<span class="f-mini">${esc(a.name.slice(0, 1).toUpperCase())}</span>`
-            )
+            .map((a) => {
+              const live = a.path ? byPath.get(a.path.toLowerCase()) : undefined;
+              const ico = live?.iconDataUrl || a.iconDataUrl;
+              return ico
+                ? `<span class="f-mini"><img src="${ico}" alt="" /></span>`
+                : `<span class="f-mini">${esc(a.name.slice(0, 1).toUpperCase())}</span>`;
+            })
             .join("");
-          const fStyle = f.color ? ` style="border-color:${esc(f.color)};box-shadow:inset 0 0 12px ${esc(f.color)}33"` : "";
-          h += `<div class="ai app-folder" data-folder-id="${esc(f.id)}" data-lbl="📁 ${esc(f.name)} (${f.apps.length})" title="📁 ${esc(f.name)}"${fStyle}>${minis || '<span class="f-mini">📁</span>'}</div>`;
+          const fCls = `ai app-folder${anyRun ? " run" : ""}${anyAct ? " act" : ""}`;
+          const fBadgeHtml =
+            folderBadge > 0 ? `<span class="app-badge">${folderBadge > 99 ? "99+" : folderBadge}</span>` : "";
+          const fStyle = f.color
+            ? ` style="border-color:${esc(f.color)};box-shadow:inset 0 0 12px ${esc(f.color)}33"`
+            : "";
+          h += `<div class="${fCls}" data-folder-id="${esc(f.id)}" data-lbl="📁 ${esc(f.name)} (${f.apps.length})" title="📁 ${esc(f.name)}"${fStyle}>${minis || '<span class="f-mini">📁</span>'}${fBadgeHtml}</div>`;
         });
       }
 
@@ -516,6 +698,7 @@ export class AppsWidget implements DockWidget {
     this.hideTip();
     // Open sleek Liquid Glass popup window anchored beside the clicked icon (never clipped!)
     if (this.useReal) {
+      this.openNativePopupKey = `app:${app.id}`;
       const r = el.getBoundingClientRect();
       void broadcastSettings(this.store.settings);
       void showAppContextPopup(
@@ -577,19 +760,30 @@ export class AppsWidget implements DockWidget {
     this.hideTip();
     // Open in dedicated floating native `contextmenu` window so it is NEVER clipped in 76px Mini / collapsed mode!
     if (this.useReal) {
+      this.openNativePopupKey = `folder:${folder.id}`;
       const r = el.getBoundingClientRect();
+      const byPath = new Map<string, DockAppEntry>();
+      this.realApps.forEach((ra) => {
+        if (ra.path) byPath.set(ra.path.toLowerCase(), ra);
+      });
       void broadcastSettings(this.store.settings);
       void showFolderPopupWindow(
         {
           id: folder.id,
           name: folder.name,
           color: folder.color,
-          apps: folder.apps.map((a) => ({
-            id: a.id || a.path.toLowerCase(),
-            name: a.name,
-            path: a.path,
-            iconDataUrl: a.iconDataUrl ?? null,
-          })),
+          apps: folder.apps.map((a) => {
+            const live = a.path ? byPath.get(a.path.toLowerCase()) : undefined;
+            return {
+              id: a.id || a.path.toLowerCase(),
+              name: a.name,
+              path: a.path,
+              iconDataUrl: live?.iconDataUrl || a.iconDataUrl || null,
+              hwnd: live?.hwnd ?? null,
+              running: Boolean(live?.running),
+              active: Boolean(live?.active),
+            };
+          }),
         },
         Math.round(r.left + r.width / 2),
         Math.round(r.top + r.height / 2),
@@ -781,6 +975,10 @@ export class AppsWidget implements DockWidget {
       const a = (e.target as HTMLElement | null)?.closest<HTMLElement>(".ai");
       if (!a) return;
       if (a.dataset.folderId) {
+        if (this.useReal && this.openNativePopupKey === `folder:${a.dataset.folderId}`) {
+          this.closeOpenNativePopup();
+          return;
+        }
         const folder = (this.store.settings.appFolders || []).find((f) => f.id === a.dataset.folderId);
         if (folder) this.showFolderPopup(a, folder);
         return;
@@ -964,8 +1162,16 @@ export class AppsWidget implements DockWidget {
     });
 
     document.addEventListener("mousedown", (e) => {
-      if (this.ctxEl.classList.contains("s") && !(e.target as HTMLElement | null)?.closest("#app-ctx")) {
+      const target = e.target as HTMLElement | null;
+      if (this.ctxEl.classList.contains("s") && !target?.closest("#app-ctx")) {
         this.hideCtx();
+      }
+      if (this.openNativePopupKey) {
+        const clickedFolder = target?.closest<HTMLElement>(".ai.app-folder")?.dataset.folderId;
+        const clickedKey = clickedFolder ? `folder:${clickedFolder}` : null;
+        if (clickedKey !== this.openNativePopupKey) {
+          this.closeOpenNativePopup();
+        }
       }
     });
   }

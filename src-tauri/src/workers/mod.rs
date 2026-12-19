@@ -2,6 +2,7 @@ use crate::core::logger::{log_error, log_info};
 use crate::core::state::{
     get_last_full_dock_geo, is_dock_off, is_eco_mode, reset_last_dock_geo, ACTIVE_MONITOR_IDX,
     ADAPTIVE_GLASS_ON, DOCK_IS_LOCKED, DYNAMIC_ISLAND_ON, FULLSCREEN_AUTO_HIDE, INTELLIHIDE_ON,
+    WIDGET_CLIPBOARD_ON, WIDGET_CLOCK_ON, WIDGET_MEDIA_ON, WIDGET_SYSINFO_ON, WIDGET_VOLUME_ON,
 };
 use crate::core::window_manager::{enforce_z_order, get_monitor_metrics_by_index};
 use crate::storage::pinned::load_pinned_apps;
@@ -20,6 +21,25 @@ static RUNNING_APP_ORDER: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
 
 fn running_app_order() -> &'static Mutex<Vec<String>> {
     RUNNING_APP_ORDER.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// Allows user drag-reorder on the Dock to update the stable order of unpinned running apps as well.
+pub fn set_running_app_order(ids: &[String]) {
+    if let Ok(mut order) = running_app_order().lock() {
+        let mut next: Vec<String> = Vec::with_capacity(ids.len() + order.len());
+        for id in ids {
+            let lower = id.to_ascii_lowercase();
+            if !next.contains(&lower) {
+                next.push(lower);
+            }
+        }
+        for existing in order.iter() {
+            if !next.contains(existing) {
+                next.push(existing.clone());
+            }
+        }
+        *order = next;
+    }
 }
 
 pub fn merge_running_and_pinned() -> Vec<DockAppEntry> {
@@ -242,39 +262,51 @@ pub fn spawn_all_workers(app: AppHandle) {
         });
     }
 
-    // 2. Media & Audio watcher (Eco-aware: 2s active, 6s eco)
+    // 2. Media & Audio watcher (Zero-CPU sleep when both widgets & Dynamic Island are disabled!)
     {
         let app = app.clone();
         let mut last_media_sig = String::new();
         let mut last_audio_sig = String::new();
         spawn_safe_loop("media-audio", move || {
-            if is_dock_off() {
-                return Duration::from_millis(4000);
-            }
-            let m = win::media::get_media_state();
-            let msig = format!(
-                "{}|{}|{}|{}|{}|{}|{}",
-                m.has_session as u8,
-                m.title,
-                m.artist,
-                m.playing as u8,
-                m.position,
-                m.duration,
-                m.cover_data_url.is_some() as u8
-            );
-            if msig != last_media_sig {
-                last_media_sig = msig;
-                let _ = app.emit("media:sync", &m);
+            let island_on = DYNAMIC_ISLAND_ON.load(Ordering::Relaxed);
+            let want_media = WIDGET_MEDIA_ON.load(Ordering::Relaxed) || island_on;
+            let want_vol = WIDGET_VOLUME_ON.load(Ordering::Relaxed);
+
+            if (is_dock_off() && !island_on)
+                || DOCK_IS_LOCKED.load(Ordering::Relaxed)
+                || (!want_media && !want_vol)
+            {
+                return Duration::from_millis(4500);
             }
 
-            let a = win::audio::get_audio_state();
-            let asig = format!("{}|{}", a.volume, a.muted as u8);
-            if asig != last_audio_sig {
-                last_audio_sig = asig;
-                let _ = app.emit("audio:sync", &a);
+            if want_media {
+                let m = win::media::get_media_state();
+                let msig = format!(
+                    "{}|{}|{}|{}|{}|{}|{}",
+                    m.has_session as u8,
+                    m.title,
+                    m.artist,
+                    m.playing as u8,
+                    m.position,
+                    m.duration,
+                    m.cover_data_url.is_some() as u8
+                );
+                if msig != last_media_sig {
+                    last_media_sig = msig;
+                    let _ = app.emit("media:sync", &m);
+                }
             }
 
-            if is_eco_mode() && !DYNAMIC_ISLAND_ON.load(Ordering::SeqCst) {
+            if want_vol && !is_dock_off() {
+                let a = win::audio::get_audio_state();
+                let asig = format!("{}|{}", a.volume, a.muted as u8);
+                if asig != last_audio_sig {
+                    last_audio_sig = asig;
+                    let _ = app.emit("audio:sync", &a);
+                }
+            }
+
+            if is_eco_mode() && !island_on {
                 Duration::from_millis(6000)
             } else {
                 Duration::from_millis(2000)
@@ -282,20 +314,31 @@ pub fn spawn_all_workers(app: AppHandle) {
         });
     }
 
-    // 3. Sysinfo & System Status watcher (Eco-aware: 2.5s active, 7s eco)
+    // 3. Sysinfo & System Status watcher (Zero-CPU sleep when SysInfo & Clock widgets are disabled!)
     {
         let app = app.clone();
         let mut mon = win::sysinfo::SysMonitor::new();
         spawn_safe_loop("sysinfo", move || {
-            if is_dock_off() || DOCK_IS_LOCKED.load(Ordering::SeqCst) {
+            let island_on = DYNAMIC_ISLAND_ON.load(Ordering::Relaxed);
+            let want_sys = (WIDGET_SYSINFO_ON.load(Ordering::Relaxed) && !is_eco_mode()) || island_on;
+            let want_clk = WIDGET_CLOCK_ON.load(Ordering::Relaxed) && !is_dock_off();
+
+            if DOCK_IS_LOCKED.load(Ordering::Relaxed)
+                || ((is_dock_off() && !island_on) || (!want_sys && !want_clk))
+            {
                 return Duration::from_millis(6000);
             }
-            let stats = mon.sample();
-            let _ = app.emit("sysinfo:sync", &stats);
-            let st = win::status::get_system_status();
-            let _ = app.emit("status:sync", &st);
 
-            if is_eco_mode() {
+            if want_sys {
+                let stats = mon.sample();
+                let _ = app.emit("sysinfo:sync", &stats);
+            }
+            if want_clk {
+                let st = win::status::get_system_status();
+                let _ = app.emit("status:sync", &st);
+            }
+
+            if is_eco_mode() && !island_on {
                 Duration::from_millis(8000)
             } else {
                 Duration::from_millis(2500)
@@ -303,11 +346,17 @@ pub fn spawn_all_workers(app: AppHandle) {
         });
     }
 
-    // 4. Clipboard watcher (lightweight sequence check)
+    // 4. Clipboard watcher (Zero-CPU sleep when Clipboard widget is disabled or screen is locked!)
     {
         let app = app.clone();
         let mut last_seq = win::clipboard::get_clipboard_sequence();
         spawn_safe_loop("clipboard", move || {
+            if !WIDGET_CLIPBOARD_ON.load(Ordering::Relaxed)
+                || DOCK_IS_LOCKED.load(Ordering::Relaxed)
+                || is_dock_off()
+            {
+                return Duration::from_millis(3500);
+            }
             let seq = win::clipboard::get_clipboard_sequence();
             if seq != last_seq {
                 last_seq = seq;

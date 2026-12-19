@@ -46,6 +46,9 @@ export interface AppFolderEntry {
   name: string;
   path: string;
   iconDataUrl?: string | null;
+  hwnd?: number | null;
+  running?: boolean;
+  active?: boolean;
 }
 
 export interface AppFolder {

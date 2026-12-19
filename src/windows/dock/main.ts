@@ -9,6 +9,7 @@ import {
   isVerticalEdge,
   pad,
   ymd,
+  type AppFolder,
   type AudioState,
   type CalendarState,
   type DockAppEntry,
@@ -44,6 +45,7 @@ import {
   safeEmit,
   safeListen,
   sendBrowserCommand,
+  setActiveWidgets,
   setAdaptiveGlass,
   setAudioVisualizer,
   setDockEcoMode,
@@ -359,6 +361,7 @@ let lastFsAuto = true;
 let lastIntellihide = false;
 let lastAdaptiveGlass = false;
 let lastAudioViz: boolean | null = null;
+let lastActiveWidgetsSig = "";
 let lastWallpaperDyn = false;
 let lastEdgeSent = "";
 let lastLayoutModeSent = "";
@@ -450,6 +453,18 @@ function applyAll(fromRemote = false): void {
   if (wantViz !== lastAudioViz) {
     lastAudioViz = wantViz;
     void setAudioVisualizer(wantViz);
+  }
+  const activeWidgetsFlags = {
+    sysinfo: Boolean(S.wsys) && effLayout !== "mini",
+    media: Boolean(S.np),
+    volume: Boolean(S.wvol) && effLayout !== "mini",
+    clipboard: Boolean(S.wclip) && effLayout !== "mini",
+    clock: Boolean(S.showClock),
+  };
+  const activeWidgetsSig = `${Number(activeWidgetsFlags.sysinfo)}${Number(activeWidgetsFlags.media)}${Number(activeWidgetsFlags.volume)}${Number(activeWidgetsFlags.clipboard)}${Number(activeWidgetsFlags.clock)}`;
+  if (activeWidgetsSig !== lastActiveWidgetsSig) {
+    lastActiveWidgetsSig = activeWidgetsSig;
+    void setActiveWidgets(activeWidgetsFlags);
   }
   if (Boolean(S.dynamicWallpaperAccent) !== lastWallpaperDyn) {
     lastWallpaperDyn = Boolean(S.dynamicWallpaperAccent);
@@ -777,19 +792,22 @@ function checkReminders(): void {
 }
 
 window.setInterval(() => {
-  clockWidget.update();
+  const S = store.settings;
+  if (S.off) return;
+  if (S.showClock) clockWidget.update();
   checkReminders();
-  sysInfoWidget.tickDemo();
-  nowPlayingWidget.tickSecond();
+  if (S.wsys && !S.col && S.layout !== "mini") sysInfoWidget.tickDemo();
+  if (S.np) nowPlayingWidget.tickSecond();
 }, 1000);
 
 // 10. Tauri Cross-Window Events
 void safeListen<{
-  action: "rename" | "color" | "remove-app" | "delete";
+  action: "rename" | "color" | "remove-app" | "extract-app" | "reorder-apps" | "delete";
   folderId: string;
   name?: string;
   color?: string;
   index?: number;
+  apps?: AppFolder["apps"];
 }>("folder:mutate", (p) => {
   const cur = store.settings.appFolders || [];
   let next = cur;
@@ -798,13 +816,31 @@ void safeListen<{
     notify("✎ Đã đổi tên thư mục", p.name);
   } else if (p.action === "color" && p.color) {
     next = cur.map((f) => (f.id === p.folderId ? { ...f, color: p.color } : f));
-  } else if (p.action === "remove-app" && typeof p.index === "number") {
-    next = cur.map((f) =>
-      f.id === p.folderId ? { ...f, apps: f.apps.filter((_, i) => i !== p.index) } : f
-    );
+  } else if ((p.action === "remove-app" || p.action === "extract-app") && typeof p.index === "number") {
+    const targetFolder = cur.find((f) => f.id === p.folderId);
+    const extracted = targetFolder?.apps[p.index];
+    next = cur
+      .map((f) =>
+        f.id === p.folderId ? { ...f, apps: f.apps.filter((_, i) => i !== p.index) } : f
+      )
+      .filter((f) => !(f.id === p.folderId && f.apps.length === 0 && /^Nhóm\s+\d+$/i.test(f.name)));
+    if (extracted) {
+      // Ensure extracted app is pinned on Dock if it isn't currently running/pinned
+      if (isTauri() && extracted.path) {
+        const alreadyVisible = appsWidget.realApps.some(
+          (ra) => ra.path.toLowerCase() === extracted.path.toLowerCase()
+        );
+        if (!alreadyVisible) {
+          void pinApp(extracted.name, extracted.path);
+        }
+      }
+      notify("📤 Đã đưa về thanh Dock", extracted.name);
+    }
+  } else if (p.action === "reorder-apps" && Array.isArray(p.apps)) {
+    next = cur.map((f) => (f.id === p.folderId ? { ...f, apps: p.apps! } : f));
   } else if (p.action === "delete") {
     next = cur.filter((f) => f.id !== p.folderId);
-    notify("🗑️ Đã xóa thư mục", "Các ứng dụng gốc vẫn giữ nguyên");
+    notify("🗑️ Đã xóa thư mục", "Các ứng dụng gốc đã trở lại thanh Dock");
   }
   store.patchSettings({ appFolders: next });
   appsWidget.render();
@@ -821,6 +857,7 @@ void safeListen<{ label: string; open: boolean }>("popup:visibility", ({ label, 
     fsm.setLock(label as VisibilityLock, open);
   } else if (label === "contextmenu") {
     fsm.setLock("contextMenu", open);
+    if (!open) appsWidget.clearOpenPopupKey();
   }
 });
 

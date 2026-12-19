@@ -5,7 +5,9 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 
-use crate::core::state::{is_dock_off, is_eco_mode, AUDIO_VIZ_ON, DYNAMIC_ISLAND_ON};
+use crate::core::state::{
+    is_dock_off, is_eco_mode, AUDIO_VIZ_ON, DYNAMIC_ISLAND_ON, WIDGET_MEDIA_ON,
+};
 
 const BAND_FREQS_HZ: [f32; 10] = [
     65.0, 125.0, 250.0, 450.0, 800.0, 1400.0, 2400.0, 4000.0, 6500.0, 10000.0,
@@ -63,8 +65,10 @@ pub fn run_audio_visualizer_loop(app: AppHandle) {
     let mut was_active = false;
 
     loop {
+        let island_on = DYNAMIC_ISLAND_ON.load(Ordering::Relaxed);
         let enabled = AUDIO_VIZ_ON.load(Ordering::Relaxed)
-            && (!is_dock_off() || DYNAMIC_ISLAND_ON.load(Ordering::Relaxed))
+            && (WIDGET_MEDIA_ON.load(Ordering::Relaxed) || island_on)
+            && (!is_dock_off() || island_on)
             && !is_eco_mode();
         if !enabled {
             if was_active {
@@ -132,8 +136,10 @@ pub fn run_audio_visualizer_loop(app: AppHandle) {
             let mut silent_ticks = 0u32;
 
             loop {
+                let island_on = DYNAMIC_ISLAND_ON.load(Ordering::Relaxed);
                 let still_enabled = AUDIO_VIZ_ON.load(Ordering::Relaxed)
-                    && (!is_dock_off() || DYNAMIC_ISLAND_ON.load(Ordering::Relaxed))
+                    && (WIDGET_MEDIA_ON.load(Ordering::Relaxed) || island_on)
+                    && (!is_dock_off() || island_on)
                     && !is_eco_mode();
                 if !still_enabled {
                     break;

@@ -119,6 +119,16 @@ export function setAudioVisualizer(enabled: boolean): Promise<void> {
   return safeInvoke("set_audio_visualizer", { enabled });
 }
 
+export function setActiveWidgets(flags: {
+  sysinfo: boolean;
+  media: boolean;
+  volume: boolean;
+  clipboard: boolean;
+  clock: boolean;
+}): Promise<void> {
+  return safeInvoke("set_active_widgets", flags);
+}
+
 export function getWallpaperAccent(): Promise<string | undefined> {
   return safeInvoke<string>("get_wallpaper_accent");
 }

@@ -65,6 +65,52 @@ fn icon_cache() -> &'static Mutex<HashMap<String, Option<String>>> {
     ICON_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+fn icon_disk_dir() -> std::path::PathBuf {
+    let base = std::env::var_os("APPDATA")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    base.join("antiSky_dock").join("icons")
+}
+
+/// Fast FNV-1a 64-bit hash + file mtime stamp for persistent disk icon cache (`<0.2s` warm startup!).
+fn icon_disk_path(cache_key: &str, file_path: Option<&str>) -> std::path::PathBuf {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &b in cache_key.as_bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    if let Some(fp) = file_path {
+        if let Ok(meta) = std::fs::metadata(fp) {
+            if let Ok(mtime) = meta.modified() {
+                if let Ok(dur) = mtime.duration_since(std::time::UNIX_EPOCH) {
+                    h ^= dur.as_secs();
+                    h = h.wrapping_mul(0x100000001b3);
+                }
+            }
+        }
+    }
+    icon_disk_dir().join(format!("{h:016x}.b64"))
+}
+
+fn read_disk_icon_cache(cache_key: &str, file_path: Option<&str>) -> Option<String> {
+    let p = icon_disk_path(cache_key, file_path);
+    let data = std::fs::read_to_string(p).ok()?;
+    if data.starts_with("data:image/png;base64,") {
+        Some(data)
+    } else {
+        None
+    }
+}
+
+fn write_disk_icon_cache(cache_key: &str, file_path: Option<&str>, data_url: &str) {
+    let dir = icon_disk_dir();
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let p = icon_disk_path(cache_key, file_path);
+    let _ = std::fs::write(p, data_url);
+}
+
 fn friendly_name_from_path(path: &str, fallback_title: &str) -> String {
     let stem = Path::new(path)
         .file_stem()
@@ -114,7 +160,20 @@ pub fn extract_icon_data_url(path: &str) -> Option<String> {
         }
     }
 
+    if let Some(disk_hit) = read_disk_icon_cache(&key, Some(path)) {
+        if let Ok(mut cache) = icon_cache().lock() {
+            if cache.len() >= 256 {
+                cache.clear();
+            }
+            cache.insert(key, Some(disk_hit.clone()));
+        }
+        return Some(disk_hit);
+    }
+
     let result = extract_icon_uncached(path);
+    if let Some(ref url) = result {
+        write_disk_icon_cache(&key, Some(path), url);
+    }
     if let Ok(mut cache) = icon_cache().lock() {
         // Keep icon cache bounded to 256 entries so long-running memory stays flat
         if cache.len() >= 256 {
@@ -278,6 +337,17 @@ pub fn extract_icon_for_window(hwnd_raw: isize, path: &str, title: &str) -> Opti
         }
     }
 
+    let disk_file_ref = if is_uwp_host { None } else { Some(path) };
+    if let Some(disk_hit) = read_disk_icon_cache(&cache_key, disk_file_ref) {
+        if let Ok(mut cache) = icon_cache().lock() {
+            if cache.len() >= 256 {
+                cache.clear();
+            }
+            cache.insert(cache_key, Some(disk_hit.clone()));
+        }
+        return Some(disk_hit);
+    }
+
     // Try WM_GETICON / GCLP_HICON first for UWP apps or when exe icon isn't cached yet
     let mut result: Option<String> = None;
     if is_uwp_host {
@@ -320,6 +390,10 @@ pub fn extract_icon_for_window(hwnd_raw: isize, path: &str, title: &str) -> Opti
 
     if result.is_none() {
         result = extract_icon_uncached(path);
+    }
+
+    if let Some(ref url) = result {
+        write_disk_icon_cache(&cache_key, disk_file_ref, url);
     }
 
     if let Ok(mut cache) = icon_cache().lock() {

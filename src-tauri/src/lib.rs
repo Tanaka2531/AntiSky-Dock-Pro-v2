@@ -180,12 +180,11 @@ pub fn run() {
                 .unwrap_or_else(|_| build_empty_response(500))
         })
         .setup(|app| {
-            // NOTE: Never apply WS_EX_TOOLWINDOW to interactive text-input dialogs ("settings", "launcher", "calendar");
-            // `skipTaskbar: true` in tauri.conf.json already hides them from Taskbar without breaking WebView2 keyboard focus!
+            // NOTE: Never apply WS_EX_TOOLWINDOW to interactive dialogs ("settings", "launcher", "calendar", "contextmenu");
+            // `skipTaskbar: true` in tauri.conf.json already hides them from Taskbar without breaking WebView2 focus!
             for (lbl, no_activate) in [
                 ("dock", false),
                 ("preview", true),
-                ("contextmenu", false),
                 ("notifications", true),
                 ("restore", false),
                 ("island", true),
@@ -195,9 +194,17 @@ pub fn run() {
                     win::vibrancy::apply_dwm_theme(&w, false);
                 }
             }
-            for lbl in ["settings", "launcher", "calendar"] {
+            for lbl in ["settings", "launcher", "calendar", "contextmenu"] {
                 if let Some(w) = app.get_webview_window(lbl) {
                     win::vibrancy::apply_dwm_theme(&w, false);
+                }
+            }
+            // Trim idle RAM of all hidden secondary WebView2 windows immediately after boot
+            for lbl in ["settings", "launcher", "calendar", "contextmenu", "preview", "notifications", "restore", "island"] {
+                if let Some(w) = app.get_webview_window(lbl) {
+                    if !w.is_visible().unwrap_or(false) {
+                        window_manager::trim_hidden_window_memory(app.handle(), &w);
+                    }
                 }
             }
 
@@ -229,7 +236,7 @@ pub fn run() {
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("antiSky Dock v1.0.0")
+                .tooltip("antiSky Dock v1.9.0")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "toggle" => {
                         let edge = get_current_edge();
@@ -294,6 +301,7 @@ pub fn run() {
             commands::dock::set_intellihide,
             commands::dock::set_adaptive_glass,
             commands::dock::set_audio_visualizer,
+            commands::dock::set_active_widgets,
             commands::dock::get_wallpaper_accent,
             commands::dock::restore_system_taskbar,
             commands::apps::get_dock_apps,

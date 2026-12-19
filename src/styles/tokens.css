@@ -305,12 +305,52 @@ textarea {
   transition: height 0.06s linear;
 }
 
-/* Smartphone-style drag-to-group merge highlight */
+/* Smartphone-style drag-to-group merge highlight & edge reorder insertion bars */
 .ai.merge-target {
   transform: scale(1.14) !important;
   box-shadow: 0 0 0 2.5px var(--acc), 0 0 18px color-mix(in srgb, var(--acc) 65%, transparent) !important;
   border-radius: 14px;
   z-index: 8;
+}
+
+.ai.drop-before::before,
+.ai.drop-after::before {
+  content: "";
+  position: absolute;
+  top: 10%;
+  bottom: 10%;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--acc);
+  box-shadow: 0 0 10px var(--acc);
+  pointer-events: none;
+  z-index: 12;
+}
+
+.ai.drop-before::before {
+  left: -5px;
+}
+
+.ai.drop-after::before {
+  right: -5px;
+}
+
+:root[data-orient="vertical"] .dock.l-mini .ai.drop-before::before,
+:root[data-orient="vertical"] .dock.l-mini .ai.drop-after::before {
+  left: 10%;
+  right: 10%;
+  width: auto;
+  height: 3px;
+}
+
+:root[data-orient="vertical"] .dock.l-mini .ai.drop-before::before {
+  top: -6px;
+  bottom: auto;
+}
+
+:root[data-orient="vertical"] .dock.l-mini .ai.drop-after::before {
+  bottom: -6px;
+  top: auto;
 }
 
 /* Folder popup color swatches & inline rename */
