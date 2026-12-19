@@ -102,6 +102,16 @@ pub fn toggle_launcher_window(app: AppHandle, open: Option<bool>) -> Result<(), 
         let _ = app.emit("launcher:opened", ());
         let _ = win.show();
         bring_popup_above_dock(&app, &win, true);
+        // Re-assert WebView2 focus right after the user releases the Alt key from Alt+Space!
+        let app_delayed = app.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(145));
+            if let Some(w) = app_delayed.get_webview_window("launcher") {
+                if w.is_visible().unwrap_or(false) {
+                    crate::core::window_manager::focus_webview_controller(&app_delayed, &w);
+                }
+            }
+        });
     } else {
         let _ = win.hide();
         trim_hidden_window_memory(&app, &win);
@@ -418,6 +428,142 @@ pub fn show_volume_popup(
             "volume": volume,
             "muted": muted,
             "brightness": brightness,
+        }),
+    );
+    wake_webview_visibility(&app, &ctx);
+    let _ = ctx.show();
+    bring_popup_above_dock(&app, &ctx, true);
+    let _ = app.emit("popup:visibility", serde_json::json!({ "label": "contextmenu", "open": true }));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn show_systray_popup(
+    app: AppHandle,
+    anchor_x: f64,
+    anchor_y: f64,
+    pos: String,
+) -> Result<(), String> {
+    let Some(ctx) = app.get_webview_window("contextmenu") else {
+        return Ok(());
+    };
+    let icons = win::systray::list_tray_icons();
+    let rows = ((icons.len().max(4) + 3) / 4).clamp(1, 4) as u32;
+    let base_h: u32 = 96 + rows * 48;
+    let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+    let m = get_monitor_metrics_by_index(&app, mon_idx);
+    let pw = (276.0 * m.scale).round() as u32;
+    let ph = ((base_h.min(310) as f64) * m.scale).round() as u32;
+    let size = PhysicalSize::new(pw, ph);
+
+    let _ = ctx.set_size(size);
+    if let Some(target_pos) =
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, true)
+    {
+        let _ = ctx.set_position(target_pos);
+    }
+
+    let _ = app.emit("ctxmenu:systray", &icons);
+    wake_webview_visibility(&app, &ctx);
+    let _ = ctx.show();
+    bring_popup_above_dock(&app, &ctx, true);
+    let _ = app.emit("popup:visibility", serde_json::json!({ "label": "contextmenu", "open": true }));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn invoke_systray_icon(
+    hwnd: isize,
+    uid: u32,
+    callback_msg: u32,
+    version: u32,
+    button: String,
+) -> Result<(), String> {
+    win::systray::invoke_tray_icon(hwnd, uid, callback_msg, version, &button)
+}
+
+#[tauri::command]
+pub fn refresh_systray_icons(app: AppHandle) -> Result<(), String> {
+    win::systray::refresh_tray_icons();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(280));
+        let icons = win::systray::list_tray_icons();
+        let _ = app.emit("ctxmenu:systray-update", &icons);
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn show_start_menu_popup(
+    app: AppHandle,
+    anchor_x: f64,
+    anchor_y: f64,
+    pos: String,
+) -> Result<(), String> {
+    let Some(ctx) = app.get_webview_window("contextmenu") else {
+        return Ok(());
+    };
+    let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+    let m = get_monitor_metrics_by_index(&app, mon_idx);
+    let pw = (428.0 * m.scale).round() as u32;
+    let ph = (486.0 * m.scale).round() as u32;
+    let size = PhysicalSize::new(pw, ph);
+
+    let _ = ctx.set_size(size);
+    if let Some(target_pos) =
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, false)
+    {
+        let _ = ctx.set_position(target_pos);
+    }
+
+    let _ = app.emit("ctxmenu:start", ());
+    wake_webview_visibility(&app, &ctx);
+    let _ = ctx.show();
+    bring_popup_above_dock(&app, &ctx, true);
+    let _ = app.emit("popup:visibility", serde_json::json!({ "label": "contextmenu", "open": true }));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn show_quick_settings_popup(
+    app: AppHandle,
+    online: bool,
+    layout: String,
+    volume: u8,
+    muted: bool,
+    brightness: u8,
+    eco_mode: bool,
+    dynamic_island: bool,
+    anchor_x: f64,
+    anchor_y: f64,
+    pos: String,
+) -> Result<(), String> {
+    let Some(ctx) = app.get_webview_window("contextmenu") else {
+        return Ok(());
+    };
+    let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+    let m = get_monitor_metrics_by_index(&app, mon_idx);
+    let pw = (322.0 * m.scale).round() as u32;
+    let ph = (330.0 * m.scale).round() as u32;
+    let size = PhysicalSize::new(pw, ph);
+
+    let _ = ctx.set_size(size);
+    if let Some(target_pos) =
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, true)
+    {
+        let _ = ctx.set_position(target_pos);
+    }
+
+    let _ = app.emit(
+        "ctxmenu:quick",
+        serde_json::json!({
+            "online": online,
+            "layout": layout,
+            "volume": volume,
+            "muted": muted,
+            "brightness": brightness,
+            "ecoMode": eco_mode,
+            "dynamicIsland": dynamic_island,
         }),
     );
     wake_webview_visibility(&app, &ctx);

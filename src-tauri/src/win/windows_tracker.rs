@@ -185,7 +185,7 @@ pub fn extract_icon_data_url(path: &str) -> Option<String> {
 }
 
 #[cfg(target_os = "windows")]
-fn hicon_to_png_data_url(hicon: windows::Win32::UI::WindowsAndMessaging::HICON) -> Option<String> {
+pub(crate) fn hicon_to_png_data_url(hicon: windows::Win32::UI::WindowsAndMessaging::HICON) -> Option<String> {
     use base64::Engine;
     use windows::Win32::Graphics::Gdi::{
         CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC,

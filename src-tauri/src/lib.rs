@@ -209,6 +209,7 @@ pub fn run() {
             }
 
             win::hotkey::spawn_emergency_hotkey(app.handle().clone());
+            win::systray::start_systray_host_once();
             workers::spawn_all_workers(app.handle().clone());
             bridge::browser_ws::spawn_browser_ws_server(app.handle().clone());
             bridge::local_api::spawn_local_api_server(app.handle().clone());
@@ -237,7 +238,7 @@ pub fn run() {
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("antiSky Dock v1.10.2")
+                .tooltip("antiSky Dock v1.11.0")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "toggle" => {
                         let edge = get_current_edge();
@@ -355,6 +356,11 @@ pub fn run() {
             commands::windows::show_app_context_popup,
             commands::windows::show_folder_popup,
             commands::windows::show_volume_popup,
+            commands::windows::show_systray_popup,
+            commands::windows::invoke_systray_icon,
+            commands::windows::refresh_systray_icons,
+            commands::windows::show_start_menu_popup,
+            commands::windows::show_quick_settings_popup,
             commands::windows::push_notification,
             commands::windows::hide_window,
             commands::windows::apply_blur_effect,

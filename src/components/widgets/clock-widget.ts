@@ -2,11 +2,11 @@ import { ymd, type SystemStatus } from "../../core/state";
 import type { AppStore } from "../../core/store";
 import {
   broadcastSettings,
-  openStartMenu,
   openTaskManager,
-  openTrayOverflow,
-  openWifiSettings,
   safeEmit,
+  showQuickSettingsPopupWindow,
+  showStartMenuPopupWindow,
+  showSystrayPopupWindow,
   switchInputLanguage,
   toggleCalendarWindow,
 } from "../../core/tauri-bridge";
@@ -26,8 +26,16 @@ export class ClockWidget implements DockWidget {
   private lastSecStr = "";
   private lastDateKey = "";
   private lastBadgeStr = "";
+  private lastStatus: SystemStatus = { online: true, layout: "VIE" };
 
-  constructor(private readonly store: AppStore) {
+  constructor(
+    private readonly store: AppStore,
+    private readonly getQuickAudio: () => { volume: number; muted: boolean; brightness: number } = () => ({
+      volume: 65,
+      muted: false,
+      brightness: 100,
+    })
+  ) {
     this.el = createWidgetCard("clk", "w-clk", "Mở lịch, ghi chú và nhắc nhở");
     this.el.innerHTML =
       `<div class="clk-inner">` +
@@ -65,16 +73,33 @@ export class ClockWidget implements DockWidget {
       if (sysBtn) {
         e.stopPropagation();
         const k = sysBtn.dataset.sys;
+        const br = sysBtn.getBoundingClientRect();
+        const ax = Math.round(br.left + br.width / 2);
+        const ay = Math.round(br.top + br.height / 2);
         if (k === "tray") {
-          const br = sysBtn.getBoundingClientRect();
-          void openTrayOverflow(
-            Math.round(br.left + br.width / 2),
-            Math.round(br.top + br.height / 2),
+          void broadcastSettings(this.store.settings);
+          void showSystrayPopupWindow(ax, ay, this.store.settings.pos);
+        } else if (k === "win") {
+          void broadcastSettings(this.store.settings);
+          void showStartMenuPopupWindow(ax, ay, this.store.settings.pos);
+        } else if (k === "wifi") {
+          const aud = this.getQuickAudio();
+          void broadcastSettings(this.store.settings);
+          void showQuickSettingsPopupWindow(
+            {
+              online: this.lastStatus.online,
+              layout: this.lastStatus.layout || "VIE",
+              volume: aud.volume,
+              muted: aud.muted,
+              brightness: aud.brightness,
+              ecoMode: Boolean(this.store.settings.ecoMode),
+              dynamicIsland: Boolean(this.store.settings.dynamicIsland),
+            },
+            ax,
+            ay,
             this.store.settings.pos
           );
-        } else if (k === "win") void openStartMenu();
-        else if (k === "wifi") void openWifiSettings();
-        else if (k === "tm") void openTaskManager();
+        } else if (k === "tm") void openTaskManager();
         else if (k === "lang") void switchInputLanguage();
         return;
       }
@@ -92,10 +117,11 @@ export class ClockWidget implements DockWidget {
   }
 
   public setSystemStatus(st: SystemStatus): void {
+    this.lastStatus = st;
     this.wifiBtn.classList.toggle("off", !st.online);
     this.wifiBtn.title = st.online
-      ? "Đã kết nối mạng (bấm để mở Cài đặt Wi-Fi)"
-      : "Mất kết nối mạng";
+      ? "Đã kết nối mạng (bấm để mở Trung tâm điều khiển)"
+      : "Mất kết nối mạng (bấm để mở Trung tâm điều khiển)";
     this.langBtn.textContent = st.layout || "VIE";
   }
 

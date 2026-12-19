@@ -153,10 +153,14 @@ const layoutEngine = new LayoutEngine(
 );
 
 // 4. Instantiate all 11 modular Widgets
-const clockWidget = new ClockWidget(store);
 const sysInfoWidget = new SysInfoWidget();
 const weatherWidget = new WeatherWidget();
 const volumeWidget = new VolumeWidget(() => store.settings.pos);
+const clockWidget = new ClockWidget(store, () => ({
+  volume: volumeWidget.volume,
+  muted: volumeWidget.muted,
+  brightness: volumeWidget.brightness,
+}));
 const clipboardWidget = new ClipboardWidget(store, notify);
 
 const appsWidget = new AppsWidget(store, tipEl, ctxEl, {

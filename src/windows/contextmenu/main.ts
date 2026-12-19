@@ -8,27 +8,54 @@ import {
   type AudioState,
   type DockAppEntry,
   type DockSettings,
+  type InstalledAppEntry,
 } from "../../core/state";
 import {
   activateApp,
   closeAppWindow,
+  executeMacro,
   focusWindowInput,
+  getDockApps,
+  invokeSystrayIcon,
+  listInstalledApps,
+  openTaskManager,
+  openTrayOverflow,
+  openWifiSettings,
   pinApp,
   pushNotification,
+  refreshSystrayIcons,
   safeEmit,
   safeInvoke,
   safeListen,
   setBrightness,
   setMasterVolume,
+  switchInputLanguage,
   toggleMute,
+  toggleSettingsWindow,
   unpinApp,
+  type TrayIconEntry,
 } from "../../core/tauri-bridge";
+
+type PopupMode = "menu" | "folder" | "volume" | "systray" | "start" | "quick";
 
 const ctx = document.querySelector<HTMLElement>("#ctx")!;
 let currentPos: DockSettings["pos"] = "bottom";
+let popupMode: PopupMode = "menu";
 let currentFolder: AppFolder | null = null;
 let volMode = false;
 let volState = { volume: 65, muted: false, brightness: 100 };
+let quickState = {
+  online: true,
+  layout: "VIE",
+  ecoMode: false,
+  dynamicIsland: false,
+};
+let trayIcons: TrayIconEntry[] = [];
+let startInstalled: InstalledAppEntry[] = [];
+let startPinned: DockAppEntry[] = [];
+let startQuery = "";
+let powerConfirmKey: string | null = null;
+let powerConfirmTimer = 0;
 let volDebounce = 0;
 let brDebounce = 0;
 let blurTimer = 0;
@@ -54,6 +81,7 @@ function closeMenu(): void {
 }
 
 function renderMenu(app: DockAppEntry): void {
+  popupMode = "menu";
   volMode = false;
   currentFolder = null;
   const wins = app.windows || [];
@@ -91,6 +119,7 @@ function renderMenu(app: DockAppEntry): void {
 }
 
 function renderFolderMenu(folder: AppFolder): void {
+  popupMode = "folder";
   volMode = false;
   currentFolder = folder;
   ctx.classList.remove("extract-ready");
@@ -132,6 +161,7 @@ function renderFolderMenu(folder: AppFolder): void {
 }
 
 function renderVolumePopup(): void {
+  popupMode = "volume";
   volMode = true;
   currentFolder = null;
   ctx.classList.remove("extract-ready");
@@ -150,9 +180,170 @@ function renderVolumePopup(): void {
     `</div>`;
 }
 
+function renderSystrayPopup(): void {
+  popupMode = "systray";
+  volMode = false;
+  currentFolder = null;
+  ctx.classList.remove("extract-ready");
+
+  const gridHtml = trayIcons.length
+    ? `<div class="st-grid">` +
+      trayIcons
+        .map(
+          (ic, i) =>
+            `<button type="button" class="st-tile" data-st-i="${i}" title="${esc(ic.tooltip || ic.processName)}" style="animation-delay:${Math.min(i, 12) * 22}ms">` +
+            (ic.iconDataUrl
+              ? `<img src="${ic.iconDataUrl}" alt="" />`
+              : `<span>${esc((ic.processName || "A").slice(0, 2).toUpperCase())}</span>`) +
+            `</button>`
+        )
+        .join("") +
+      `</div>`
+    : `<div class="st-empty">Chưa nhận được icon nào.<br/>Bấm <b>↻ Quét lại</b> hoặc mở <b>Khay gốc</b>.</div>`;
+
+  ctx.innerHTML =
+    `<div class="lg-hdr">` +
+    `<span class="lg-title">🔼 Khay chạy nền <b class="lg-pill">${trayIcons.length}</b></span>` +
+    `<div class="lg-hdr-acts">` +
+    `<button type="button" class="lg-chip" data-st-ref="1" title="Quét lại các ứng dụng chạy nền">↻</button>` +
+    `<button type="button" class="lg-chip" data-st-native="1" title="Mở khay hệ thống gốc Windows">↗ Gốc</button>` +
+    `</div></div>` +
+    gridHtml +
+    `<div class="st-foot" id="st-tip">Chuột trái để mở · Chuột phải để hiện menu ứng dụng</div>`;
+}
+
+function renderStartMenuList(): void {
+  const listWrap = document.querySelector<HTMLElement>("#sm-body");
+  if (!listWrap) return;
+  const q = startQuery.trim().toLowerCase();
+
+  let html = "";
+  if (!q && startPinned.length > 0) {
+    html += `<div class="sm-sec">Đã ghim trên Dock</div><div class="sm-pin-grid">`;
+    html += startPinned
+      .slice(0, 10)
+      .map(
+        (a, i) =>
+          `<button type="button" class="sm-pin-tile" data-sm-launch="${esc(a.path)}" title="${esc(a.name)}" style="animation-delay:${i * 18}ms">` +
+          `<div class="sm-pin-ico">${a.iconDataUrl ? `<img src="${a.iconDataUrl}" alt="" />` : `<span>${esc(a.name.slice(0, 2).toUpperCase())}</span>`}</div>` +
+          `<span>${esc(a.name)}</span>` +
+          `</button>`
+      )
+      .join("");
+    html += `</div>`;
+  }
+
+  const filtered = q
+    ? startInstalled
+        .filter((a) => a.name.toLowerCase().includes(q))
+        .sort((a, b) => {
+          const as = a.name.toLowerCase().startsWith(q) ? 0 : 1;
+          const bs = b.name.toLowerCase().startsWith(q) ? 0 : 1;
+          return as - bs || a.name.localeCompare(b.name);
+        })
+        .slice(0, 40)
+    : startInstalled.slice(0, 48);
+
+  html += `<div class="sm-sec">${q ? `Kết quả (${filtered.length})` : `Tất cả ứng dụng (${startInstalled.length})`}</div>`;
+  if (filtered.length === 0) {
+    html += `<div class="st-empty">${startInstalled.length ? "Không tìm thấy ứng dụng phù hợp" : "Đang tải danh sách ứng dụng…"}</div>`;
+  } else {
+    html += `<div class="sm-app-grid">`;
+    html += filtered
+      .map(
+        (a) =>
+          `<button type="button" class="sm-app-row" data-sm-launch="${esc(a.path)}" title="${esc(a.name)}">` +
+          (a.iconDataUrl ? `<img src="${a.iconDataUrl}" alt="" />` : `<b>📦</b>`) +
+          `<span>${esc(a.name)}</span>` +
+          `</button>`
+      )
+      .join("");
+    html += `</div>`;
+  }
+  listWrap.innerHTML = html;
+}
+
+function renderStartMenuPopup(): void {
+  popupMode = "start";
+  volMode = false;
+  currentFolder = null;
+  powerConfirmKey = null;
+  ctx.classList.remove("extract-ready");
+
+  ctx.innerHTML =
+    `<div class="sm-wrap">` +
+    `<div class="sm-search-box">` +
+    `<span>🔍</span>` +
+    `<input type="text" id="sm-q" placeholder="Tìm ứng dụng trong Start Menu…" value="${esc(startQuery)}" autocomplete="off" spellcheck="false" />` +
+    `</div>` +
+    `<div class="sm-body" id="sm-body"></div>` +
+    `<div class="sm-foot">` +
+    `<button type="button" class="sm-pwr" data-sm-act="settings" title="Cài đặt antiSky Dock">⚙️ Cài đặt</button>` +
+    `<div class="sm-pwr-grp">` +
+    `<button type="button" class="sm-pwr" data-sm-act="lock" title="Khóa màn hình">🔒</button>` +
+    `<button type="button" class="sm-pwr" data-sm-act="sleep" title="Ngủ (Sleep)">🌙</button>` +
+    `<button type="button" class="sm-pwr" data-sm-act="restart" data-pwr="restart" title="Khởi động lại (bấm 2 lần)">🔄</button>` +
+    `<button type="button" class="sm-pwr danger" data-sm-act="shutdown" data-pwr="shutdown" title="Tắt máy (bấm 2 lần)">⏻</button>` +
+    `</div></div></div>`;
+
+  renderStartMenuList();
+  window.setTimeout(() => {
+    const inp = document.querySelector<HTMLInputElement>("#sm-q");
+    if (inp) {
+      if (document.hasFocus()) inp.focus();
+      else void focusWindowInput("contextmenu").then(() => inp.focus());
+    }
+  }, 60);
+}
+
+function renderQuickSettingsPopup(): void {
+  popupMode = "quick";
+  volMode = true;
+  currentFolder = null;
+  ctx.classList.remove("extract-ready");
+  const ico = volState.muted || !volState.volume ? "🔇" : volState.volume < 35 ? "🔈" : "🔊";
+
+  ctx.innerHTML =
+    `<div class="qs-wrap">` +
+    `<div class="lg-hdr"><span class="lg-title">🎛️ Trung tâm điều khiển</span>` +
+    `<button type="button" class="lg-chip" data-qs="win-settings" title="Mở Cài đặt Windows">⚙️ Win</button></div>` +
+    `<div class="qs-grid">` +
+    `<button type="button" class="qs-tile${quickState.online ? " on" : ""}" data-qs="wifi">` +
+    `<i>📶</i><div><b>Wi-Fi / Mạng</b><span>${quickState.online ? "Đã kết nối" : "Ngoại tuyến"}</span></div></button>` +
+    `<button type="button" class="qs-tile on" data-qs="lang">` +
+    `<i>🌐</i><div><b>Bộ gõ</b><span>${esc(quickState.layout || "VIE")}</span></div></button>` +
+    `<button type="button" class="qs-tile${quickState.ecoMode ? " on" : ""}" data-qs="eco">` +
+    `<i>🍃</i><div><b>Chế độ Eco</b><span>${quickState.ecoMode ? "Đang bật" : "Đang tắt"}</span></div></button>` +
+    `<button type="button" class="qs-tile${quickState.dynamicIsland ? " on" : ""}" data-qs="island">` +
+    `<i>✨</i><div><b>Dynamic Island</b><span>${quickState.dynamicIsland ? "Đang bật" : "Đang tắt"}</span></div></button>` +
+    `</div>` +
+    `<div class="qs-pills">` +
+    `<button type="button" class="qs-pill" data-qs="snip">📸 Chụp màn hình</button>` +
+    `<button type="button" class="qs-pill" data-qs="tm">📈 Task Mgr</button>` +
+    `<button type="button" class="qs-pill" data-qs="lock">🔒 Khóa máy</button>` +
+    `</div>` +
+    `<div class="qs-sliders">` +
+    `<div class="ctxw-vol-row">` +
+    `<button type="button" class="ctxw-vbtn" data-vol-mute="1" title="Tắt / bật tiếng">${ico}</button>` +
+    `<input type="range" class="ctxw-range" id="ctx-vol-r" min="0" max="100" value="${volState.volume}" />` +
+    `<b id="ctx-vol-b">${volState.muted ? "Tắt" : `${volState.volume}%`}</b>` +
+    `</div>` +
+    `<div class="ctxw-vol-row">` +
+    `<span class="ctxw-vbtn">☀️</span>` +
+    `<input type="range" class="ctxw-range" id="ctx-br-r" min="20" max="100" value="${volState.brightness}" />` +
+    `<b id="ctx-br-b">${volState.brightness}%</b>` +
+    `</div></div></div>`;
+}
+
 ctx.addEventListener("input", (e) => {
   const inp = e.target as HTMLInputElement | null;
-  if (!inp || !volMode) return;
+  if (!inp) return;
+  if (inp.id === "sm-q" && popupMode === "start") {
+    startQuery = inp.value;
+    renderStartMenuList();
+    return;
+  }
+  if (!volMode) return;
   if (inp.id === "ctx-vol-r") {
     volState.volume = Number(inp.value);
     volState.muted = volState.volume === 0;
@@ -334,6 +525,110 @@ ctx.addEventListener("click", (e) => {
   const target = e.target as HTMLElement | null;
   if (!target) return;
 
+  // Custom System Tray interactions
+  if (popupMode === "systray") {
+    if (target.closest("[data-st-ref]")) {
+      void refreshSystrayIcons();
+      return;
+    }
+    if (target.closest("[data-st-native]")) {
+      closeMenu();
+      void openTrayOverflow();
+      return;
+    }
+    const tile = target.closest<HTMLElement>("[data-st-i]");
+    if (tile?.dataset.stI !== undefined) {
+      const ic = trayIcons[Number(tile.dataset.stI)];
+      if (ic) {
+        closeMenu();
+        void invokeSystrayIcon(ic.hwnd, ic.uid, ic.callbackMsg, ic.version, "left");
+      }
+      return;
+    }
+  }
+
+  // Custom Start Menu interactions
+  if (popupMode === "start") {
+    const smInp = target.closest<HTMLInputElement>("#sm-q");
+    if (smInp) {
+      if (!document.hasFocus()) void focusWindowInput("contextmenu").then(() => smInp.focus());
+      else if (document.activeElement !== smInp) smInp.focus();
+      return;
+    }
+    const launchBtn = target.closest<HTMLElement>("[data-sm-launch]");
+    if (launchBtn?.dataset.smLaunch) {
+      void activateApp(null, launchBtn.dataset.smLaunch);
+      closeMenu();
+      return;
+    }
+    const actBtn = target.closest<HTMLElement>("[data-sm-act]");
+    if (actBtn?.dataset.smAct) {
+      const act = actBtn.dataset.smAct;
+      if (act === "settings") {
+        closeMenu();
+        void toggleSettingsWindow(true);
+      } else if (act === "lock") {
+        closeMenu();
+        void executeMacro("app", "rundll32.exe user32.dll,LockWorkStation");
+      } else if (act === "sleep") {
+        closeMenu();
+        void executeMacro("app", "rundll32.exe powrprof.dll,SetSuspendState 0,1,0");
+      } else if (act === "restart" || act === "shutdown") {
+        if (powerConfirmKey !== act) {
+          powerConfirmKey = act;
+          window.clearTimeout(powerConfirmTimer);
+          actBtn.classList.add("confirming");
+          actBtn.textContent = act === "restart" ? "Xác nhận?" : "Tắt ngay?";
+          powerConfirmTimer = window.setTimeout(() => {
+            powerConfirmKey = null;
+            if (popupMode === "start") renderStartMenuPopup();
+          }, 3000);
+          return;
+        }
+        closeMenu();
+        void executeMacro("app", act === "restart" ? "shutdown /r /t 2" : "shutdown /s /t 2");
+      }
+      return;
+    }
+  }
+
+  // Custom Quick Settings interactions
+  if (popupMode === "quick") {
+    const qsBtn = target.closest<HTMLElement>("[data-qs]");
+    if (qsBtn?.dataset.qs) {
+      const act = qsBtn.dataset.qs;
+      if (act === "wifi") {
+        closeMenu();
+        void openWifiSettings();
+      } else if (act === "win-settings") {
+        closeMenu();
+        void executeMacro("url", "ms-settings:");
+      } else if (act === "lang") {
+        void switchInputLanguage();
+        quickState.layout = quickState.layout === "VIE" ? "ENG" : "VIE";
+        renderQuickSettingsPopup();
+      } else if (act === "eco") {
+        quickState.ecoMode = !quickState.ecoMode;
+        void safeEmit("settings:update", { ecoMode: quickState.ecoMode });
+        renderQuickSettingsPopup();
+      } else if (act === "island") {
+        quickState.dynamicIsland = !quickState.dynamicIsland;
+        void safeEmit("settings:update", { dynamicIsland: quickState.dynamicIsland });
+        renderQuickSettingsPopup();
+      } else if (act === "snip") {
+        closeMenu();
+        void executeMacro("url", "ms-screenclip:");
+      } else if (act === "tm") {
+        closeMenu();
+        void openTaskManager();
+      } else if (act === "lock") {
+        closeMenu();
+        void executeMacro("app", "rundll32.exe user32.dll,LockWorkStation");
+      }
+      return;
+    }
+  }
+
   if (target.closest("[data-vol-mute]") && volMode) {
     void toggleMute().then((st) => {
       if (st) {
@@ -342,7 +637,8 @@ ctx.addEventListener("click", (e) => {
       } else {
         volState.muted = !volState.muted;
       }
-      renderVolumePopup();
+      if (popupMode === "quick") renderQuickSettingsPopup();
+      else renderVolumePopup();
     });
     return;
   }
@@ -443,7 +739,38 @@ ctx.addEventListener("click", (e) => {
   }
 });
 
+ctx.addEventListener("contextmenu", (e) => {
+  if (popupMode !== "systray") return;
+  const tile = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-st-i]");
+  if (!tile || tile.dataset.stI === undefined) return;
+  e.preventDefault();
+  const ic = trayIcons[Number(tile.dataset.stI)];
+  if (ic) {
+    closeMenu();
+    void invokeSystrayIcon(ic.hwnd, ic.uid, ic.callbackMsg, ic.version, "right");
+  }
+});
+
+ctx.addEventListener("mouseover", (e) => {
+  if (popupMode !== "systray") return;
+  const tile = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-st-i]");
+  const tipEl = document.querySelector<HTMLElement>("#st-tip");
+  if (tile?.dataset.stI !== undefined && tipEl) {
+    const ic = trayIcons[Number(tile.dataset.stI)];
+    if (ic) tipEl.textContent = ic.tooltip || ic.processName;
+  }
+});
+
 ctx.addEventListener("keydown", (e) => {
+  if (popupMode === "start" && e.key === "Enter") {
+    const first = ctx.querySelector<HTMLElement>("[data-sm-launch]");
+    if (first?.dataset.smLaunch) {
+      e.preventDefault();
+      void activateApp(null, first.dataset.smLaunch);
+      closeMenu();
+      return;
+    }
+  }
   const inp = (e.target as HTMLElement | null)?.closest<HTMLInputElement>("#ctx-fld-inp");
   if (inp && e.key === "Enter" && currentFolder) {
     e.preventDefault();
@@ -533,6 +860,64 @@ void safeListen<AudioState>("audio:sync", (a) => {
     if (b) b.textContent = a.muted ? "Tắt" : `${a.volume}%`;
     if (btn) btn.textContent = a.muted || !a.volume ? "🔇" : a.volume < 35 ? "🔈" : "🔊";
   }
+});
+
+void safeListen<TrayIconEntry[]>("ctxmenu:systray", (icons) => {
+  openedAt = Date.now();
+  window.clearTimeout(blurTimer);
+  trayIcons = Array.isArray(icons) ? icons : [];
+  renderSystrayPopup();
+});
+
+void safeListen<TrayIconEntry[]>("ctxmenu:systray-update", (icons) => {
+  trayIcons = Array.isArray(icons) ? icons : [];
+  if (popupMode === "systray") renderSystrayPopup();
+});
+
+void safeListen("ctxmenu:start", () => {
+  openedAt = Date.now();
+  window.clearTimeout(blurTimer);
+  startQuery = "";
+  renderStartMenuPopup();
+  void getDockApps().then((apps) => {
+    if (apps) {
+      startPinned = apps.filter((a) => a.pinned);
+      if (popupMode === "start") renderStartMenuList();
+    }
+  });
+  if (!startInstalled.length) {
+    void listInstalledApps().then((list) => {
+      if (list) {
+        startInstalled = list;
+        if (popupMode === "start") renderStartMenuList();
+      }
+    });
+  }
+});
+
+void safeListen<{
+  online: boolean;
+  layout: string;
+  volume: number;
+  muted: boolean;
+  brightness: number;
+  ecoMode: boolean;
+  dynamicIsland: boolean;
+}>("ctxmenu:quick", (q) => {
+  openedAt = Date.now();
+  window.clearTimeout(blurTimer);
+  quickState = {
+    online: Boolean(q.online),
+    layout: q.layout || "VIE",
+    ecoMode: Boolean(q.ecoMode),
+    dynamicIsland: Boolean(q.dynamicIsland),
+  };
+  volState = {
+    volume: typeof q.volume === "number" ? q.volume : volState.volume,
+    muted: Boolean(q.muted),
+    brightness: typeof q.brightness === "number" ? q.brightness : volState.brightness,
+  };
+  renderQuickSettingsPopup();
 });
 
 void safeListen("ctxmenu:close", () => {

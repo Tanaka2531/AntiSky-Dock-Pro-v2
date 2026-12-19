@@ -329,6 +329,56 @@ export function showVolumePopupWindow(
   return safeInvoke("show_volume_popup", { volume, muted, brightness, anchorX, anchorY, pos });
 }
 
+export interface TrayIconEntry {
+  id: string;
+  hwnd: number;
+  uid: number;
+  callbackMsg: number;
+  version: number;
+  tooltip: string;
+  processName: string;
+  iconDataUrl: string | null;
+}
+
+export function showSystrayPopupWindow(anchorX: number, anchorY: number, pos: DockPos): Promise<void> {
+  return safeInvoke("show_systray_popup", { anchorX, anchorY, pos });
+}
+
+export function invokeSystrayIcon(
+  hwnd: number,
+  uid: number,
+  callbackMsg: number,
+  version: number,
+  button: "left" | "right" | "double"
+): Promise<void> {
+  return safeInvoke("invoke_systray_icon", { hwnd, uid, callbackMsg, version, button });
+}
+
+export function refreshSystrayIcons(): Promise<void> {
+  return safeInvoke("refresh_systray_icons");
+}
+
+export function showStartMenuPopupWindow(anchorX: number, anchorY: number, pos: DockPos): Promise<void> {
+  return safeInvoke("show_start_menu_popup", { anchorX, anchorY, pos });
+}
+
+export function showQuickSettingsPopupWindow(
+  payload: {
+    online: boolean;
+    layout: string;
+    volume: number;
+    muted: boolean;
+    brightness: number;
+    ecoMode: boolean;
+    dynamicIsland: boolean;
+  },
+  anchorX: number,
+  anchorY: number,
+  pos: DockPos
+): Promise<void> {
+  return safeInvoke("show_quick_settings_popup", { ...payload, anchorX, anchorY, pos });
+}
+
 export function importLive2dFolder(): Promise<string | undefined> {
   return safeInvoke<string>("import_live2d_folder");
 }

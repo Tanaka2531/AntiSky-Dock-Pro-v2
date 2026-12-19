@@ -11,6 +11,7 @@ pub mod macros;
 pub mod media;
 pub mod status;
 pub mod sysinfo;
+pub mod systray;
 pub mod taskbar;
 pub mod vibrancy;
 pub mod wallpaper;

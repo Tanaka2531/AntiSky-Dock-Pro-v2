@@ -364,28 +364,58 @@ inp.addEventListener("click", () => {
   }
 });
 
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") {
-    closeLauncher();
-  } else if (e.key === "ArrowDown") {
-    e.preventDefault();
-    if (results.length) {
-      selIdx = (selIdx + 1) % results.length;
-      renderList();
-      listEl.querySelector(".ln-item.on")?.scrollIntoView({ block: "nearest" });
+document.addEventListener(
+  "keydown",
+  (e) => {
+    // Prevent Alt release/press from triggering WebView2 hidden menu-bar focus hijack!
+    if (e.key === "Alt") {
+      e.preventDefault();
+      return;
     }
-  } else if (e.key === "ArrowUp") {
-    e.preventDefault();
-    if (results.length) {
-      selIdx = (selIdx - 1 + results.length) % results.length;
-      renderList();
-      listEl.querySelector(".ln-item.on")?.scrollIntoView({ block: "nearest" });
+    if (e.key === "Escape") {
+      closeLauncher();
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (results.length) {
+        selIdx = (selIdx + 1) % results.length;
+        renderList();
+        listEl.querySelector(".ln-item.on")?.scrollIntoView({ block: "nearest" });
+      }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (results.length) {
+        selIdx = (selIdx - 1 + results.length) % results.length;
+        renderList();
+        listEl.querySelector(".ln-item.on")?.scrollIntoView({ block: "nearest" });
+      }
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      results[selIdx]?.run();
+    } else if (
+      document.activeElement !== inp &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      !e.metaKey &&
+      (e.key.length === 1 || e.key === "Backspace")
+    ) {
+      inp.focus();
     }
-  } else if (e.key === "Enter") {
-    e.preventDefault();
-    results[selIdx]?.run();
-  }
-});
+  },
+  true
+);
+
+document.addEventListener(
+  "keyup",
+  (e) => {
+    if (e.key === "Alt") {
+      e.preventDefault();
+      if (document.activeElement !== inp) {
+        inp.focus();
+      }
+    }
+  },
+  true
+);
 
 function focusSearchInput(): void {
   if (document.hasFocus()) {
