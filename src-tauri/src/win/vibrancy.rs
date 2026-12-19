@@ -7,7 +7,8 @@ pub fn configure_overlay_window(window: &WebviewWindow, no_activate: bool) {
         DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongW, SetWindowLongW, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+        GetWindowLongW, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, SWP_FRAMECHANGED,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
         WS_EX_TOOLWINDOW,
     };
 
@@ -18,8 +19,19 @@ pub fn configure_overlay_window(window: &WebviewWindow, no_activate: bool) {
             let mut next = (ex | WS_EX_TOOLWINDOW.0 as i32) & !(WS_EX_APPWINDOW.0 as i32);
             if no_activate {
                 next |= WS_EX_NOACTIVATE.0 as i32;
+            } else {
+                next &= !(WS_EX_NOACTIVATE.0 as i32);
             }
             SetWindowLongW(hwnd, GWL_EXSTYLE, next);
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
 
             // Disable slow OS popup open/close fade transitions
             let disable: i32 = 1;

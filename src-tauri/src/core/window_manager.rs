@@ -207,27 +207,68 @@ pub fn enforce_z_order(_app: &AppHandle) {}
 #[cfg(target_os = "windows")]
 pub fn bring_popup_above_dock(app: &AppHandle, win: &WebviewWindow, focus: bool) {
     use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     use windows::Win32::UI::WindowsAndMessaging::{
-        AllowSetForegroundWindow, SetForegroundWindow, SetWindowPos, ASFW_ANY, HWND_TOPMOST,
-        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        AllowSetForegroundWindow, BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId,
+        SetForegroundWindow, SetWindowPos, ShowWindow, ASFW_ANY, HWND_TOPMOST, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE, SW_SHOW,
     };
 
     if let Ok(raw) = win.hwnd() {
         let hwnd = HWND(raw.0);
-        let flags = if focus {
-            SWP_NOMOVE | SWP_NOSIZE
-        } else {
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
-        };
-        unsafe {
-            let _ = SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags);
-            if focus {
+        if focus {
+            unsafe {
+                let _ = SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+                let fg = GetForegroundWindow();
+                let cur_tid = GetCurrentThreadId();
+                let fg_tid = if !fg.0.is_null() {
+                    GetWindowThreadProcessId(fg, None)
+                } else {
+                    0
+                };
+                let target_tid = GetWindowThreadProcessId(hwnd, None);
                 let _ = AllowSetForegroundWindow(ASFW_ANY);
+
+                if fg_tid != 0 && fg_tid != cur_tid {
+                    let _ = AttachThreadInput(cur_tid, fg_tid, true);
+                }
+                if target_tid != 0 && target_tid != cur_tid && target_tid != fg_tid {
+                    let _ = AttachThreadInput(cur_tid, target_tid, true);
+                }
+
+                let _ = ShowWindow(hwnd, SW_SHOW);
+                let _ = BringWindowToTop(hwnd);
                 let _ = SetForegroundWindow(hwnd);
+
+                if target_tid != 0 && target_tid != cur_tid && target_tid != fg_tid {
+                    let _ = AttachThreadInput(cur_tid, target_tid, false);
+                }
+                if fg_tid != 0 && fg_tid != cur_tid {
+                    let _ = AttachThreadInput(cur_tid, fg_tid, false);
+                }
+            }
+        } else {
+            unsafe {
+                let _ = SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
             }
         }
     }
     enforce_z_order(app);
+
+    // CRITICAL: Transfer Win32 keyboard focus into the child WebView2 controller (`MoveFocus`)
+    // AFTER outer HWND foreground activation & Z-order are finalized — otherwise outer TaoWindowClass
+    // keeps Win32 focus and HTML `<input>` elements cannot receive keyboard focus on click!
+    if focus {
+        let _ = win.set_focus();
+    }
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -683,8 +724,8 @@ pub fn position_and_show_settings(app: &AppHandle, open: Option<bool>) -> Result
 
     let _ = win.set_size(PhysicalSize::new(final_w as u32, final_h as u32));
     let _ = win.set_position(PhysicalPosition::new(px, py));
+    force_webview_bounds_sync(&win, final_w as u32, final_h as u32);
     let _ = win.show();
-    let _ = win.set_focus();
     bring_popup_above_dock(app, &win, true);
     Ok(())
 }

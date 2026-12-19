@@ -19,6 +19,7 @@ import {
   checkGithubUpdate,
   executeMacro,
   exportBackup,
+  focusWindowInput,
   getAutostart,
   importBackup,
   installGithubUpdate,
@@ -261,7 +262,7 @@ function renderTabBody(): string {
       `</div>` +
       `<h3>Cập nhật phần mềm (GitHub Releases)</h3><div class="set-card">` +
       tg("autoCheckUpdate", "Tự động kiểm tra bản mới khi mở Dock") +
-      `<div class="rw"><span class="rw-lbl">Phiên bản: <b>v${esc(updateResult?.currentVersion || "1.8.2")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
+      `<div class="rw"><span class="rw-lbl">Phiên bản: <b>v${esc(updateResult?.currentVersion || "1.8.3")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
       `<span class="rw-acts"><button class="sb${updateChecking ? "" : " on"}" data-upd-chk="1"${updateChecking ? " disabled" : ""}>${updateChecking ? "⏳ Đang kiểm tra…" : "🔍 Kiểm tra"}</button></span></div>` +
       (updateError
         ? `<div class="rw"><span style="color:#ff8f8f">${esc(updateError)}</span></div>`
@@ -389,7 +390,7 @@ function drawS(resetScroll = false): void {
       ([id, ico, label]) =>
         `<button class="set-tab${activeTab === id ? " on" : ""}" data-tab="${id}">${ico}<span>${label}</span></button>`
     ).join("") +
-    `<div class="set-ver">v${esc(updateResult?.currentVersion || "1.8.2")}</div>` +
+    `<div class="set-ver">v${esc(updateResult?.currentVersion || "1.8.3")}</div>` +
     `</aside>` +
     `<div class="set-body">${renderTabBody()}</div>` +
     `</div>`;
@@ -868,12 +869,31 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-cd.addEventListener("pointerdown", (e) => {
-  const el = e.target as HTMLElement | null;
-  if (el?.tagName === "INPUT" || el?.tagName === "TEXTAREA") {
-    isInteractingInput = true;
-  }
-});
+cd.addEventListener(
+  "pointerdown",
+  (e) => {
+    const el = (e.target as HTMLElement | null)?.closest<HTMLElement>("input, textarea, select");
+    if (el) {
+      isInteractingInput = true;
+      // Skip range sliders so drag thumb works naturally; force Win32 + WebView2 MoveFocus for text inputs!
+      if (!(el instanceof HTMLInputElement && el.type === "range")) {
+        void focusWindowInput("settings").then(() => {
+          if (document.activeElement !== el && el.isConnected) {
+            el.focus({ preventScroll: true });
+          }
+        });
+        if (document.activeElement !== el) {
+          requestAnimationFrame(() => {
+            if (document.activeElement !== el && el.isConnected) {
+              el.focus({ preventScroll: true });
+            }
+          });
+        }
+      }
+    }
+  },
+  { capture: true }
+);
 
 window.addEventListener("pointerup", () => {
   if (isInteractingInput) {

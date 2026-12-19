@@ -47,6 +47,16 @@ pub fn toggle_settings_window(app: AppHandle, open: Option<bool>) -> Result<(), 
     Ok(())
 }
 
+/// Guarantees OS foreground activation + WebView2 `MoveFocus` whenever the user clicks a text input
+/// inside a frameless Tauri popup window (`settings`, `launcher`, `calendar`).
+#[tauri::command]
+pub fn focus_window_input(app: AppHandle, label: String) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window(&label) {
+        bring_popup_above_dock(&app, &win, true);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn toggle_launcher_window(app: AppHandle, open: Option<bool>) -> Result<(), String> {
     let Some(win) = app.get_webview_window("launcher") else {

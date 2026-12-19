@@ -12,6 +12,7 @@ import {
   activateApp,
   broadcastSettings,
   closeAppWindow,
+  focusWindowInput,
   getDockApps,
   hideTabPreview,
   isTauri,
@@ -898,6 +899,19 @@ export class AppsWidget implements DockWidget {
         this.hideCtx();
       }
     });
+
+    this.ctxEl.addEventListener(
+      "pointerdown",
+      (e) => {
+        const inp = (e.target as HTMLElement | null)?.closest<HTMLElement>("input");
+        if (inp && this.useReal) {
+          void focusWindowInput("dock").then(() => {
+            if (document.activeElement !== inp && inp.isConnected) inp.focus({ preventScroll: true });
+          });
+        }
+      },
+      { capture: true }
+    );
 
     this.ctxEl.addEventListener("keydown", (e) => {
       const inp = (e.target as HTMLElement | null)?.closest<HTMLInputElement>("[data-fld-rename]");

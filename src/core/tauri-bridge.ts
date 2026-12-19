@@ -326,6 +326,10 @@ export function toggleSettingsWindow(open?: boolean): Promise<void> {
   return safeInvoke("toggle_settings_window", { open: open ?? null });
 }
 
+export function focusWindowInput(label: string): Promise<void> {
+  return safeInvoke("focus_window_input", { label });
+}
+
 export function toggleCalendarWindow(
   anchorX: number,
   pos: DockPos,

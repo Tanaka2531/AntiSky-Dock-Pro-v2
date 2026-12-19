@@ -180,19 +180,23 @@ pub fn run() {
                 .unwrap_or_else(|_| build_empty_response(500))
         })
         .setup(|app| {
+            // NOTE: Never apply WS_EX_TOOLWINDOW to interactive text-input dialogs ("settings", "launcher", "calendar");
+            // `skipTaskbar: true` in tauri.conf.json already hides them from Taskbar without breaking WebView2 keyboard focus!
             for (lbl, no_activate) in [
                 ("dock", false),
-                ("calendar", false),
                 ("preview", true),
                 ("contextmenu", false),
-                ("settings", false),
                 ("notifications", true),
                 ("restore", false),
-                ("launcher", false),
                 ("island", true),
             ] {
                 if let Some(w) = app.get_webview_window(lbl) {
                     win::vibrancy::configure_overlay_window(&w, no_activate);
+                    win::vibrancy::apply_dwm_theme(&w, false);
+                }
+            }
+            for lbl in ["settings", "launcher", "calendar"] {
+                if let Some(w) = app.get_webview_window(lbl) {
                     win::vibrancy::apply_dwm_theme(&w, false);
                 }
             }
@@ -332,6 +336,7 @@ pub fn run() {
             commands::system::check_github_update,
             commands::system::install_github_update,
             commands::windows::toggle_settings_window,
+            commands::windows::focus_window_input,
             commands::windows::set_dynamic_island,
             commands::windows::toggle_launcher_window,
             commands::windows::toggle_calendar_window,
