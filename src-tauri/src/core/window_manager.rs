@@ -204,6 +204,69 @@ pub fn enforce_z_order(app: &AppHandle) {
 #[cfg(not(target_os = "windows"))]
 pub fn enforce_z_order(_app: &AppHandle) {}
 
+/// Transfers Win32 keyboard focus directly into WebView2's `ICoreWebView2Controller`
+/// and deepest `Chrome_RenderWidgetHostHWND` child (NOT the outer `TaoWindowClass` wrapper!).
+#[cfg(target_os = "windows")]
+pub fn focus_webview_controller(app: &AppHandle, win: &WebviewWindow) {
+    let label = win.label().to_string();
+    let app_ui = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
+        use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+        use windows::Win32::UI::WindowsAndMessaging::{EnumChildWindows, GetClassNameW};
+
+        let Some(w) = app_ui.get_webview_window(&label) else {
+            return;
+        };
+
+        // 1) Ask WebView2 COM controller directly to take programmatic focus (`COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC = 0`)
+        let _ = w.with_webview(|wv| unsafe {
+            let ctrl = wv.controller();
+            let _ = ctrl.MoveFocus(std::mem::transmute(0i32));
+        });
+
+        // 2) Ensure Win32 HWND focus sits on Chrome's inner widget window rather than outer TaoWindowClass
+        if let Ok(raw) = w.hwnd() {
+            let top = HWND(raw.0);
+            struct FindChrome {
+                best: HWND,
+            }
+            unsafe extern "system" fn enum_child(hwnd: HWND, lparam: LPARAM) -> BOOL {
+                let st = &mut *(lparam.0 as *mut FindChrome);
+                let mut buf = [0u16; 96];
+                let len = GetClassNameW(hwnd, &mut buf);
+                if len > 0 {
+                    let cls = String::from_utf16_lossy(&buf[..len as usize]);
+                    if cls == "Chrome_RenderWidgetHostHWND" {
+                        st.best = hwnd;
+                        return BOOL(0);
+                    }
+                    if cls.starts_with("Chrome_WidgetWin_") && st.best.0.is_null() {
+                        st.best = hwnd;
+                    }
+                }
+                BOOL(1)
+            }
+            let mut finder = FindChrome {
+                best: HWND(std::ptr::null_mut()),
+            };
+            unsafe {
+                let _ = EnumChildWindows(
+                    top,
+                    Some(enum_child),
+                    LPARAM(&mut finder as *mut FindChrome as isize),
+                );
+                if !finder.best.0.is_null() {
+                    let _ = SetFocus(finder.best);
+                }
+            }
+        }
+    });
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn focus_webview_controller(_app: &AppHandle, _win: &WebviewWindow) {}
+
 #[cfg(target_os = "windows")]
 pub fn bring_popup_above_dock(app: &AppHandle, win: &WebviewWindow, focus: bool) {
     use windows::Win32::Foundation::HWND;
@@ -218,33 +281,35 @@ pub fn bring_popup_above_dock(app: &AppHandle, win: &WebviewWindow, focus: bool)
         let hwnd = HWND(raw.0);
         if focus {
             unsafe {
-                let _ = SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
                 let fg = GetForegroundWindow();
-                let cur_tid = GetCurrentThreadId();
-                let fg_tid = if !fg.0.is_null() {
-                    GetWindowThreadProcessId(fg, None)
-                } else {
-                    0
-                };
-                let target_tid = GetWindowThreadProcessId(hwnd, None);
-                let _ = AllowSetForegroundWindow(ASFW_ANY);
+                if fg != hwnd {
+                    let _ = SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+                    let cur_tid = GetCurrentThreadId();
+                    let fg_tid = if !fg.0.is_null() {
+                        GetWindowThreadProcessId(fg, None)
+                    } else {
+                        0
+                    };
+                    let target_tid = GetWindowThreadProcessId(hwnd, None);
+                    let _ = AllowSetForegroundWindow(ASFW_ANY);
 
-                if fg_tid != 0 && fg_tid != cur_tid {
-                    let _ = AttachThreadInput(cur_tid, fg_tid, true);
-                }
-                if target_tid != 0 && target_tid != cur_tid && target_tid != fg_tid {
-                    let _ = AttachThreadInput(cur_tid, target_tid, true);
-                }
+                    if fg_tid != 0 && fg_tid != cur_tid {
+                        let _ = AttachThreadInput(cur_tid, fg_tid, true);
+                    }
+                    if target_tid != 0 && target_tid != cur_tid && target_tid != fg_tid {
+                        let _ = AttachThreadInput(cur_tid, target_tid, true);
+                    }
 
-                let _ = ShowWindow(hwnd, SW_SHOW);
-                let _ = BringWindowToTop(hwnd);
-                let _ = SetForegroundWindow(hwnd);
+                    let _ = ShowWindow(hwnd, SW_SHOW);
+                    let _ = BringWindowToTop(hwnd);
+                    let _ = SetForegroundWindow(hwnd);
 
-                if target_tid != 0 && target_tid != cur_tid && target_tid != fg_tid {
-                    let _ = AttachThreadInput(cur_tid, target_tid, false);
-                }
-                if fg_tid != 0 && fg_tid != cur_tid {
-                    let _ = AttachThreadInput(cur_tid, fg_tid, false);
+                    if target_tid != 0 && target_tid != cur_tid && target_tid != fg_tid {
+                        let _ = AttachThreadInput(cur_tid, target_tid, false);
+                    }
+                    if fg_tid != 0 && fg_tid != cur_tid {
+                        let _ = AttachThreadInput(cur_tid, fg_tid, false);
+                    }
                 }
             }
         } else {
@@ -263,11 +328,11 @@ pub fn bring_popup_above_dock(app: &AppHandle, win: &WebviewWindow, focus: bool)
     }
     enforce_z_order(app);
 
-    // CRITICAL: Transfer Win32 keyboard focus into the child WebView2 controller (`MoveFocus`)
-    // AFTER outer HWND foreground activation & Z-order are finalized — otherwise outer TaoWindowClass
-    // keeps Win32 focus and HTML `<input>` elements cannot receive keyboard focus on click!
+    // CRITICAL: Never call `win.set_focus()` here — in Tauri v2, `WebviewWindow::set_focus()` calls
+    // `tao::Window::set_focus()` which sets Win32 focus on the OUTER `TaoWindowClass` HWND, stealing
+    // keyboard focus AWAY from `Chrome_RenderWidgetHostHWND`! Always use `focus_webview_controller` instead.
     if focus {
-        let _ = win.set_focus();
+        focus_webview_controller(app, win);
     }
 }
 

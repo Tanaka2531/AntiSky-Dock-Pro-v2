@@ -21,6 +21,7 @@ import {
   reorderPinnedApps,
   safeEmit,
   showAppContextPopup,
+  showFolderPopupWindow,
   showWindowPreview,
   toggleSettingsWindow,
   unpinApp,
@@ -574,6 +575,28 @@ export class AppsWidget implements DockWidget {
     folder: { id: string; name: string; color?: string; apps: Array<{ id?: string; name: string; path: string; iconDataUrl?: string | null }> }
   ): void {
     this.hideTip();
+    // Open in dedicated floating native `contextmenu` window so it is NEVER clipped in 76px Mini / collapsed mode!
+    if (this.useReal) {
+      const r = el.getBoundingClientRect();
+      void broadcastSettings(this.store.settings);
+      void showFolderPopupWindow(
+        {
+          id: folder.id,
+          name: folder.name,
+          color: folder.color,
+          apps: folder.apps.map((a) => ({
+            id: a.id || a.path.toLowerCase(),
+            name: a.name,
+            path: a.path,
+            iconDataUrl: a.iconDataUrl ?? null,
+          })),
+        },
+        Math.round(r.left + r.width / 2),
+        Math.round(r.top + r.height / 2),
+        this.store.settings.pos
+      );
+      return;
+    }
     this.activeFolderPopupId = folder.id;
     const COLORS = ["#3ddbb0", "#60a5fa", "#a78bfa", "#f472b6", "#fbbf24", "#f87171"];
     let html =
@@ -900,18 +923,14 @@ export class AppsWidget implements DockWidget {
       }
     });
 
-    this.ctxEl.addEventListener(
-      "pointerdown",
-      (e) => {
-        const inp = (e.target as HTMLElement | null)?.closest<HTMLElement>("input");
-        if (inp && this.useReal) {
-          void focusWindowInput("dock").then(() => {
-            if (document.activeElement !== inp && inp.isConnected) inp.focus({ preventScroll: true });
-          });
-        }
-      },
-      { capture: true }
-    );
+    this.ctxEl.addEventListener("click", (e) => {
+      const inp = (e.target as HTMLElement | null)?.closest<HTMLElement>("input");
+      if (inp && this.useReal && !document.hasFocus()) {
+        void focusWindowInput("dock").then(() => {
+          if (inp.isConnected) inp.focus({ preventScroll: true });
+        });
+      }
+    });
 
     this.ctxEl.addEventListener("keydown", (e) => {
       const inp = (e.target as HTMLElement | null)?.closest<HTMLInputElement>("[data-fld-rename]");

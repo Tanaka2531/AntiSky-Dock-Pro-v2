@@ -784,6 +784,33 @@ window.setInterval(() => {
 }, 1000);
 
 // 10. Tauri Cross-Window Events
+void safeListen<{
+  action: "rename" | "color" | "remove-app" | "delete";
+  folderId: string;
+  name?: string;
+  color?: string;
+  index?: number;
+}>("folder:mutate", (p) => {
+  const cur = store.settings.appFolders || [];
+  let next = cur;
+  if (p.action === "rename" && p.name) {
+    next = cur.map((f) => (f.id === p.folderId ? { ...f, name: p.name! } : f));
+    notify("✎ Đã đổi tên thư mục", p.name);
+  } else if (p.action === "color" && p.color) {
+    next = cur.map((f) => (f.id === p.folderId ? { ...f, color: p.color } : f));
+  } else if (p.action === "remove-app" && typeof p.index === "number") {
+    next = cur.map((f) =>
+      f.id === p.folderId ? { ...f, apps: f.apps.filter((_, i) => i !== p.index) } : f
+    );
+  } else if (p.action === "delete") {
+    next = cur.filter((f) => f.id !== p.folderId);
+    notify("🗑️ Đã xóa thư mục", "Các ứng dụng gốc vẫn giữ nguyên");
+  }
+  store.patchSettings({ appFolders: next });
+  appsWidget.render();
+  void broadcastSettings(store.settings);
+});
+
 void safeListen<Partial<DockSettings>>("settings:update", (patch) => {
   store.patchSettings(patch);
   applyAll();

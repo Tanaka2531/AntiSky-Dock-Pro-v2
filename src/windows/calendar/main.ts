@@ -12,18 +12,18 @@ import {
 import { focusWindowInput, safeEmit, safeInvoke, safeListen } from "../../core/tauri-bridge";
 
 const cal = document.querySelector<HTMLElement>("#cal")!;
-cal.addEventListener(
-  "pointerdown",
-  (e) => {
-    const el = (e.target as HTMLElement | null)?.closest<HTMLElement>("input, textarea");
-    if (el) {
+cal.addEventListener("click", (e) => {
+  const el = (e.target as HTMLElement | null)?.closest<HTMLElement>("input, textarea");
+  if (el) {
+    if (!document.hasFocus()) {
       void focusWindowInput("calendar").then(() => {
-        if (document.activeElement !== el && el.isConnected) el.focus({ preventScroll: true });
+        if (el.isConnected) el.focus({ preventScroll: true });
       });
+    } else if (document.activeElement !== el) {
+      el.focus({ preventScroll: true });
     }
-  },
-  { capture: true }
-);
+  }
+});
 let state: CalendarState = { notes: {}, rem: [] };
 let cm = new Date();
 cm.setDate(1);

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  AppFolder,
   AudioState,
   DockAppEntry,
   DockPos,
@@ -296,6 +297,15 @@ export function showAppContextPopup(
   pos: DockPos
 ): Promise<void> {
   return safeInvoke("show_app_context_popup", { entry, anchorX, anchorY, pos });
+}
+
+export function showFolderPopupWindow(
+  folder: AppFolder,
+  anchorX: number,
+  anchorY: number,
+  pos: DockPos
+): Promise<void> {
+  return safeInvoke("show_folder_popup", { folder, anchorX, anchorY, pos });
 }
 
 export function importLive2dFolder(): Promise<string | undefined> {

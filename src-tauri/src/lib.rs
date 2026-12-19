@@ -344,6 +344,7 @@ pub fn run() {
             commands::windows::show_window_preview,
             commands::windows::hide_tab_preview,
             commands::windows::show_app_context_popup,
+            commands::windows::show_folder_popup,
             commands::windows::push_notification,
             commands::windows::hide_window,
             commands::windows::apply_blur_effect,

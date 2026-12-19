@@ -5,9 +5,27 @@ use crate::core::window_manager::{
 };
 use crate::win;
 use crate::win::windows_tracker::DockAppEntry;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize};
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderAppPayload {
+    pub id: Option<String>,
+    pub name: String,
+    pub path: String,
+    pub icon_data_url: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderPopupPayload {
+    pub id: String,
+    pub name: String,
+    pub color: Option<String>,
+    pub apps: Vec<FolderAppPayload>,
+}
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -76,7 +94,6 @@ pub fn toggle_launcher_window(app: AppHandle, open: Option<bool>) -> Result<(), 
         let _ = win.set_size(PhysicalSize::new(lw, lh));
         let _ = win.set_position(PhysicalPosition::new(lx, ly));
         let _ = win.show();
-        let _ = win.set_focus();
         bring_popup_above_dock(&app, &win, true);
         let _ = app.emit("launcher:opened", ());
     } else {
@@ -123,7 +140,6 @@ pub fn toggle_calendar_window(
         let _ = cal.set_position(target_pos);
     }
     let _ = cal.show();
-    let _ = cal.set_focus();
     bring_popup_above_dock(&app, &cal, true);
     let _ = app.emit("popup:visibility", serde_json::json!({ "label": "calendar", "open": true }));
     Ok(())
@@ -313,7 +329,40 @@ pub fn show_app_context_popup(
 
     let _ = app.emit("ctxmenu:data", &entry);
     let _ = ctx.show();
-    let _ = ctx.set_focus();
+    bring_popup_above_dock(&app, &ctx, true);
+    let _ = app.emit("popup:visibility", serde_json::json!({ "label": "contextmenu", "open": true }));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn show_folder_popup(
+    app: AppHandle,
+    folder: FolderPopupPayload,
+    anchor_x: f64,
+    anchor_y: f64,
+    pos: String,
+) -> Result<(), String> {
+    let Some(ctx) = app.get_webview_window("contextmenu") else {
+        return Ok(());
+    };
+
+    let app_rows = folder.apps.len().clamp(1, 7) as u32;
+    let base_h: u32 = 122 + app_rows * 36;
+    let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+    let m = get_monitor_metrics_by_index(&app, mon_idx);
+    let pw = (264.0 * m.scale).round() as u32;
+    let ph = ((base_h.min(390) as f64) * m.scale).round() as u32;
+    let size = PhysicalSize::new(pw, ph);
+
+    let _ = ctx.set_size(size);
+    if let Some(target_pos) =
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, true)
+    {
+        let _ = ctx.set_position(target_pos);
+    }
+
+    let _ = app.emit("ctxmenu:folder", &folder);
+    let _ = ctx.show();
     bring_popup_above_dock(&app, &ctx, true);
     let _ = app.emit("popup:visibility", serde_json::json!({ "label": "contextmenu", "open": true }));
     Ok(())
