@@ -54,8 +54,9 @@ pub fn set_dynamic_island(
     app: AppHandle,
     enabled: bool,
     expanded: Option<bool>,
+    visible: Option<bool>,
 ) -> Result<(), String> {
-    position_dynamic_island(&app, enabled, expanded.unwrap_or(false))
+    position_dynamic_island(&app, enabled, expanded.unwrap_or(false), visible.unwrap_or(enabled))
 }
 
 #[tauri::command]
@@ -147,6 +148,7 @@ pub fn toggle_calendar_window(
     {
         let _ = cal.set_position(target_pos);
     }
+    let _ = app.emit("calendar:opened", ());
     let _ = cal.show();
     bring_popup_above_dock(&app, &cal, true);
     let _ = app.emit("popup:visibility", serde_json::json!({ "label": "calendar", "open": true }));

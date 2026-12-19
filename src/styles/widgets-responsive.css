@@ -423,6 +423,33 @@
   padding: 10px 14px;
 }
 
+/* Center Apps Mode (applies cleanly to both Horizontal & Vertical, Full & Mini) */
+.dock.center-apps .w-apps {
+  flex: 1 1 auto;
+}
+
+.dock.center-apps .ar {
+  justify-content: safe center;
+}
+
+:root[data-orient="vertical"] .dock.center-apps.l-mini .w-apps {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+:root[data-orient="vertical"] .dock.center-apps.l-mini .ar {
+  justify-content: safe center;
+}
+
+:root[data-orient="vertical"] .dock.center-apps:not(.l-mini) .ar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  align-content: center;
+  gap: 10px 8px;
+}
+
 /* ===================== 3. BROWSER TABS (tabs) ===================== */
 .w-tabs {
   gap: 5px;
@@ -1351,6 +1378,99 @@
   padding: 4px 2px;
 }
 
+
+/* Mini-mode compact styling for newly supported Mini widgets (wsys, wvol, wwx, sc, wclip) */
+.dock.l-mini .w-sys,
+.dock.l-mini .w-vol,
+.dock.l-mini .w-wx,
+.dock.l-mini .w-sc,
+.dock.l-mini .w-clip {
+  flex: none;
+  justify-content: center;
+  padding: 5px 8px;
+}
+
+.dock.l-mini .w-sys .th,
+.dock.l-mini .w-vol .th,
+.dock.l-mini .w-wx .th,
+.dock.l-mini .w-sc .th,
+.dock.l-mini .w-clip .th {
+  display: none;
+}
+
+.dock.l-mini .w-sys .sg {
+  grid-template-columns: repeat(2, auto);
+  gap: 3px 8px;
+}
+
+.dock.l-mini .w-sys .s-bar {
+  display: none;
+}
+
+.dock.l-mini .w-vol {
+  min-width: 110px;
+}
+
+.dock.l-mini .w-vol .sl:nth-of-type(n + 2) {
+  display: none;
+}
+
+.dock.l-mini .w-sc .scr {
+  flex-wrap: nowrap;
+  gap: 4px;
+}
+
+.dock.l-mini .w-clip .cl {
+  max-height: 44px;
+}
+
+:root[data-orient="vertical"] .dock.l-mini .w-sys,
+:root[data-orient="vertical"] .dock.l-mini .w-vol,
+:root[data-orient="vertical"] .dock.l-mini .w-wx,
+:root[data-orient="vertical"] .dock.l-mini .w-sc,
+:root[data-orient="vertical"] .dock.l-mini .w-clip {
+  width: 100%;
+  padding: 5px 3px;
+  align-items: center;
+}
+
+:root[data-orient="vertical"] .dock.l-mini .w-sys .sg {
+  grid-template-columns: 1fr;
+  gap: 2px;
+  text-align: center;
+}
+
+:root[data-orient="vertical"] .dock.l-mini .w-sys .s-item:nth-child(n + 3) {
+  display: none;
+}
+
+:root[data-orient="vertical"] .dock.l-mini .w-vol {
+  min-width: 0;
+}
+
+:root[data-orient="vertical"] .dock.l-mini .w-vol .sl {
+  flex-direction: column;
+  gap: 3px;
+}
+
+:root[data-orient="vertical"] .dock.l-mini .w-vol .sl input[type="range"] {
+  width: 48px;
+}
+
+:root[data-orient="vertical"] .dock.l-mini .w-wx .wx-sub,
+:root[data-orient="vertical"] .dock.l-mini .w-wx .wx-city {
+  display: none;
+}
+
+:root[data-orient="vertical"] .dock.l-mini .w-sc .scr {
+  flex-direction: column;
+  max-height: 92px;
+  overflow-y: auto;
+}
+
+:root[data-orient="vertical"] .dock.l-mini .w-clip .cl {
+  max-height: 54px;
+}
 
 /* Per-App Volume Mixer */
 .vol-hdr {

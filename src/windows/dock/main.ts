@@ -25,7 +25,13 @@ import {
 import { AppStore } from "../../core/store";
 import { VisibilityStateMachine, type VisibilityLock } from "../../core/visibility-fsm";
 import { GeometrySync } from "../../core/geometry-sync";
-import { isWidgetEnabled, LayoutEngine, WIDGET_LIST, WIDGET_META } from "../../core/layout-engine";
+import {
+  isWidgetEnabled,
+  LayoutEngine,
+  MINI_COMPATIBLE_WIDGETS,
+  WIDGET_LIST,
+  WIDGET_META,
+} from "../../core/layout-engine";
 import {
   activateApp,
   applyBlurEffect,
@@ -132,6 +138,14 @@ const layoutEngine = new LayoutEngine(
   (wid) => {
     const meta = WIDGET_META[wid];
     if (!meta.settingKey) return;
+    const S = store.settings;
+    if (S.col || S.layout === "mini") {
+      const cur: WidgetId[] = Array.isArray(S.miniWidgets) ? S.miniWidgets : ["clk", "apps", "np"];
+      store.patchSettings({ miniWidgets: cur.filter((id) => id !== wid) });
+      applyAll();
+      notify("👁️ Đã ẩn khỏi chế độ Thu gọn", `Bạn có thể bật lại "${meta.label}" khi bấm Sửa hoặc trong Cài đặt`);
+      return;
+    }
     store.patchSettings({ [meta.settingKey]: false } as Partial<DockSettings>);
     applyAll();
     notify("👁️ Đã ẩn thành phần", `Bạn có thể bật lại "${meta.label}" trong Cài đặt → Thành phần`);
@@ -292,14 +306,19 @@ function saveScene(): void {
 
 function renderComponentPicker(): void {
   const S = store.settings;
-  compPicker.innerHTML = WIDGET_LIST.map((wid) => {
-    const meta = WIDGET_META[wid];
-    if (!meta.settingKey) {
-      return `<button class="comp-chip on locked" disabled title="Ứng dụng luôn hiển thị trên Dock">${meta.icon} ${meta.label} ✓</button>`;
-    }
-    const on = Boolean(S[meta.settingKey]);
-    return `<button class="comp-chip${on ? " on" : ""}" data-comp-toggle="${wid}">${meta.icon} ${meta.label} ${on ? "✓" : "＋"}</button>`;
-  }).join("");
+  const isMini = Boolean(S.col || S.layout === "mini");
+  const list = isMini ? MINI_COMPATIBLE_WIDGETS : WIDGET_LIST;
+  const miniList = Array.isArray(S.miniWidgets) ? S.miniWidgets : ["clk", "apps", "np"];
+  compPicker.innerHTML = list
+    .map((wid) => {
+      const meta = WIDGET_META[wid];
+      if (!meta.settingKey) {
+        return `<button class="comp-chip on locked" disabled title="Ứng dụng luôn hiển thị trên Dock">${meta.icon} ${meta.label} ✓</button>`;
+      }
+      const on = isMini ? miniList.includes(wid) : Boolean(S[meta.settingKey]);
+      return `<button class="comp-chip${on ? " on" : ""}" data-comp-toggle="${wid}">${meta.icon} ${meta.label} ${on ? "✓" : "＋"}</button>`;
+    })
+    .join("");
 }
 
 function setCompDrawerOpen(open: boolean): void {
@@ -365,7 +384,7 @@ let lastActiveWidgetsSig = "";
 let lastWallpaperDyn = false;
 let lastEdgeSent = "";
 let lastLayoutModeSent = "";
-let lastIslandSent: boolean | null = null;
+let lastIslandSig = "";
 
 function applyAll(fromRemote = false): void {
   const S = store.settings;
@@ -389,7 +408,7 @@ function applyAll(fromRemote = false): void {
 
   shell.classList.toggle("pinned", Boolean(S.pinnedBar));
   shell.classList.toggle("is-mini", effLayout === "mini");
-  dock.className = `dock l-${effLayout}${S.pinnedBar ? " pinned" : ""}${isSingleRow ? " single-row" : ""}${S.compactControls ? " compact-ctl" : ""}`;
+  dock.className = `dock l-${effLayout}${S.pinnedBar ? " pinned" : ""}${isSingleRow ? " single-row" : ""}${S.compactControls ? " compact-ctl" : ""}${S.centerApps ? " center-apps" : ""}`;
   dock.style.setProperty("--s", `${S.size}px`);
 
   applyThemeTokens(S);
@@ -421,9 +440,11 @@ function applyAll(fromRemote = false): void {
   void setDockEcoMode(isEco);
 
   const wantIsland = Boolean(S.dynamicIsland) && !S.off;
-  if (wantIsland !== lastIslandSent) {
-    lastIslandSent = wantIsland;
-    void setDynamicIsland(wantIsland, false);
+  const wantIslandAutoHide = Boolean(S.dynamicIslandAutoHide);
+  const islandSig = `${Number(wantIsland)}:${Number(wantIslandAutoHide)}`;
+  if (islandSig !== lastIslandSig) {
+    lastIslandSig = islandSig;
+    void setDynamicIsland(wantIsland, false, wantIsland && !wantIslandAutoHide);
   }
 
   if (S.th !== lastThemeSent) {
@@ -455,11 +476,11 @@ function applyAll(fromRemote = false): void {
     void setAudioVisualizer(wantViz);
   }
   const activeWidgetsFlags = {
-    sysinfo: Boolean(S.wsys) && effLayout !== "mini",
-    media: Boolean(S.np),
-    volume: Boolean(S.wvol) && effLayout !== "mini",
-    clipboard: Boolean(S.wclip) && effLayout !== "mini",
-    clock: Boolean(S.showClock),
+    sysinfo: isWidgetEnabled("wsys", S),
+    media: isWidgetEnabled("np", S),
+    volume: isWidgetEnabled("wvol", S),
+    clipboard: isWidgetEnabled("wclip", S),
+    clock: isWidgetEnabled("clk", S),
   };
   const activeWidgetsSig = `${Number(activeWidgetsFlags.sysinfo)}${Number(activeWidgetsFlags.media)}${Number(activeWidgetsFlags.volume)}${Number(activeWidgetsFlags.clipboard)}${Number(activeWidgetsFlags.clock)}`;
   if (activeWidgetsSig !== lastActiveWidgetsSig) {
@@ -546,12 +567,20 @@ dock.addEventListener("click", (e) => {
     store.settings.col = !store.settings.col;
     applyAll();
   } else if (c === "edit") {
-    if (store.settings.col || store.settings.layout === "mini") {
-      store.settings.col = false;
-      store.settings.layout = "full";
-      applyAll();
+    const nextEdit = !layoutEngine.isEditMode();
+    const isMini = Boolean(store.settings.col || store.settings.layout === "mini");
+    if (nextEdit && isMini && isVerticalEdge(store.settings.pos)) {
+      // Vertical 76px Mini strip is too narrow for an inline edit bar; jump straight to Settings → Thành phần!
+      void broadcastSettings(store.settings);
+      void safeEmit("scenes:sync", { scenes: store.scenes, active: store.activeScene });
+      void safeEmit("shortcuts:sync", store.shortcuts);
+      void toggleSettingsWindow(true).then(() => safeEmit("settings:focus-widgets"));
+      return;
     }
-    setEditMode(!layoutEngine.isEditMode());
+    setEditMode(nextEdit);
+    if (nextEdit && isMini) {
+      setCompDrawerOpen(true);
+    }
   } else if (c === "set") {
     void broadcastSettings(store.settings);
     void safeEmit("scenes:sync", { scenes: store.scenes, active: store.activeScene });
@@ -594,7 +623,16 @@ compDrawer.addEventListener("click", (e) => {
     const wid = compBtn.dataset.compToggle as WidgetId;
     const meta = WIDGET_META[wid];
     if (!meta.settingKey) return;
-    const nextVal = !store.settings[meta.settingKey];
+    const S = store.settings;
+    if (S.col || S.layout === "mini") {
+      const cur: WidgetId[] = Array.isArray(S.miniWidgets) ? [...S.miniWidgets] : ["clk", "apps", "np"];
+      const exists = cur.includes(wid);
+      const nextMini: WidgetId[] = exists ? cur.filter((id) => id !== wid) : [...cur, wid];
+      store.patchSettings({ miniWidgets: nextMini });
+      applyAll();
+      return;
+    }
+    const nextVal = !S[meta.settingKey];
     store.pushLayoutUndoSnapshot();
     store.patchSettings({ [meta.settingKey]: nextVal, layout: "full" } as Partial<DockSettings>);
     if (nextVal) {

@@ -102,7 +102,11 @@ export interface DockSettings {
   autoHideOnSwitch: boolean;
   autoCheckUpdate: boolean;
   compactControls: boolean;
+  centerApps: boolean;
+  miniWidgets: WidgetId[];
   dynamicIsland: boolean;
+  dynamicIslandAutoHide: boolean;
+  nasaniReportAlerts: boolean;
   ecoMode: boolean;
   githubRepo: string;
   monitorIndex: number;
@@ -455,7 +459,11 @@ export const DEFAULT_SETTINGS: DockSettings = {
   autoHideOnSwitch: false,
   autoCheckUpdate: true,
   compactControls: false,
+  centerApps: false,
+  miniWidgets: ["clk", "apps", "np"],
   dynamicIsland: false,
+  dynamicIslandAutoHide: false,
+  nasaniReportAlerts: true,
   ecoMode: false,
   githubRepo: "antisky-stack/AntiSky-dock",
   monitorIndex: 0,

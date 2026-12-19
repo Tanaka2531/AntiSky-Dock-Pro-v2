@@ -11,11 +11,22 @@ import {
   type TabItem,
 } from "../../core/state";
 import {
+  executeMacro,
   getMediaState,
   mediaControl,
   safeListen,
   setDynamicIsland,
 } from "../../core/tauri-bridge";
+
+interface IslandAlert {
+  id: string;
+  title: string;
+  body: string;
+  urgency?: "info" | "warn" | "urgent";
+  actionLabel?: string | null;
+  actionUrl?: string | null;
+  durationSec?: number;
+}
 
 const ICONS = {
   p: '<svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>',
@@ -73,9 +84,52 @@ let settings: DockSettings = { ...DEFAULT_SETTINGS };
 let media: MediaState | null = null;
 let tabs: TabItem[] = [];
 let expanded = false;
+let isHovered = false;
 let faceIdx = 0;
 let faceJustChanged = false;
 let leaveTimer = 0;
+let autoHideTimer = 0;
+let alertDismissTimer = 0;
+let activeAlert: IslandAlert | null = null;
+
+function scheduleAutoHide(ms: number): void {
+  window.clearTimeout(autoHideTimer);
+  if (!settings.dynamicIsland || !settings.dynamicIslandAutoHide) return;
+  autoHideTimer = window.setTimeout(() => {
+    if (isHovered) {
+      scheduleAutoHide(2500);
+      return;
+    }
+    expanded = false;
+    activeAlert = null;
+    void setDynamicIsland(true, false, false);
+    render();
+  }, ms);
+}
+
+function showTransientAlert(alert: IslandAlert): void {
+  if (!settings.dynamicIsland) return;
+  activeAlert = alert;
+  expanded = true;
+  window.clearTimeout(leaveTimer);
+  window.clearTimeout(alertDismissTimer);
+  pill.classList.remove("closing");
+  void setDynamicIsland(true, true, true);
+  render();
+
+  const durMs = Math.max(4, Math.min(45, alert.durationSec || 12)) * 1000;
+  alertDismissTimer = window.setTimeout(() => {
+    if (isHovered) return;
+    activeAlert = null;
+    expanded = false;
+    if (settings.dynamicIslandAutoHide) {
+      void setDynamicIsland(true, false, false);
+    } else {
+      void setDynamicIsland(true, false, true);
+    }
+    render();
+  }, durMs);
+}
 
 function resolveCover(m: MediaState): { src: string | null; fallback: string } {
   const ytTabs = tabs
@@ -116,7 +170,29 @@ function render(): void {
   faceJustChanged = false;
 
   pill.classList.toggle("expanded", expanded);
-  pill.classList.toggle("playing", isPlaying);
+  pill.classList.toggle("playing", isPlaying && !activeAlert);
+  pill.classList.toggle("alert-warn", activeAlert?.urgency === "warn");
+  pill.classList.toggle("alert-urgent", activeAlert?.urgency === "urgent");
+
+  if (activeAlert) {
+    const icon =
+      activeAlert.urgency === "urgent" ? "🚨" : activeAlert.urgency === "warn" ? "⏰" : "🔔";
+    pill.innerHTML =
+      `<div class="isl-alert">` +
+      `<div class="isl-alert-ico">${icon}</div>` +
+      `<div class="isl-alert-meta">` +
+      `<b title="${esc(activeAlert.title)}">${esc(activeAlert.title)}</b>` +
+      `<span title="${esc(activeAlert.body)}">${esc(activeAlert.body)}</span>` +
+      `<div class="isl-alert-acts">` +
+      (activeAlert.actionUrl
+        ? `<button type="button" class="isl-act-btn" data-alert-go="1">${esc(activeAlert.actionLabel || "⚡ Mở ngay")}</button>`
+        : "") +
+      `<button type="button" class="isl-act-x" data-alert-x="1" title="Đóng">Đóng</button>` +
+      `</div>` +
+      `</div>` +
+      `</div>`;
+    return;
+  }
 
   const now = new Date();
   const timeStr = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
@@ -204,17 +280,31 @@ function render(): void {
 }
 
 wrap.addEventListener("mouseenter", () => {
+  isHovered = true;
   window.clearTimeout(leaveTimer);
+  window.clearTimeout(autoHideTimer);
   pill.classList.remove("closing");
   if (!expanded) {
     expanded = true;
-    void setDynamicIsland(true, true);
+    void setDynamicIsland(true, true, true);
     render();
   }
 });
 
 wrap.addEventListener("mouseleave", () => {
+  isHovered = false;
   window.clearTimeout(leaveTimer);
+  if (activeAlert) {
+    window.clearTimeout(alertDismissTimer);
+    alertDismissTimer = window.setTimeout(() => {
+      if (isHovered) return;
+      activeAlert = null;
+      expanded = false;
+      void setDynamicIsland(true, false, !settings.dynamicIslandAutoHide);
+      render();
+    }, 3500);
+    return;
+  }
   leaveTimer = window.setTimeout(() => {
     if (expanded) {
       pill.classList.add("closing");
@@ -222,16 +312,38 @@ wrap.addEventListener("mouseleave", () => {
         if (!pill.classList.contains("closing")) return;
         pill.classList.remove("closing");
         expanded = false;
-        void setDynamicIsland(true, false);
+        void setDynamicIsland(true, false, !settings.dynamicIslandAutoHide);
         render();
       }, 140);
+    } else if (settings.dynamicIslandAutoHide) {
+      void setDynamicIsland(true, false, false);
     }
-  }, 220);
+  }, settings.dynamicIslandAutoHide ? 700 : 220);
 });
 
 pill.addEventListener("click", (e) => {
   const target = e.target as HTMLElement | null;
   if (!target) return;
+
+  if (target.closest("[data-alert-go]") && activeAlert?.actionUrl) {
+    const url = activeAlert.actionUrl;
+    activeAlert = null;
+    expanded = false;
+    window.clearTimeout(alertDismissTimer);
+    void executeMacro("url", url);
+    void setDynamicIsland(true, false, !settings.dynamicIslandAutoHide);
+    render();
+    return;
+  }
+
+  if (target.closest("[data-alert-x]")) {
+    activeAlert = null;
+    expanded = false;
+    window.clearTimeout(alertDismissTimer);
+    void setDynamicIsland(true, false, !settings.dynamicIslandAutoHide);
+    render();
+    return;
+  }
 
   if (target.closest("[data-face]")) {
     faceIdx = (faceIdx + 1) % FACES.length;
@@ -284,7 +396,26 @@ void safeListen<DockSettings>("settings:sync", (next) => {
   applyThemeTokens(settings);
   if (!settings.dynamicIsland && expanded) {
     expanded = false;
+    activeAlert = null;
   }
+});
+
+void safeListen<IslandAlert>("island:alert", (alert) => {
+  if (!settings.dynamicIsland) return;
+  if (alert.actionUrl?.includes("nasani.vn") && settings.nasaniReportAlerts === false) return;
+  showTransientAlert(alert);
+});
+
+void safeListen<{ title: string; body: string }>("notifications:push", (payload) => {
+  if (!settings.dynamicIsland || !settings.dynamicIslandAutoHide) return;
+  if (!payload?.title) return;
+  showTransientAlert({
+    id: `notif_${Date.now()}`,
+    title: payload.title,
+    body: payload.body || "",
+    urgency: "info",
+    durationSec: 5,
+  });
 });
 
 void safeListen<MediaState>("media:sync", (next) => {
@@ -295,7 +426,11 @@ void safeListen<MediaState>("media:sync", (next) => {
   media = next;
   if (prevKey !== nextKey) {
     render();
-    if (prevTrack && prevTrack !== nextTrack) {
+    if (prevTrack && prevTrack !== nextTrack && next.hasSession) {
+      if (settings.dynamicIsland && settings.dynamicIslandAutoHide && !activeAlert) {
+        void setDynamicIsland(true, expanded, true);
+        scheduleAutoHide(5500);
+      }
       pill.classList.remove("track-in");
       void pill.offsetWidth;
       pill.classList.add("track-in");

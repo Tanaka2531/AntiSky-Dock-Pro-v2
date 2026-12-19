@@ -106,7 +106,7 @@ export const WIDGET_META: Record<WidgetId, WidgetMeta> = {
     maxColSpan: 8,
     minRowSpan: 1,
     maxRowSpan: 2,
-    showInMini: false,
+    showInMini: true,
     showInRow: false,
   },
   wscn: {
@@ -130,7 +130,7 @@ export const WIDGET_META: Record<WidgetId, WidgetMeta> = {
     maxColSpan: 6,
     minRowSpan: 1,
     maxRowSpan: 2,
-    showInMini: false,
+    showInMini: true,
     showInRow: false,
   },
   wwx: {
@@ -142,7 +142,7 @@ export const WIDGET_META: Record<WidgetId, WidgetMeta> = {
     maxColSpan: 6,
     minRowSpan: 1,
     maxRowSpan: 2,
-    showInMini: false,
+    showInMini: true,
     showInRow: false,
   },
   wvol: {
@@ -154,7 +154,7 @@ export const WIDGET_META: Record<WidgetId, WidgetMeta> = {
     maxColSpan: 6,
     minRowSpan: 1,
     maxRowSpan: 2,
-    showInMini: false,
+    showInMini: true,
     showInRow: false,
   },
   wclip: {
@@ -166,16 +166,32 @@ export const WIDGET_META: Record<WidgetId, WidgetMeta> = {
     maxColSpan: 6,
     minRowSpan: 1,
     maxRowSpan: 2,
-    showInMini: false,
+    showInMini: true,
     showInRow: false,
   },
 };
 
+export const MINI_COMPATIBLE_WIDGETS: WidgetId[] = [
+  "clk",
+  "apps",
+  "np",
+  "wsys",
+  "wvol",
+  "wwx",
+  "sc",
+  "wclip",
+];
+
 export function isWidgetEnabled(id: WidgetId, S: DockSettings): boolean {
   const meta = WIDGET_META[id];
-  if (meta.settingKey && !S[meta.settingKey]) return false;
   const isMini = Boolean(S.col || S.layout === "mini");
-  if (isMini) return meta.showInMini;
+  if (isMini) {
+    if (!meta.showInMini) return false;
+    if (id === "apps") return true;
+    const allowed = Array.isArray(S.miniWidgets) ? S.miniWidgets : ["clk", "apps", "np"];
+    return allowed.includes(id);
+  }
+  if (meta.settingKey && !S[meta.settingKey]) return false;
   return true;
 }
 

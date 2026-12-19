@@ -194,6 +194,10 @@ function renderTabBody(): string {
       tg("audioVisualizer", "🎵 Sóng nhạc WASAPI thật theo âm thanh hệ thống") +
       `<div class="rw"><span class="rw-lbl">Độ mờ kính <b class="val-pill" id="l3">${S.blur}px</b></span><input type="range" min="8" max="40" value="${S.blur}" data-r="blur"></div>` +
       tg("dynamicIsland", "✨ Dynamic Island (đảo động trên đỉnh màn hình: icon mặt cười động & sóng nhạc)") +
+      (S.dynamicIsland
+        ? tg("dynamicIslandAutoHide", "👻 Tự ẩn Dynamic Island (chỉ hiện khi chuyển bài hát, có thông báo hoặc nhắc báo cáo)") +
+          tg("nasaniReportAlerts", "📋 Nhận lịch & nhắc giờ báo cáo NASANI trên Dynamic Island (cổng 21346)")
+        : "") +
       `</div>` +
       `<h3>Custom CSS & Gói Theme (.json)</h3><div class="set-card pad">` +
       `<textarea id="custom-css-inp" rows="3" placeholder="/* Dán CSS tùy chỉnh cho Dock, ví dụ: .dock { border-radius: 28px; } */" style="width:100%;resize:vertical;border-radius:8px;padding:7px 9px;background:var(--ov);color:var(--sf);border:1px solid var(--ov2);font:11.5px/1.4 ui-monospace,Consolas,monospace">${esc(S.customCss || "")}</textarea>` +
@@ -225,6 +229,7 @@ function renderTabBody(): string {
       `</span></div>` +
       `<div class="rw"><span class="rw-lbl">Tùy chỉnh bố cục trực tiếp</span><span class="rw-acts"><button class="sb on" data-ed-go="1">✎ Sửa bố cục</button><button class="sb" data-ed-rst="1">↺ Đặt lại</button></span></div>` +
       tg("compactControls", "Thu gọn 5 nút điều khiển thành 1 nút (⋯) ở chế độ Mini") +
+      tg("centerApps", "Căn giữa danh sách ứng dụng (cả chế độ dọc & ngang)") +
       `<div class="rw"><span class="rw-lbl">Độ dài Dock</span><span class="rw-acts"><button class="sb${S.widthMode === "compact" ? " on" : ""}" data-wm="compact">Chuẩn</button><button class="sb${S.widthMode === "wide" ? " on" : ""}" data-wm="wide">Rộng 88%</button><button class="sb${S.widthMode === "full" ? " on" : ""}" data-wm="full">Full</button></span></div>` +
       (S.pos === "left" || S.pos === "right"
         ? `<div class="rw"><span class="rw-lbl">Chiều rộng thanh dọc <b class="val-pill" id="l7">${S.verticalWidth || 310}px</b></span><input type="range" min="220" max="560" step="10" value="${S.verticalWidth || 310}" data-r="verticalWidth"></div>`
@@ -262,7 +267,7 @@ function renderTabBody(): string {
       `</div>` +
       `<h3>Cập nhật phần mềm (GitHub Releases)</h3><div class="set-card">` +
       tg("autoCheckUpdate", "Tự động kiểm tra bản mới khi mở Dock") +
-      `<div class="rw"><span class="rw-lbl">Phiên bản: <b>v${esc(updateResult?.currentVersion || "1.8.4")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
+      `<div class="rw"><span class="rw-lbl">Phiên bản: <b>v${esc(updateResult?.currentVersion || "1.10.0")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
       `<span class="rw-acts"><button class="sb${updateChecking ? "" : " on"}" data-upd-chk="1"${updateChecking ? " disabled" : ""}>${updateChecking ? "⏳ Đang kiểm tra…" : "🔍 Kiểm tra"}</button></span></div>` +
       (updateError
         ? `<div class="rw"><span style="color:#ff8f8f">${esc(updateError)}</span></div>`
@@ -289,7 +294,29 @@ function renderTabBody(): string {
 
   if (activeTab === "widgets") {
     return (
-      `<h3>Thành phần chính trên Dock</h3><div class="set-card">` +
+      `<h3>Thành phần ở chế độ Thu gọn (Mini)</h3><div class="set-card pad"><div class="sn">` +
+      (
+        [
+          ["clk", "🕒 Đồng hồ"],
+          ["apps", "🚀 Ứng dụng ✓"],
+          ["np", "🎵 Nhạc"],
+          ["wsys", "📊 Hệ thống"],
+          ["wvol", "🔊 Âm lượng"],
+          ["wwx", "⛅ Thời tiết"],
+          ["sc", "⚡ Phím tắt"],
+          ["wclip", "📋 Clipboard"],
+        ] as const
+      )
+        .map(([id, lbl]) => {
+          const list = Array.isArray(S.miniWidgets) ? S.miniWidgets : ["clk", "apps", "np"];
+          const on = id === "apps" || list.includes(id);
+          return id === "apps"
+            ? `<button class="sb on" disabled style="opacity:.75">${lbl}</button>`
+            : `<button class="sb${on ? " on" : ""}" data-mini-w="${id}">${lbl} ${on ? "✓" : "＋"}</button>`;
+        })
+        .join("") +
+      `</div></div>` +
+      `<h3>Thành phần chính trên Dock (Chế độ Đầy đủ)</h3><div class="set-card">` +
       tg("showClock", "Đồng hồ & Lịch") +
       tg("showTabs", "Thanh Tab trình duyệt") +
       tg("mc", "Khung nhân vật / nền động / YouTube") +
@@ -390,7 +417,7 @@ function drawS(resetScroll = false): void {
       ([id, ico, label]) =>
         `<button class="set-tab${activeTab === id ? " on" : ""}" data-tab="${id}">${ico}<span>${label}</span></button>`
     ).join("") +
-    `<div class="set-ver">v${esc(updateResult?.currentVersion || "1.9.0")}</div>` +
+    `<div class="set-ver">v${esc(updateResult?.currentVersion || "1.10.0")}</div>` +
     `</aside>` +
     `<div class="set-body">${renderTabBody()}</div>` +
     `</div>`;
@@ -473,9 +500,23 @@ cd.addEventListener("click", (e) => {
   }
 
   const t = target?.closest<HTMLElement>(
-    "[data-l],[data-th],[data-pos],[data-wm],[data-mon],[data-ah],[data-t],[data-nt],[data-sc],[data-sv],[data-rtb],[data-pin],[data-sc-vis],[data-sc-del],[data-add-macro],[data-as],[data-ln],[data-exp],[data-imp],[data-ed-go],[data-ed-rst],[data-logs],[data-sreset],[data-upd-chk],[data-upd-go],[data-upd-open],[data-css-save],[data-th-exp],[data-th-imp],[data-fld-add],[data-fld-sel],[data-fld-del]"
+    "[data-l],[data-th],[data-pos],[data-wm],[data-mon],[data-ah],[data-t],[data-nt],[data-sc],[data-sv],[data-rtb],[data-pin],[data-sc-vis],[data-sc-del],[data-add-macro],[data-as],[data-ln],[data-exp],[data-imp],[data-ed-go],[data-ed-rst],[data-logs],[data-sreset],[data-upd-chk],[data-upd-go],[data-upd-open],[data-css-save],[data-th-exp],[data-th-imp],[data-fld-add],[data-fld-sel],[data-fld-del],[data-mini-w]"
   );
   if (!t) return;
+
+  if (t.dataset.miniW) {
+    const wid = t.dataset.miniW as DockSettings["miniWidgets"][number];
+    const cur: DockSettings["miniWidgets"] = Array.isArray(S.miniWidgets)
+      ? [...S.miniWidgets]
+      : ["clk", "apps", "np"];
+    const next: DockSettings["miniWidgets"] = cur.includes(wid)
+      ? cur.filter((id) => id !== wid)
+      : [...cur, wid];
+    S.miniWidgets = next;
+    drawS();
+    void safeEmit("settings:update", { miniWidgets: next });
+    return;
+  }
 
   if (t.dataset.cssSave) {
     const cssVal = document.querySelector<HTMLTextAreaElement>("#custom-css-inp")?.value || "";
@@ -937,6 +978,11 @@ void safeListen("settings:focus-apps", () => {
   activeTab = "apps";
   drawS();
   if (!installedApps.length) void refreshInstalledApps();
+});
+
+void safeListen("settings:focus-widgets", () => {
+  activeTab = "widgets";
+  drawS(true);
 });
 
 void safeListen<string>("update:progress", (stage) => {

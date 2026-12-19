@@ -1008,17 +1008,20 @@ pub fn compute_anchored_popup_pos(
 }
 
 /// Positions, sizes, and toggles the top-center Dynamic Island window.
+/// `enabled` controls whether the Dynamic Island feature is active (keeping media/alert listeners alive);
+/// `visible` controls whether the floating pill window is currently shown on screen (for Auto-Hide mode).
 pub fn position_dynamic_island(
     app: &AppHandle,
     enabled: bool,
     expanded: bool,
+    visible: bool,
 ) -> Result<(), String> {
     crate::core::state::DYNAMIC_ISLAND_ON.store(enabled, Ordering::SeqCst);
     let Some(island) = app.get_webview_window("island") else {
         return Ok(());
     };
 
-    if !enabled {
+    if !enabled || !visible {
         let _ = island.hide();
         trim_hidden_window_memory(app, &island);
         return Ok(());
@@ -1028,9 +1031,9 @@ pub fn position_dynamic_island(
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(app, mon_idx);
     let (lw, lh) = if expanded {
-        (348.0, 108.0)
+        (368.0, 112.0)
     } else {
-        (196.0, 40.0)
+        (210.0, 40.0)
     };
     let pw = (lw * m.scale).round() as u32;
     let ph = (lh * m.scale).round() as u32;

@@ -244,8 +244,8 @@ export function toggleLauncherWindow(open?: boolean): Promise<void> {
   return safeInvoke("toggle_launcher_window", { open: open ?? null });
 }
 
-export function setDynamicIsland(enabled: boolean, expanded = false): Promise<void> {
-  return safeInvoke("set_dynamic_island", { enabled, expanded });
+export function setDynamicIsland(enabled: boolean, expanded = false, visible?: boolean): Promise<void> {
+  return safeInvoke("set_dynamic_island", { enabled, expanded, visible: visible ?? enabled });
 }
 
 export function exportBackup(): Promise<string | undefined> {

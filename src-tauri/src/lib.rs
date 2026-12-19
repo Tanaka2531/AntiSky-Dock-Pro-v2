@@ -211,6 +211,7 @@ pub fn run() {
             win::hotkey::spawn_emergency_hotkey(app.handle().clone());
             workers::spawn_all_workers(app.handle().clone());
             bridge::browser_ws::spawn_browser_ws_server(app.handle().clone());
+            bridge::local_api::spawn_local_api_server(app.handle().clone());
 
             let toggle_i = MenuItem::with_id(app, "toggle", "Hiện / Bật lại Dock", true, None::<&str>)?;
             let settings_i = MenuItem::with_id(app, "settings", "Cài đặt Dock", true, None::<&str>)?;
@@ -236,7 +237,7 @@ pub fn run() {
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("antiSky Dock v1.9.0")
+                .tooltip("antiSky Dock v1.10.0")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "toggle" => {
                         let edge = get_current_edge();

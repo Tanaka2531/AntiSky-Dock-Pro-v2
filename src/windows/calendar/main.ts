@@ -12,6 +12,14 @@ import {
 import { focusWindowInput, safeEmit, safeInvoke, safeListen } from "../../core/tauri-bridge";
 
 const cal = document.querySelector<HTMLElement>("#cal")!;
+let openedAt = 0;
+let blurTimer = 0;
+
+function closeCalendar(): void {
+  window.clearTimeout(blurTimer);
+  void safeInvoke("hide_window", { label: "calendar" });
+}
+
 cal.addEventListener("click", (e) => {
   const el = (e.target as HTMLElement | null)?.closest<HTMLElement>("input, textarea");
   if (el) {
@@ -138,16 +146,40 @@ cal.addEventListener("click", (e) => {
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    void safeInvoke("hide_window", { label: "calendar" });
+    closeCalendar();
   }
 });
 
+window.addEventListener("focus", () => {
+  window.clearTimeout(blurTimer);
+});
+
 window.addEventListener("blur", () => {
-  void safeInvoke("hide_window", { label: "calendar" });
+  window.clearTimeout(blurTimer);
+  // Ignore transient activation race while opening from Dock
+  if (Date.now() - openedAt < 520) return;
+  blurTimer = window.setTimeout(() => {
+    if (!document.hasFocus() && Date.now() - openedAt >= 520) {
+      closeCalendar();
+    }
+  }, 180);
+});
+
+void safeListen("calendar:opened", () => {
+  openedAt = Date.now();
+  window.clearTimeout(blurTimer);
+});
+
+void safeListen("window:switched", () => {
+  if (Date.now() - openedAt >= 350) {
+    closeCalendar();
+  }
 });
 
 void safeListen<DockSettings>("settings:sync", (s) => applyThemeTokens(s));
 void safeListen<CalendarState>("calendar:state", (next) => {
+  openedAt = Date.now();
+  window.clearTimeout(blurTimer);
   state = next;
   drawCal();
 });
