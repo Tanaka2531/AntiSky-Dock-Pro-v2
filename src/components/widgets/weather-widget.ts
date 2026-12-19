@@ -19,19 +19,30 @@ export class WeatherWidget implements DockWidget {
   private descEl: HTMLElement;
   private metaEl: HTMLElement;
   private slotsEl: HTMLElement;
+  private miniEl: HTMLElement;
+  private miniIcoEl: HTMLElement;
+  private miniTempEl: HTMLElement;
 
   constructor() {
     this.el = createWidgetCard("wwx", "w-wx");
     this.el.innerHTML =
+      `<div class="full-only">` +
       `<div class="th">Thời tiết · TP. Hồ Chí Minh</div>` +
       `<div class="wr"><div class="wi">⛅</div><div class="wm"><b>31°</b><span class="wx-d">Ít mây · cảm giác 36°</span><span class="wx-m">Độ ẩm 74% · gió 12 km/h</span></div></div>` +
-      `<div class="wh2"><span>15h 🌤 32°</span><span>18h 🌦 29°</span><span>21h 🌙 27°</span></div>`;
+      `<div class="wh2"><span>15h 🌤 32°</span><span>18h 🌦 29°</span><span>21h 🌙 27°</span></div>` +
+      `</div>` +
+      `<div class="mini-only mini-wx" title="Thời tiết hiện tại">` +
+      `<span class="mw-ico">⛅</span><b class="mw-tmp">31°</b>` +
+      `</div>`;
 
     this.icoEl = this.el.querySelector(".wi")!;
     this.tempEl = this.el.querySelector(".wm b")!;
     this.descEl = this.el.querySelector(".wx-d")!;
     this.metaEl = this.el.querySelector(".wx-m")!;
     this.slotsEl = this.el.querySelector(".wh2")!;
+    this.miniEl = this.el.querySelector(".mini-wx")!;
+    this.miniIcoEl = this.el.querySelector(".mw-ico")!;
+    this.miniTempEl = this.el.querySelector(".mw-tmp")!;
 
     void this.fetchLive();
   }
@@ -95,5 +106,8 @@ export class WeatherWidget implements DockWidget {
     this.descEl.textContent = d.desc;
     this.metaEl.textContent = d.meta;
     this.slotsEl.innerHTML = d.slots.map((s) => `<span>${s}</span>`).join("");
+    this.miniIcoEl.textContent = d.ico;
+    this.miniTempEl.textContent = d.temp;
+    this.miniEl.title = `${d.temp} · ${d.desc} · ${d.meta}`;
   }
 }

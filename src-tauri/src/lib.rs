@@ -237,7 +237,7 @@ pub fn run() {
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("antiSky Dock v1.10.0")
+                .tooltip("antiSky Dock v1.10.1")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "toggle" => {
                         let edge = get_current_edge();

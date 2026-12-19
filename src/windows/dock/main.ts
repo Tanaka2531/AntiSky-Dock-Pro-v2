@@ -440,7 +440,7 @@ function applyAll(fromRemote = false): void {
   void setDockEcoMode(isEco);
 
   const wantIsland = Boolean(S.dynamicIsland) && !S.off;
-  const wantIslandAutoHide = Boolean(S.dynamicIslandAutoHide);
+  const wantIslandAutoHide = Boolean(S.dynamicIslandAutoHide || S.dynamicIslandReportsOnly);
   const islandSig = `${Number(wantIsland)}:${Number(wantIslandAutoHide)}`;
   if (islandSig !== lastIslandSig) {
     lastIslandSig = islandSig;

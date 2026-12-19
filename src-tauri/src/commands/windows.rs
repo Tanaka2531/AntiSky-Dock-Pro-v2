@@ -99,9 +99,9 @@ pub fn toggle_launcher_window(app: AppHandle, open: Option<bool>) -> Result<(), 
         let _ = win.set_size(PhysicalSize::new(lw, lh));
         let _ = win.set_position(PhysicalPosition::new(lx, ly));
         wake_webview_visibility(&app, &win);
+        let _ = app.emit("launcher:opened", ());
         let _ = win.show();
         bring_popup_above_dock(&app, &win, true);
-        let _ = app.emit("launcher:opened", ());
     } else {
         let _ = win.hide();
         trim_hidden_window_memory(&app, &win);
@@ -295,6 +295,7 @@ pub fn push_notification(
             m.y + pad
         };
         let _ = nt.set_position(PhysicalPosition::new(x, y));
+        wake_webview_visibility(&app, &nt);
         let _ = nt.show();
         bring_popup_above_dock(&app, &nt, false);
     }

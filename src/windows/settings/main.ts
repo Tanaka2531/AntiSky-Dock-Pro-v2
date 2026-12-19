@@ -196,7 +196,9 @@ function renderTabBody(): string {
       tg("dynamicIsland", "✨ Dynamic Island (đảo động trên đỉnh màn hình: icon mặt cười động & sóng nhạc)") +
       (S.dynamicIsland
         ? tg("dynamicIslandAutoHide", "👻 Tự ẩn Dynamic Island (chỉ hiện khi chuyển bài hát, có thông báo hoặc nhắc báo cáo)") +
-          tg("nasaniReportAlerts", "📋 Nhận lịch & nhắc giờ báo cáo NASANI trên Dynamic Island (cổng 21346)")
+          tg("dynamicIslandReportsOnly", "⏰ Chỉ hiện Dynamic Island khi có nhắc giờ báo cáo (dành cho máy không cài AntiSky 4)") +
+          tg("nasaniReportAlerts", "📋 Nhận lịch & nhắc giờ báo cáo NASANI trên Dynamic Island (cổng 21346)") +
+          `<div class="rw"><span class="rw-lbl">Kiểm tra nhắc giờ báo cáo trên Dynamic Island</span><button class="sb" data-isl-test="1">🔔 Báo thử</button></div>`
         : "") +
       `</div>` +
       `<h3>Custom CSS & Gói Theme (.json)</h3><div class="set-card pad">` +
@@ -267,7 +269,7 @@ function renderTabBody(): string {
       `</div>` +
       `<h3>Cập nhật phần mềm (GitHub Releases)</h3><div class="set-card">` +
       tg("autoCheckUpdate", "Tự động kiểm tra bản mới khi mở Dock") +
-      `<div class="rw"><span class="rw-lbl">Phiên bản: <b>v${esc(updateResult?.currentVersion || "1.10.0")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
+      `<div class="rw"><span class="rw-lbl">Phiên bản: <b>v${esc(updateResult?.currentVersion || "1.10.1")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
       `<span class="rw-acts"><button class="sb${updateChecking ? "" : " on"}" data-upd-chk="1"${updateChecking ? " disabled" : ""}>${updateChecking ? "⏳ Đang kiểm tra…" : "🔍 Kiểm tra"}</button></span></div>` +
       (updateError
         ? `<div class="rw"><span style="color:#ff8f8f">${esc(updateError)}</span></div>`
@@ -417,7 +419,7 @@ function drawS(resetScroll = false): void {
       ([id, ico, label]) =>
         `<button class="set-tab${activeTab === id ? " on" : ""}" data-tab="${id}">${ico}<span>${label}</span></button>`
     ).join("") +
-    `<div class="set-ver">v${esc(updateResult?.currentVersion || "1.10.0")}</div>` +
+    `<div class="set-ver">v${esc(updateResult?.currentVersion || "1.10.1")}</div>` +
     `</aside>` +
     `<div class="set-body">${renderTabBody()}</div>` +
     `</div>`;
@@ -500,9 +502,22 @@ cd.addEventListener("click", (e) => {
   }
 
   const t = target?.closest<HTMLElement>(
-    "[data-l],[data-th],[data-pos],[data-wm],[data-mon],[data-ah],[data-t],[data-nt],[data-sc],[data-sv],[data-rtb],[data-pin],[data-sc-vis],[data-sc-del],[data-add-macro],[data-as],[data-ln],[data-exp],[data-imp],[data-ed-go],[data-ed-rst],[data-logs],[data-sreset],[data-upd-chk],[data-upd-go],[data-upd-open],[data-css-save],[data-th-exp],[data-th-imp],[data-fld-add],[data-fld-sel],[data-fld-del],[data-mini-w]"
+    "[data-l],[data-th],[data-pos],[data-wm],[data-mon],[data-ah],[data-t],[data-nt],[data-sc],[data-sv],[data-rtb],[data-pin],[data-sc-vis],[data-sc-del],[data-add-macro],[data-as],[data-ln],[data-exp],[data-imp],[data-ed-go],[data-ed-rst],[data-logs],[data-sreset],[data-upd-chk],[data-upd-go],[data-upd-open],[data-css-save],[data-th-exp],[data-th-imp],[data-fld-add],[data-fld-sel],[data-fld-del],[data-mini-w],[data-isl-test]"
   );
   if (!t) return;
+
+  if (t.dataset.islTest) {
+    void safeEmit("island:alert", {
+      id: `test_${Date.now()}`,
+      title: "🔔 Còn 15 phút báo cáo HĐ 2082426",
+      body: "Hạn dự kiến: 16:30 · Bấm để mở NASANI & tự điền form",
+      urgency: "warn",
+      actionLabel: "⚡ Mở NASANI",
+      actionUrl: "https://projects.nasani.vn/ky-thuat/program/list/",
+      durationSec: 12,
+    });
+    return;
+  }
 
   if (t.dataset.miniW) {
     const wid = t.dataset.miniW as DockSettings["miniWidgets"][number];

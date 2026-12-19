@@ -9,6 +9,8 @@ export class ClipboardWidget implements DockWidget {
 
   private countEl: HTMLElement;
   private listEl: HTMLElement;
+  private miniBtn: HTMLElement;
+  private miniCnt: HTMLElement;
 
   constructor(
     private readonly store: AppStore,
@@ -16,11 +18,32 @@ export class ClipboardWidget implements DockWidget {
   ) {
     this.el = createWidgetCard("wclip", "w-clip");
     this.el.innerHTML =
+      `<div class="full-only">` +
       `<div class="th">Clipboard · <span class="cn">0</span> mục</div>` +
-      `<div class="cl"></div>`;
+      `<div class="cl"></div>` +
+      `</div>` +
+      `<button type="button" class="mini-only mini-clip" title="Clipboard (Bấm để chép mục mới nhất)">` +
+      `<span class="mc-ico">📋</span><b class="mc-cnt">0</b>` +
+      `</button>`;
 
     this.countEl = this.el.querySelector(".cn")!;
     this.listEl = this.el.querySelector(".cl")!;
+    this.miniBtn = this.el.querySelector(".mini-clip")!;
+    this.miniCnt = this.el.querySelector(".mc-cnt")!;
+
+    this.miniBtn.addEventListener("click", () => {
+      const latest = this.store.clips.find((c) => c.pin) || this.store.clips[0];
+      if (!latest) {
+        this.onNotify("📋 Clipboard trống", "Hãy sao chép văn bản (Ctrl+C) để lưu vào lịch sử");
+        return;
+      }
+      if (isTauri()) {
+        void setClipboardText(latest.t);
+      } else {
+        navigator.clipboard?.writeText(latest.t).catch(() => {});
+      }
+      this.onNotify("📋 Đã chép mục mới nhất", latest.t.length > 46 ? `${latest.t.slice(0, 46)}…` : latest.t);
+    });
 
     this.listEl.addEventListener("click", (e) => {
       const target = (e.target as HTMLElement | null)?.closest<HTMLElement>("button,span,u");
@@ -65,6 +88,11 @@ export class ClipboardWidget implements DockWidget {
 
   public update(): void {
     this.countEl.textContent = String(this.store.clips.length);
+    this.miniCnt.textContent = String(this.store.clips.length);
+    const latest = this.store.clips.find((c) => c.pin) || this.store.clips[0];
+    this.miniBtn.title = latest
+      ? `Clipboard (${this.store.clips.length}) · Mới nhất: ${latest.t.slice(0, 60)}`
+      : "Clipboard (chưa có mục nào)";
     const sorted = this.store.clips.slice().sort((a, b) => Number(b.pin) - Number(a.pin));
     this.listEl.innerHTML =
       sorted

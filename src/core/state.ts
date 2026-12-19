@@ -106,6 +106,7 @@ export interface DockSettings {
   miniWidgets: WidgetId[];
   dynamicIsland: boolean;
   dynamicIslandAutoHide: boolean;
+  dynamicIslandReportsOnly: boolean;
   nasaniReportAlerts: boolean;
   ecoMode: boolean;
   githubRepo: string;
@@ -463,6 +464,7 @@ export const DEFAULT_SETTINGS: DockSettings = {
   miniWidgets: ["clk", "apps", "np"],
   dynamicIsland: false,
   dynamicIslandAutoHide: false,
+  dynamicIslandReportsOnly: false,
   nasaniReportAlerts: true,
   ecoMode: false,
   githubRepo: "antisky-stack/AntiSky-dock",

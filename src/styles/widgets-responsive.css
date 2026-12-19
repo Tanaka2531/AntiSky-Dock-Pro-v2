@@ -212,7 +212,7 @@
   flex-wrap: nowrap;
 }
 
-/* Vertical Mini Clock: stack cleanly inside narrow 76px sidebar */
+/* Vertical Mini Clock: harmonious 2x2 icon grid + balanced language pill inside 76px sidebar */
 :root[data-orient="vertical"] .dock.l-mini .w-clk {
   padding: 7px 4px;
   flex: none;
@@ -221,21 +221,36 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 6px;
 }
 :root[data-orient="vertical"] .dock.l-mini .w-clk .clk-time {
-  font-size: 15px;
-  letter-spacing: -0.3px;
+  font-size: 14.5px;
+  letter-spacing: -0.2px;
 }
 :root[data-orient="vertical"] .dock.l-mini .w-clk .sys-bar {
-  flex-direction: column;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(2, 24px);
+  justify-content: center;
   gap: 3px;
+  width: 100%;
 }
 :root[data-orient="vertical"] .dock.l-mini .sys-btn {
-  width: 34px;
+  width: 24px;
   height: 22px;
+  min-width: 0;
   padding: 0;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--sf) 7%, transparent);
+  border-color: color-mix(in srgb, var(--sf) 12%, transparent);
+}
+:root[data-orient="vertical"] .dock.l-mini .sys-btn[data-sys="lang"] {
+  grid-column: 1 / -1;
+  width: 51px;
+  height: 18px;
+  justify-self: center;
+  border-radius: 6px;
+  font-size: 9px;
+  letter-spacing: 0.5px;
 }
 
 /* ===================== 2. APPS DOCK (apps) ===================== */
@@ -1379,7 +1394,20 @@
 }
 
 
-/* Mini-mode compact styling for newly supported Mini widgets (wsys, wvol, wwx, sc, wclip) */
+/* Dedicated Mini-mode component views (completely decoupled from Full-mode DOM so zero clipping!) */
+.full-only {
+  display: contents;
+}
+.mini-only {
+  display: none;
+}
+.dock.l-mini .full-only {
+  display: none !important;
+}
+.dock.l-mini .mini-only {
+  display: flex;
+}
+
 .dock.l-mini .w-sys,
 .dock.l-mini .w-vol,
 .dock.l-mini .w-wx,
@@ -1387,43 +1415,128 @@
 .dock.l-mini .w-clip {
   flex: none;
   justify-content: center;
+  align-items: center;
   padding: 5px 8px;
 }
 
-.dock.l-mini .w-sys .th,
-.dock.l-mini .w-vol .th,
-.dock.l-mini .w-wx .th,
-.dock.l-mini .w-sc .th,
-.dock.l-mini .w-clip .th {
-  display: none;
+.mini-sys {
+  border: 0;
+  background: transparent;
+  color: var(--sf);
+  font: inherit;
+  cursor: pointer;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 4px;
+  border-radius: 8px;
+}
+.mini-sys:hover {
+  background: var(--ov);
+}
+.ms-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 34px;
+}
+.ms-row small {
+  font-size: 8.5px;
+  font-weight: 700;
+  color: var(--sm);
+  letter-spacing: 0.3px;
+  line-height: 1;
+}
+.ms-row b {
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+.ms-row i {
+  display: block;
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--ov2);
+  overflow: hidden;
+}
+.ms-row i s {
+  display: block;
+  height: 100%;
+  background: var(--acc);
+  border-radius: 999px;
+  transition: width 0.3s ease;
 }
 
-.dock.l-mini .w-sys .sg {
-  grid-template-columns: repeat(2, auto);
-  gap: 3px 8px;
+.mini-vol,
+.mini-wx,
+.mini-clip {
+  border: 0;
+  background: transparent;
+  color: var(--sf);
+  font: inherit;
+  cursor: pointer;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 3px 6px;
+  border-radius: 9px;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.mini-vol:hover,
+.mini-clip:hover {
+  background: var(--ov);
+  color: var(--acc);
+}
+.mini-vol.muted {
+  opacity: 0.6;
+  color: #f87171;
+}
+.mv-ico,
+.mw-ico,
+.mc-ico {
+  font-size: 14px;
+  line-height: 1;
+}
+.mv-pct,
+.mw-tmp,
+.mc-cnt {
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
 
-.dock.l-mini .w-sys .s-bar {
-  display: none;
-}
-
-.dock.l-mini .w-vol {
-  min-width: 110px;
-}
-
-.dock.l-mini .w-vol .sl:nth-of-type(n + 2) {
-  display: none;
-}
-
-.dock.l-mini .w-sc .scr {
-  flex-wrap: nowrap;
+.mini-sc {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   gap: 4px;
 }
-
-.dock.l-mini .w-clip .cl {
-  max-height: 44px;
+.msc-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1px solid var(--ov2);
+  background: var(--ov);
+  color: var(--sf);
+  font: 600 11px/1 inherit;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+.msc-btn:hover {
+  background: var(--ov2);
+  border-color: var(--acc);
+  color: var(--acc);
 }
 
+/* Vertical 76px Mini adaptations: stack icon + value vertically so nothing ever clips! */
 :root[data-orient="vertical"] .dock.l-mini .w-sys,
 :root[data-orient="vertical"] .dock.l-mini .w-vol,
 :root[data-orient="vertical"] .dock.l-mini .w-wx,
@@ -1431,45 +1544,31 @@
 :root[data-orient="vertical"] .dock.l-mini .w-clip {
   width: 100%;
   padding: 5px 3px;
-  align-items: center;
 }
 
-:root[data-orient="vertical"] .dock.l-mini .w-sys .sg {
-  grid-template-columns: 1fr;
-  gap: 2px;
-  text-align: center;
+:root[data-orient="vertical"] .dock.l-mini .mini-sys {
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 2px;
 }
-
-:root[data-orient="vertical"] .dock.l-mini .w-sys .s-item:nth-child(n + 3) {
-  display: none;
-}
-
-:root[data-orient="vertical"] .dock.l-mini .w-vol {
+:root[data-orient="vertical"] .dock.l-mini .ms-row {
+  width: 100%;
   min-width: 0;
 }
-
-:root[data-orient="vertical"] .dock.l-mini .w-vol .sl {
+:root[data-orient="vertical"] .dock.l-mini .mini-vol,
+:root[data-orient="vertical"] .dock.l-mini .mini-wx,
+:root[data-orient="vertical"] .dock.l-mini .mini-clip {
   flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 3px 2px;
+}
+:root[data-orient="vertical"] .dock.l-mini .mini-sc {
+  display: grid;
+  grid-template-columns: repeat(2, 24px);
+  justify-content: center;
   gap: 3px;
-}
-
-:root[data-orient="vertical"] .dock.l-mini .w-vol .sl input[type="range"] {
-  width: 48px;
-}
-
-:root[data-orient="vertical"] .dock.l-mini .w-wx .wx-sub,
-:root[data-orient="vertical"] .dock.l-mini .w-wx .wx-city {
-  display: none;
-}
-
-:root[data-orient="vertical"] .dock.l-mini .w-sc .scr {
-  flex-direction: column;
-  max-height: 92px;
-  overflow-y: auto;
-}
-
-:root[data-orient="vertical"] .dock.l-mini .w-clip .cl {
-  max-height: 54px;
 }
 
 /* Per-App Volume Mixer */

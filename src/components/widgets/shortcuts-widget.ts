@@ -37,6 +37,7 @@ export class ShortcutsWidget implements DockWidget {
 
   public recordingIndex = -1;
   private listEl: HTMLElement;
+  private miniListEl: HTMLElement;
 
   constructor(
     private readonly store: AppStore,
@@ -45,9 +46,13 @@ export class ShortcutsWidget implements DockWidget {
   ) {
     this.el = createWidgetCard("sc", "w-sc");
     this.el.innerHTML =
+      `<div class="full-only">` +
       `<div class="sh"><span class="th">Phím tắt & Macro</span><button class="sb" data-add="1">+ Quản lý</button></div>` +
-      `<div class="sg"></div>`;
+      `<div class="sg"></div>` +
+      `</div>` +
+      `<div class="mini-only mini-sc"></div>`;
     this.listEl = this.el.querySelector(".sg")!;
+    this.miniListEl = this.el.querySelector(".mini-sc")!;
 
     this.el.addEventListener("click", (e) => {
       const target = e.target as HTMLElement | null;
@@ -71,6 +76,12 @@ export class ShortcutsWidget implements DockWidget {
       if (rec) {
         this.recordingIndex = Number(rec.dataset.rec);
         this.update();
+        return;
+      }
+      const miniBtn = target?.closest<HTMLElement>("[data-msc]");
+      if (miniBtn?.dataset.msc !== undefined) {
+        const item = this.store.shortcuts[Number(miniBtn.dataset.msc)];
+        if (item) this.runItem(item);
         return;
       }
       const c = target?.closest<HTMLElement>(".ch");
@@ -140,6 +151,25 @@ export class ShortcutsWidget implements DockWidget {
           `<div class="ch-r"><span class="kb" data-rec="${idx}" title="Bấm để đổi phím tắt">${this.recordingIndex === idx ? "Nhấn phím…" : esc(dispKey(s.combo))}</span><u class="ch-del" data-del="${idx}" title="Xóa">×</u></div>` +
           `</div>`
       )
+      .join("");
+    this.miniListEl.innerHTML = visible
+      .slice(0, 4)
+      .map(({ s, idx }) => {
+        const iconMap: Record<string, string> = {
+          play: "⏯",
+          next: "⏭",
+          prev: "⏮",
+          mute: "🔇",
+          cal: "📅",
+          launcher: "🔍",
+          scene: "🎭",
+          col: "⤢",
+          tnext: "⇥",
+          tprev: "⇤",
+        };
+        const glyph = s.macroType ? "⚡" : (s.action && iconMap[s.action]) || s.label.slice(0, 2).toUpperCase();
+        return `<button type="button" class="msc-btn" data-msc="${idx}" title="${esc(s.label)}${s.combo && s.combo !== "—" ? ` (${s.combo})` : ""}">${esc(glyph)}</button>`;
+      })
       .join("");
     void safeEmit("shortcuts:sync", this.store.shortcuts);
   }

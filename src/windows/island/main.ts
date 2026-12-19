@@ -92,9 +92,13 @@ let autoHideTimer = 0;
 let alertDismissTimer = 0;
 let activeAlert: IslandAlert | null = null;
 
+function isIslandHiddenWhenIdle(): boolean {
+  return Boolean(settings.dynamicIslandAutoHide || settings.dynamicIslandReportsOnly);
+}
+
 function scheduleAutoHide(ms: number): void {
   window.clearTimeout(autoHideTimer);
-  if (!settings.dynamicIsland || !settings.dynamicIslandAutoHide) return;
+  if (!settings.dynamicIsland || !isIslandHiddenWhenIdle()) return;
   autoHideTimer = window.setTimeout(() => {
     if (isHovered) {
       scheduleAutoHide(2500);
@@ -122,7 +126,7 @@ function showTransientAlert(alert: IslandAlert): void {
     if (isHovered) return;
     activeAlert = null;
     expanded = false;
-    if (settings.dynamicIslandAutoHide) {
+    if (isIslandHiddenWhenIdle()) {
       void setDynamicIsland(true, false, false);
     } else {
       void setDynamicIsland(true, false, true);
@@ -300,7 +304,7 @@ wrap.addEventListener("mouseleave", () => {
       if (isHovered) return;
       activeAlert = null;
       expanded = false;
-      void setDynamicIsland(true, false, !settings.dynamicIslandAutoHide);
+      void setDynamicIsland(true, false, !isIslandHiddenWhenIdle());
       render();
     }, 3500);
     return;
@@ -312,13 +316,13 @@ wrap.addEventListener("mouseleave", () => {
         if (!pill.classList.contains("closing")) return;
         pill.classList.remove("closing");
         expanded = false;
-        void setDynamicIsland(true, false, !settings.dynamicIslandAutoHide);
+        void setDynamicIsland(true, false, !isIslandHiddenWhenIdle());
         render();
       }, 140);
-    } else if (settings.dynamicIslandAutoHide) {
+    } else if (isIslandHiddenWhenIdle()) {
       void setDynamicIsland(true, false, false);
     }
-  }, settings.dynamicIslandAutoHide ? 700 : 220);
+  }, isIslandHiddenWhenIdle() ? 700 : 220);
 });
 
 pill.addEventListener("click", (e) => {
@@ -331,7 +335,7 @@ pill.addEventListener("click", (e) => {
     expanded = false;
     window.clearTimeout(alertDismissTimer);
     void executeMacro("url", url);
-    void setDynamicIsland(true, false, !settings.dynamicIslandAutoHide);
+    void setDynamicIsland(true, false, !isIslandHiddenWhenIdle());
     render();
     return;
   }
@@ -340,7 +344,7 @@ pill.addEventListener("click", (e) => {
     activeAlert = null;
     expanded = false;
     window.clearTimeout(alertDismissTimer);
-    void setDynamicIsland(true, false, !settings.dynamicIslandAutoHide);
+    void setDynamicIsland(true, false, !isIslandHiddenWhenIdle());
     render();
     return;
   }
@@ -407,7 +411,7 @@ void safeListen<IslandAlert>("island:alert", (alert) => {
 });
 
 void safeListen<{ title: string; body: string }>("notifications:push", (payload) => {
-  if (!settings.dynamicIsland || !settings.dynamicIslandAutoHide) return;
+  if (!settings.dynamicIsland || !settings.dynamicIslandAutoHide || settings.dynamicIslandReportsOnly) return;
   if (!payload?.title) return;
   showTransientAlert({
     id: `notif_${Date.now()}`,
@@ -427,7 +431,7 @@ void safeListen<MediaState>("media:sync", (next) => {
   if (prevKey !== nextKey) {
     render();
     if (prevTrack && prevTrack !== nextTrack && next.hasSession) {
-      if (settings.dynamicIsland && settings.dynamicIslandAutoHide && !activeAlert) {
+      if (settings.dynamicIsland && settings.dynamicIslandAutoHide && !settings.dynamicIslandReportsOnly && !activeAlert) {
         void setDynamicIsland(true, expanded, true);
         scheduleAutoHide(5500);
       }

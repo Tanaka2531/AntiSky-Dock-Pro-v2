@@ -13,6 +13,7 @@ import {
 import {
   activateApp,
   executeMacro,
+  focusWindowInput,
   listInstalledApps,
   openTaskManager,
   openTrayOverflow,
@@ -42,6 +43,13 @@ let clips: ClipItem[] = [];
 let shortcuts: ShortcutItem[] = [];
 let results: ResultItem[] = [];
 let selIdx = 0;
+let openedAt = 0;
+let blurTimer = 0;
+
+function closeLauncher(): void {
+  window.clearTimeout(blurTimer);
+  void toggleLauncherWindow(false);
+}
 
 const QUICK_COMMANDS: Array<{ keywords: string; title: string; sub: string; icon: string; run: () => void }> = [
   {
@@ -348,9 +356,17 @@ listEl.addEventListener("click", (e) => {
   results[Number(btn.dataset.i)]?.run();
 });
 
+inp.addEventListener("click", () => {
+  if (!document.hasFocus()) {
+    void focusWindowInput("launcher").then(() => inp.focus());
+  } else if (document.activeElement !== inp) {
+    inp.focus();
+  }
+});
+
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    void toggleLauncherWindow(false);
+    closeLauncher();
   } else if (e.key === "ArrowDown") {
     e.preventDefault();
     if (results.length) {
@@ -371,8 +387,25 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+window.addEventListener("focus", () => {
+  window.clearTimeout(blurTimer);
+});
+
 window.addEventListener("blur", () => {
-  void toggleLauncherWindow(false);
+  window.clearTimeout(blurTimer);
+  // Ignore transient activation race while opening via Alt+Space or button click
+  if (Date.now() - openedAt < 520) return;
+  blurTimer = window.setTimeout(() => {
+    if (!document.hasFocus() && Date.now() - openedAt >= 520) {
+      closeLauncher();
+    }
+  }, 180);
+});
+
+void safeListen("window:switched", () => {
+  if (Date.now() - openedAt >= 350) {
+    closeLauncher();
+  }
 });
 
 void safeListen<DockSettings>("settings:sync", (s) => applyThemeTokens(s));
@@ -400,6 +433,8 @@ void safeListen<ShortcutItem[]>("shortcuts:sync", (list) => {
 });
 
 void safeListen("launcher:opened", () => {
+  openedAt = Date.now();
+  window.clearTimeout(blurTimer);
   inp.value = "";
   selIdx = 0;
   if (!installed.length) {
@@ -411,7 +446,7 @@ void safeListen("launcher:opened", () => {
     });
   }
   buildResults();
-  setTimeout(() => inp.focus(), 20);
+  setTimeout(() => inp.focus(), 60);
 });
 
 void safeEmit("settings:request");

@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         AntiSky Nasani Auto-Report & Auto-Sync Bridge
 // @namespace    https://antisky.local/
-// @version      3.8.0
-// @description  Tự động bốc giờ hoàn thành & trạng thái báo cáo từ NASANI đồng bộ về AntiSky 4.0 + antiSky Dock (Dynamic Island), hỗ trợ mã HĐ bắt đầu bằng số 0, widget thu gọn và tự động điền form báo cáo
+// @version      3.9.0
+// @description  Tự động bốc giờ hoàn thành & trạng thái báo cáo từ NASANI đồng bộ về AntiSky 4.0 và/hoặc chỉ báo giờ trên antiSky Dock (Dynamic Island), hỗ trợ mã HĐ bắt đầu bằng số 0, widget thu gọn và tự động điền form báo cáo
 // @author       AntiSky 4.0 Pro + antiSky Dock
 // @match        *://projects.nasani.vn/*
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=projects.nasani.vn
@@ -42,7 +42,14 @@
         }
     }
 
-    console.log('[AntiSky Bridge v3.8] 🚀 Khởi động kết nối AntiSky 4.0 + antiSky Dock & NASANI', { reportCode, projectPath, targetMonth, targetYear });
+    // Chế độ đồng bộ mặc định:
+    // - 'both': Đồng bộ cả AntiSky 4.0 (Laragon) + antiSky Dock (Dynamic Island)
+    // - 'dock_only': Chỉ báo giờ báo cáo trên antiSky Dock (dành cho máy KHÔNG cài AntiSky 4.0)
+    const MODE_KEY = 'antisky_bridge_sync_mode';
+    const DEFAULT_SYNC_MODE = 'both';
+    let syncMode = localStorage.getItem(MODE_KEY) || DEFAULT_SYNC_MODE;
+
+    console.log('[AntiSky Bridge v3.9] 🚀 Khởi động kết nối NASANI', { syncMode, reportCode, projectPath, targetMonth, targetYear });
 
     // 1. Tạo Widget trên trang NASANI (Mặc định ở chế độ Thu Gọn - Mini Pill)
     let containerEl = document.getElementById('antisky-nasani-container');
@@ -71,10 +78,11 @@
                     <div>User: <b style="color:#38bdf8;">${adminUser || 'admin'}</b> | Pass: <b style="color:#facc15;">${adminPass ? '••••••••' : '(Chưa có)'}</b></div>
                     <div id="antisky-hud-target-time" style="color:#10b981;font-weight:600;">🕒 Đang quét giờ hoàn thành...</div>
                 </div>
-                <div style="display:flex;gap:6px;">
+                <div style="display:flex;gap:6px;margin-bottom:6px;">
                     <button id="antisky-btn-fill-now" style="flex:1;background:linear-gradient(135deg,#00a8b5,#3fd9de);color:#08101a;border:none;padding:5px 8px;border-radius:6px;font-weight:700;font-size:11px;cursor:pointer;">⚡ Điền Form Báo Cáo</button>
-                    <button id="antisky-btn-sync-time" style="background:#1e293b;color:#38bdf8;border:1px solid rgba(56,189,248,0.3);padding:5px 8px;border-radius:6px;font-size:11px;cursor:pointer;" title="Đồng bộ giờ dự kiến về AntiSky 4 + antiSky Dock">🔄 Bốc Giờ</button>
+                    <button id="antisky-btn-sync-time" style="background:#1e293b;color:#38bdf8;border:1px solid rgba(56,189,248,0.3);padding:5px 8px;border-radius:6px;font-size:11px;cursor:pointer;" title="Đồng bộ giờ dự kiến ngay">🔄 Bốc Giờ</button>
                 </div>
+                <button id="antisky-btn-mode" style="width:100%;background:rgba(255,255,255,0.06);color:#cbd5e1;border:1px solid rgba(255,255,255,0.14);padding:4px 8px;border-radius:6px;font-size:10.5px;cursor:pointer;" title="Đổi giữa chế độ Dock + AntiSky 4 và Chỉ báo giờ (không cần AntiSky 4)">${syncMode === 'dock_only' ? '⏰ Chế độ: Chỉ báo giờ (antiSky Dock)' : '🔗 Chế độ: antiSky Dock + AntiSky 4'}</button>
             </div>
         `;
         document.body.appendChild(containerEl);
@@ -94,6 +102,14 @@
         });
 
         document.getElementById('antisky-btn-sync-time')?.addEventListener('click', () => extractAndSyncTimes(true));
+        document.getElementById('antisky-btn-mode')?.addEventListener('click', (e) => {
+            syncMode = syncMode === 'dock_only' ? 'both' : 'dock_only';
+            localStorage.setItem(MODE_KEY, syncMode);
+            e.currentTarget.textContent = syncMode === 'dock_only'
+                ? '⏰ Chế độ: Chỉ báo giờ (antiSky Dock)'
+                : '🔗 Chế độ: antiSky Dock + AntiSky 4';
+            extractAndSyncTimes(true);
+        });
         document.getElementById('antisky-btn-fill-now')?.addEventListener('click', () => {
             const modal = document.querySelector('.modal.show, .modal.in, #notification-modal, div[role="dialog"]');
             if (modal) {
@@ -137,7 +153,9 @@
                                     const miniBadge = document.getElementById('antisky-mini-badge');
                                     if (miniBadge) {
                                         miniBadge.textContent = tag === 'Dock'
-                                            ? `Dock+4 (${data.active_count ?? data.synced_count})`
+                                            ? (syncMode === 'dock_only'
+                                                ? `Dock (${data.active_count ?? data.synced_count})`
+                                                : `Dock+4 (${data.active_count ?? data.synced_count})`)
                                             : `Synced (${data.synced_count})`;
                                     }
                                 }
@@ -159,7 +177,9 @@
             } catch (e) {}
         };
 
-        antisky4Endpoints.forEach(url => postJson(url, 'AntiSky4'));
+        if (syncMode !== 'dock_only') {
+            antisky4Endpoints.forEach(url => postJson(url, 'AntiSky4'));
+        }
         dockEndpoints.forEach(url => postJson(url, 'Dock'));
     }
 
