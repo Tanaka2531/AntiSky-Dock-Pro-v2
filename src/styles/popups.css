@@ -1361,3 +1361,45 @@
   color: var(--acc);
   font-weight: 600;
 }
+
+.ctxw-vol-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+}
+
+.ctxw-vbtn {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 0;
+  background: var(--ov);
+  color: var(--sf);
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  cursor: pointer;
+  flex: none;
+}
+
+.ctxw-vbtn:hover {
+  background: var(--ov2);
+}
+
+.ctxw-range {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--acc);
+  cursor: pointer;
+}
+
+.ctxw-vol-row b {
+  width: 34px;
+  text-align: right;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--sf);
+  flex: none;
+}

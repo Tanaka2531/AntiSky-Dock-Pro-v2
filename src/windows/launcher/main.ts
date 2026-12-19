@@ -387,8 +387,23 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+function focusSearchInput(): void {
+  if (document.hasFocus()) {
+    inp.focus();
+    inp.select();
+  } else {
+    void focusWindowInput("launcher").then(() => {
+      inp.focus();
+      inp.select();
+    });
+  }
+}
+
 window.addEventListener("focus", () => {
   window.clearTimeout(blurTimer);
+  if (document.activeElement !== inp) {
+    inp.focus();
+  }
 });
 
 window.addEventListener("blur", () => {
@@ -446,7 +461,11 @@ void safeListen("launcher:opened", () => {
     });
   }
   buildResults();
-  setTimeout(() => inp.focus(), 60);
+  inp.focus();
+  window.setTimeout(() => focusSearchInput(), 70);
+  window.setTimeout(() => {
+    if (document.activeElement !== inp) focusSearchInput();
+  }, 190);
 });
 
 void safeEmit("settings:request");

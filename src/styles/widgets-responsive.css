@@ -319,14 +319,50 @@
 }
 
 :root[data-orient="vertical"] .dock.l-mini .ai {
-  width: 40px;
-  height: 40px;
-  border-radius: 11px;
-  font-size: 20px;
+  width: clamp(32px, var(--s), 52px);
+  height: clamp(32px, var(--s), 52px);
+  border-radius: var(--icon-r, 22%);
+  font-size: calc(clamp(32px, var(--s), 52px) * 0.5);
 }
 
-:root[data-orient="vertical"] .dock.l-mini .ai.run::after {
-  bottom: -6px;
+/* Vertical Mini running/active indicators: sleek glowing vertical edge pill!
+   Left-docked -> indicator sits on the RIGHT edge; Right-docked -> indicator sits on the LEFT edge */
+:root[data-pos="left"] .dock.l-mini .ai.run::after {
+  bottom: auto;
+  top: 50%;
+  left: auto;
+  right: -7px;
+  transform: translateY(-50%);
+  width: 3.5px;
+  height: 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sf) 72%, transparent);
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.35);
+}
+:root[data-pos="left"] .dock.l-mini .ai.act::after {
+  width: 3.5px;
+  height: 20px;
+  background: var(--acc);
+  box-shadow: 0 0 10px var(--acc), 0 0 4px rgba(255, 255, 255, 0.75);
+}
+
+:root[data-pos="right"] .dock.l-mini .ai.run::after {
+  bottom: auto;
+  top: 50%;
+  right: auto;
+  left: -7px;
+  transform: translateY(-50%);
+  width: 3.5px;
+  height: 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sf) 72%, transparent);
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.35);
+}
+:root[data-pos="right"] .dock.l-mini .ai.act::after {
+  width: 3.5px;
+  height: 20px;
+  background: var(--acc);
+  box-shadow: 0 0 10px var(--acc), 0 0 4px rgba(255, 255, 255, 0.75);
 }
 
 :root[data-orient="vertical"] .dock:not(.l-mini) .w-apps {
@@ -336,7 +372,7 @@
 
 :root[data-orient="vertical"] .dock:not(.l-mini) .ar {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(calc(var(--s) + 6px), 1fr));
   justify-items: center;
   align-items: center;
   align-content: start;
@@ -347,10 +383,10 @@
 }
 
 :root[data-orient="vertical"] .dock:not(.l-mini) .ai {
-  width: 42px;
-  height: 42px;
-  border-radius: 11px;
-  font-size: 21px;
+  width: var(--s);
+  height: var(--s);
+  border-radius: var(--icon-r, 22%);
+  font-size: calc(var(--s) * 0.5);
 }
 
 :root[data-orient="vertical"] .dock:not(.l-mini) .ar::before,
@@ -363,30 +399,32 @@
   position: relative;
   width: var(--s);
   height: var(--s);
-  border-radius: 22%;
+  border-radius: var(--icon-r, 22%);
   display: grid;
   place-items: center;
   font-size: calc(var(--s) * 0.52);
   cursor: pointer;
   flex: none;
-  transition: transform 0.08s ease-out;
+  transition: transform 0.08s ease-out, border-radius 0.16s ease;
 }
 
 .ai.run::after {
   content: "";
   position: absolute;
-  bottom: -5px;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--sf);
-  transition: width 0.18s ease, background 0.18s ease;
+  bottom: -6px;
+  width: 6px;
+  height: 3.5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--sf) 72%, transparent);
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.35);
+  transition: width 0.2s cubic-bezier(0.22, 1, 0.36, 1), height 0.2s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease, box-shadow 0.2s ease;
 }
 
 .ai.act::after {
-  width: 14px;
+  width: 18px;
   border-radius: 999px;
   background: var(--acc);
+  box-shadow: 0 0 10px var(--acc), 0 0 4px rgba(255, 255, 255, 0.75);
 }
 
 .ai.real-app {

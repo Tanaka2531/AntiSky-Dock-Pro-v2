@@ -318,6 +318,17 @@ export function showFolderPopupWindow(
   return safeInvoke("show_folder_popup", { folder, anchorX, anchorY, pos });
 }
 
+export function showVolumePopupWindow(
+  volume: number,
+  muted: boolean,
+  brightness: number,
+  anchorX: number,
+  anchorY: number,
+  pos: DockPos
+): Promise<void> {
+  return safeInvoke("show_volume_popup", { volume, muted, brightness, anchorX, anchorY, pos });
+}
+
 export function importLive2dFolder(): Promise<string | undefined> {
   return safeInvoke<string>("import_live2d_folder");
 }

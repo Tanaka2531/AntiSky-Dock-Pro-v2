@@ -71,6 +71,7 @@ export interface DockSettings {
   mcWidth: number;
   npWidth: number;
   size: number;
+  iconRadius: number;
   mag: number;
   col: boolean;
   off: boolean;
@@ -429,6 +430,7 @@ export const DEFAULT_SETTINGS: DockSettings = {
   mcWidth: 220,
   npWidth: 280,
   size: 46,
+  iconRadius: 22,
   mag: 1.55,
   col: false,
   off: false,

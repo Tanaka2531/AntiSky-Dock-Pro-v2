@@ -316,9 +316,20 @@ export class LayoutEngine {
     this.gridEl.classList.toggle("vert-2col", vertTwoCol);
     this.gridEl.style.setProperty("--row-h", `${S.rowHeight || 92}px`);
 
+    const miniOrder: WidgetId[] = Array.isArray(S.miniWidgets) && S.miniWidgets.length
+      ? (S.miniWidgets.includes("apps") ? S.miniWidgets : [...S.miniWidgets, "apps"])
+      : ["clk", "apps", "np"];
+    const miniRank = (id: WidgetId) => {
+      const idx = miniOrder.indexOf(id);
+      return idx >= 0 ? idx : 999;
+    };
+
     if (isVert) {
-      // Strictly use independent Vertical Profile (`verticalLayout`) — NEVER reads or mutates horizontal grid!
-      const orderedVert = [...S.verticalLayout].sort((a, b) => a.order - b.order);
+      // Strictly use independent Vertical Profile (`verticalLayout`) — or `miniWidgets` order in Mini mode!
+      const orderedVert =
+        effLayout === "mini"
+          ? [...S.verticalLayout].sort((a, b) => miniRank(a.id) - miniRank(b.id) || a.order - b.order)
+          : [...S.verticalLayout].sort((a, b) => a.order - b.order);
       const targetOrder: HTMLElement[] = [];
       for (const vItem of orderedVert) {
         const el = widgetElements.get(vItem.id);
@@ -356,8 +367,12 @@ export class LayoutEngine {
         }
       }
     } else {
-      // Strictly use independent Horizontal 12-col Profile (`widgetLayout`)
-      const orderedHoriz = [...S.widgetLayout].sort((a, b) => a.order - b.order);
+      // Strictly use independent Horizontal 12-col Profile (`widgetLayout`) — or `miniWidgets` order in Mini mode!
+      const orderedHoriz =
+        effLayout === "mini"
+          ? [...S.widgetLayout].sort((a, b) => miniRank(a.id) - miniRank(b.id) || a.order - b.order)
+          : [...S.widgetLayout].sort((a, b) => a.order - b.order);
+      const targetOrder: HTMLElement[] = [];
       for (const item of orderedHoriz) {
         const el = widgetElements.get(item.id);
         if (!el) continue;
@@ -377,7 +392,16 @@ export class LayoutEngine {
             el.style.minHeight = "";
           }
         }
-        if (el.parentElement !== this.gridEl) {
+        targetOrder.push(el);
+      }
+      const currentCards = [...this.gridEl.children].filter((c) =>
+        c.classList.contains("widget-card")
+      );
+      const orderMatches =
+        currentCards.length === targetOrder.length &&
+        currentCards.every((c, idx) => c === targetOrder[idx]);
+      if (!orderMatches) {
+        for (const el of targetOrder) {
           this.gridEl.appendChild(el);
         }
       }

@@ -5,6 +5,7 @@ import {
   applyThemeTokens,
   esc,
   type AppFolder,
+  type AudioState,
   type DockAppEntry,
   type DockSettings,
 } from "../../core/state";
@@ -17,12 +18,19 @@ import {
   safeEmit,
   safeInvoke,
   safeListen,
+  setBrightness,
+  setMasterVolume,
+  toggleMute,
   unpinApp,
 } from "../../core/tauri-bridge";
 
 const ctx = document.querySelector<HTMLElement>("#ctx")!;
 let currentPos: DockSettings["pos"] = "bottom";
 let currentFolder: AppFolder | null = null;
+let volMode = false;
+let volState = { volume: 65, muted: false, brightness: 100 };
+let volDebounce = 0;
+let brDebounce = 0;
 let blurTimer = 0;
 let openedAt = 0;
 let suppressRowClick = false;
@@ -46,6 +54,7 @@ function closeMenu(): void {
 }
 
 function renderMenu(app: DockAppEntry): void {
+  volMode = false;
   currentFolder = null;
   const wins = app.windows || [];
   let html =
@@ -82,6 +91,7 @@ function renderMenu(app: DockAppEntry): void {
 }
 
 function renderFolderMenu(folder: AppFolder): void {
+  volMode = false;
   currentFolder = folder;
   ctx.classList.remove("extract-ready");
   const COLORS = ["#3ddbb0", "#60a5fa", "#a78bfa", "#f472b6", "#fbbf24", "#f87171"];
@@ -120,6 +130,61 @@ function renderFolderMenu(folder: AppFolder): void {
   html += `<button class="ctxw-row danger" data-fdel="1"><b>🗑️</b><span>Xóa thư mục</span></button>`;
   ctx.innerHTML = html;
 }
+
+function renderVolumePopup(): void {
+  volMode = true;
+  currentFolder = null;
+  ctx.classList.remove("extract-ready");
+  const ico = volState.muted || !volState.volume ? "🔇" : volState.volume < 35 ? "🔈" : "🔊";
+  ctx.innerHTML =
+    `<div class="ctxw-hdr"><span>🔊 Âm lượng & Độ sáng</span></div>` +
+    `<div class="ctxw-vol-row">` +
+    `<button type="button" class="ctxw-vbtn" data-vol-mute="1" title="Tắt / bật tiếng">${ico}</button>` +
+    `<input type="range" class="ctxw-range" id="ctx-vol-r" min="0" max="100" value="${volState.volume}" />` +
+    `<b id="ctx-vol-b">${volState.muted ? "Tắt" : `${volState.volume}%`}</b>` +
+    `</div>` +
+    `<div class="ctxw-vol-row">` +
+    `<span class="ctxw-vbtn">☀️</span>` +
+    `<input type="range" class="ctxw-range" id="ctx-br-r" min="20" max="100" value="${volState.brightness}" />` +
+    `<b id="ctx-br-b">${volState.brightness}%</b>` +
+    `</div>`;
+}
+
+ctx.addEventListener("input", (e) => {
+  const inp = e.target as HTMLInputElement | null;
+  if (!inp || !volMode) return;
+  if (inp.id === "ctx-vol-r") {
+    volState.volume = Number(inp.value);
+    volState.muted = volState.volume === 0;
+    const b = document.querySelector<HTMLElement>("#ctx-vol-b");
+    const btn = ctx.querySelector<HTMLElement>("[data-vol-mute]");
+    if (b) b.textContent = volState.muted ? "Tắt" : `${volState.volume}%`;
+    if (btn) btn.textContent = volState.muted || !volState.volume ? "🔇" : volState.volume < 35 ? "🔈" : "🔊";
+    window.clearTimeout(volDebounce);
+    volDebounce = window.setTimeout(() => void setMasterVolume(volState.volume), 35);
+  } else if (inp.id === "ctx-br-r") {
+    volState.brightness = Number(inp.value);
+    const b = document.querySelector<HTMLElement>("#ctx-br-b");
+    if (b) b.textContent = `${volState.brightness}%`;
+    window.clearTimeout(brDebounce);
+    brDebounce = window.setTimeout(() => void setBrightness(volState.brightness), 60);
+  }
+});
+
+ctx.addEventListener(
+  "wheel",
+  (e) => {
+    if (!volMode) return;
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 5 : -5;
+    volState.volume = Math.max(0, Math.min(100, volState.volume + delta));
+    volState.muted = volState.volume === 0;
+    renderVolumePopup();
+    window.clearTimeout(volDebounce);
+    volDebounce = window.setTimeout(() => void setMasterVolume(volState.volume), 35);
+  },
+  { passive: false }
+);
 
 ctx.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || !currentFolder) return;
@@ -268,6 +333,19 @@ ctx.addEventListener("click", (e) => {
   }
   const target = e.target as HTMLElement | null;
   if (!target) return;
+
+  if (target.closest("[data-vol-mute]") && volMode) {
+    void toggleMute().then((st) => {
+      if (st) {
+        volState.volume = st.volume;
+        volState.muted = st.muted;
+      } else {
+        volState.muted = !volState.muted;
+      }
+      renderVolumePopup();
+    });
+    return;
+  }
 
   const inp = target.closest<HTMLInputElement>("#ctx-fld-inp");
   if (inp) {
@@ -431,6 +509,30 @@ void safeListen<AppFolder>("ctxmenu:folder", (folder) => {
   openedAt = Date.now();
   window.clearTimeout(blurTimer);
   renderFolderMenu(folder);
+});
+
+void safeListen<{ volume: number; muted: boolean; brightness: number }>("ctxmenu:volume", (v) => {
+  openedAt = Date.now();
+  window.clearTimeout(blurTimer);
+  volState = {
+    volume: typeof v.volume === "number" ? v.volume : volState.volume,
+    muted: Boolean(v.muted),
+    brightness: typeof v.brightness === "number" ? v.brightness : volState.brightness,
+  };
+  renderVolumePopup();
+});
+
+void safeListen<AudioState>("audio:sync", (a) => {
+  volState.volume = a.volume;
+  volState.muted = a.muted;
+  if (volMode) {
+    const r = document.querySelector<HTMLInputElement>("#ctx-vol-r");
+    const b = document.querySelector<HTMLElement>("#ctx-vol-b");
+    const btn = ctx.querySelector<HTMLElement>("[data-vol-mute]");
+    if (r) r.value = String(a.volume);
+    if (b) b.textContent = a.muted ? "Tắt" : `${a.volume}%`;
+    if (btn) btn.textContent = a.muted || !a.volume ? "🔇" : a.volume < 35 ? "🔈" : "🔊";
+  }
 });
 
 void safeListen("ctxmenu:close", () => {

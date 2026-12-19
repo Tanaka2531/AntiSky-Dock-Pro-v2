@@ -237,7 +237,7 @@ pub fn run() {
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("antiSky Dock v1.10.1")
+                .tooltip("antiSky Dock v1.10.2")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "toggle" => {
                         let edge = get_current_edge();
@@ -354,6 +354,7 @@ pub fn run() {
             commands::windows::hide_tab_preview,
             commands::windows::show_app_context_popup,
             commands::windows::show_folder_popup,
+            commands::windows::show_volume_popup,
             commands::windows::push_notification,
             commands::windows::hide_window,
             commands::windows::apply_blur_effect,

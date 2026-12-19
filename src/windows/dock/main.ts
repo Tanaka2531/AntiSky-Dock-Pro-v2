@@ -156,7 +156,7 @@ const layoutEngine = new LayoutEngine(
 const clockWidget = new ClockWidget(store);
 const sysInfoWidget = new SysInfoWidget();
 const weatherWidget = new WeatherWidget();
-const volumeWidget = new VolumeWidget();
+const volumeWidget = new VolumeWidget(() => store.settings.pos);
 const clipboardWidget = new ClipboardWidget(store, notify);
 
 const appsWidget = new AppsWidget(store, tipEl, ctxEl, {
@@ -410,6 +410,7 @@ function applyAll(fromRemote = false): void {
   shell.classList.toggle("is-mini", effLayout === "mini");
   dock.className = `dock l-${effLayout}${S.pinnedBar ? " pinned" : ""}${isSingleRow ? " single-row" : ""}${S.compactControls ? " compact-ctl" : ""}${S.centerApps ? " center-apps" : ""}`;
   dock.style.setProperty("--s", `${S.size}px`);
+  dock.style.setProperty("--icon-r", `${S.iconRadius ?? 22}%`);
 
   applyThemeTokens(S);
   layoutEngine.applyLayout(widgetElements);

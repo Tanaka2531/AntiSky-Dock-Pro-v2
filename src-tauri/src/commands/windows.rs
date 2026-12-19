@@ -386,6 +386,48 @@ pub fn show_folder_popup(
 }
 
 #[tauri::command]
+pub fn show_volume_popup(
+    app: AppHandle,
+    volume: u8,
+    muted: bool,
+    brightness: u8,
+    anchor_x: f64,
+    anchor_y: f64,
+    pos: String,
+) -> Result<(), String> {
+    let Some(ctx) = app.get_webview_window("contextmenu") else {
+        return Ok(());
+    };
+
+    let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+    let m = get_monitor_metrics_by_index(&app, mon_idx);
+    let pw = (248.0 * m.scale).round() as u32;
+    let ph = (118.0 * m.scale).round() as u32;
+    let size = PhysicalSize::new(pw, ph);
+
+    let _ = ctx.set_size(size);
+    if let Some(target_pos) =
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, true)
+    {
+        let _ = ctx.set_position(target_pos);
+    }
+
+    let _ = app.emit(
+        "ctxmenu:volume",
+        serde_json::json!({
+            "volume": volume,
+            "muted": muted,
+            "brightness": brightness,
+        }),
+    );
+    wake_webview_visibility(&app, &ctx);
+    let _ = ctx.show();
+    bring_popup_above_dock(&app, &ctx, true);
+    let _ = app.emit("popup:visibility", serde_json::json!({ "label": "contextmenu", "open": true }));
+    Ok(())
+}
+
+#[tauri::command]
 pub fn apply_blur_effect(app: AppHandle, _enabled: bool, theme: String) -> Result<(), String> {
     let is_light = theme == "light" || theme == "frost";
     for lbl in [

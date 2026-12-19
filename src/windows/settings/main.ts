@@ -236,7 +236,8 @@ function renderTabBody(): string {
       (S.pos === "left" || S.pos === "right"
         ? `<div class="rw"><span class="rw-lbl">Chiều rộng thanh dọc <b class="val-pill" id="l7">${S.verticalWidth || 310}px</b></span><input type="range" min="220" max="560" step="10" value="${S.verticalWidth || 310}" data-r="verticalWidth"></div>`
         : `<div class="rw"><span class="rw-lbl">Chiều cao mỗi hàng <b class="val-pill" id="l8">${S.rowHeight || 92}px</b></span><input type="range" min="68" max="140" step="4" value="${S.rowHeight || 92}" data-r="rowHeight"></div>`) +
-      `<div class="rw"><span class="rw-lbl">Kích thước icon <b class="val-pill" id="l1">${S.size}px</b></span><input type="range" min="36" max="60" value="${S.size}" data-r="size"></div>` +
+      `<div class="rw"><span class="rw-lbl">Kích thước icon <b class="val-pill" id="l1">${S.size}px</b></span><input type="range" min="32" max="60" value="${S.size}" data-r="size"></div>` +
+      `<div class="rw"><span class="rw-lbl">Độ bo góc khung icon <b class="val-pill" id="l9">${S.iconRadius ?? 22}%</b></span><input type="range" min="0" max="50" value="${S.iconRadius ?? 22}" data-r="iconRadius"></div>` +
       `<div class="rw"><span class="rw-lbl">Độ phóng to hover <b class="val-pill" id="l2">${S.mag.toFixed(2)}x</b></span><input type="range" min="1" max="2" step="0.05" value="${S.mag}" data-r="mag"></div>` +
       `</div>`
     );
@@ -269,7 +270,7 @@ function renderTabBody(): string {
       `</div>` +
       `<h3>Cập nhật phần mềm (GitHub Releases)</h3><div class="set-card">` +
       tg("autoCheckUpdate", "Tự động kiểm tra bản mới khi mở Dock") +
-      `<div class="rw"><span class="rw-lbl">Phiên bản: <b>v${esc(updateResult?.currentVersion || "1.10.1")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
+      `<div class="rw"><span class="rw-lbl">Phiên bản: <b>v${esc(updateResult?.currentVersion || "1.10.2")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
       `<span class="rw-acts"><button class="sb${updateChecking ? "" : " on"}" data-upd-chk="1"${updateChecking ? " disabled" : ""}>${updateChecking ? "⏳ Đang kiểm tra…" : "🔍 Kiểm tra"}</button></span></div>` +
       (updateError
         ? `<div class="rw"><span style="color:#ff8f8f">${esc(updateError)}</span></div>`
@@ -296,28 +297,46 @@ function renderTabBody(): string {
 
   if (activeTab === "widgets") {
     return (
-      `<h3>Thành phần ở chế độ Thu gọn (Mini)</h3><div class="set-card pad"><div class="sn">` +
-      (
-        [
-          ["clk", "🕒 Đồng hồ"],
-          ["apps", "🚀 Ứng dụng ✓"],
-          ["np", "🎵 Nhạc"],
-          ["wsys", "📊 Hệ thống"],
-          ["wvol", "🔊 Âm lượng"],
-          ["wwx", "⛅ Thời tiết"],
-          ["sc", "⚡ Phím tắt"],
-          ["wclip", "📋 Clipboard"],
-        ] as const
-      )
-        .map(([id, lbl]) => {
-          const list = Array.isArray(S.miniWidgets) ? S.miniWidgets : ["clk", "apps", "np"];
-          const on = id === "apps" || list.includes(id);
-          return id === "apps"
-            ? `<button class="sb on" disabled style="opacity:.75">${lbl}</button>`
-            : `<button class="sb${on ? " on" : ""}" data-mini-w="${id}">${lbl} ${on ? "✓" : "＋"}</button>`;
-        })
-        .join("") +
-      `</div></div>` +
+      `<h3>Thành phần ở chế độ Thu gọn (Mini) — Bật/tắt & Sắp xếp thứ tự</h3><div class="set-card pad">` +
+      (() => {
+        const LABELS: Record<string, string> = {
+          clk: "🕒 Đồng hồ",
+          apps: "🚀 Ứng dụng",
+          np: "🎵 Nhạc",
+          wsys: "📊 Hệ thống",
+          wvol: "🔊 Âm lượng",
+          wwx: "⛅ Thời tiết",
+          sc: "⚡ Phím tắt",
+          wclip: "📋 Clipboard",
+        };
+        const ALL_MINI: DockSettings["miniWidgets"] = ["clk", "apps", "np", "wsys", "wvol", "wwx", "sc", "wclip"];
+        const rawActive: DockSettings["miniWidgets"] =
+          Array.isArray(S.miniWidgets) && S.miniWidgets.length ? [...S.miniWidgets] : ["clk", "apps", "np"];
+        if (!rawActive.includes("apps")) rawActive.splice(1, 0, "apps");
+        const active = rawActive.filter((id) => ALL_MINI.includes(id));
+        const inactive = ALL_MINI.filter((id) => !active.includes(id));
+        const activeHtml = active
+          .map(
+            (id, idx) =>
+              `<div class="sc-row" style="padding:5px 8px;margin-bottom:4px">` +
+              `<span style="font-size:12px;font-weight:600">${LABELS[id] || id}</span>` +
+              `<div class="sc-acts">` +
+              `<button class="sb" data-mini-mv="${id}:-1" title="Đẩy lên / sang trái"${idx === 0 ? " disabled style='opacity:.35'" : ""}>▲</button>` +
+              `<button class="sb" data-mini-mv="${id}:1" title="Đẩy xuống / sang phải"${idx === active.length - 1 ? " disabled style='opacity:.35'" : ""}>▼</button>` +
+              (id === "apps"
+                ? `<button class="sb on" disabled style="opacity:.6">✓</button>`
+                : `<button class="sb" data-mini-w="${id}" title="Ẩn khỏi chế độ Thu gọn">×</button>`) +
+              `</div></div>`
+          )
+          .join("");
+        const inactiveHtml = inactive.length
+          ? `<div class="th" style="margin:6px 0 4px">Thêm thành phần vào chế độ Thu gọn:</div><div class="sn">` +
+            inactive.map((id) => `<button class="sb" data-mini-w="${id}">${LABELS[id] || id} ＋</button>`).join("") +
+            `</div>`
+          : "";
+        return activeHtml + inactiveHtml;
+      })() +
+      `</div>` +
       `<h3>Thành phần chính trên Dock (Chế độ Đầy đủ)</h3><div class="set-card">` +
       tg("showClock", "Đồng hồ & Lịch") +
       tg("showTabs", "Thanh Tab trình duyệt") +
@@ -419,7 +438,7 @@ function drawS(resetScroll = false): void {
       ([id, ico, label]) =>
         `<button class="set-tab${activeTab === id ? " on" : ""}" data-tab="${id}">${ico}<span>${label}</span></button>`
     ).join("") +
-    `<div class="set-ver">v${esc(updateResult?.currentVersion || "1.10.1")}</div>` +
+    `<div class="set-ver">v${esc(updateResult?.currentVersion || "1.10.2")}</div>` +
     `</aside>` +
     `<div class="set-body">${renderTabBody()}</div>` +
     `</div>`;
@@ -502,9 +521,26 @@ cd.addEventListener("click", (e) => {
   }
 
   const t = target?.closest<HTMLElement>(
-    "[data-l],[data-th],[data-pos],[data-wm],[data-mon],[data-ah],[data-t],[data-nt],[data-sc],[data-sv],[data-rtb],[data-pin],[data-sc-vis],[data-sc-del],[data-add-macro],[data-as],[data-ln],[data-exp],[data-imp],[data-ed-go],[data-ed-rst],[data-logs],[data-sreset],[data-upd-chk],[data-upd-go],[data-upd-open],[data-css-save],[data-th-exp],[data-th-imp],[data-fld-add],[data-fld-sel],[data-fld-del],[data-mini-w],[data-isl-test]"
+    "[data-l],[data-th],[data-pos],[data-wm],[data-mon],[data-ah],[data-t],[data-nt],[data-sc],[data-sv],[data-rtb],[data-pin],[data-sc-vis],[data-sc-del],[data-add-macro],[data-as],[data-ln],[data-exp],[data-imp],[data-ed-go],[data-ed-rst],[data-logs],[data-sreset],[data-upd-chk],[data-upd-go],[data-upd-open],[data-css-save],[data-th-exp],[data-th-imp],[data-fld-add],[data-fld-sel],[data-fld-del],[data-mini-w],[data-mini-mv],[data-isl-test]"
   );
   if (!t) return;
+
+  if (t.dataset.miniMv) {
+    const [wid, dirStr] = t.dataset.miniMv.split(":");
+    const dir = Number(dirStr);
+    const cur: DockSettings["miniWidgets"] =
+      Array.isArray(S.miniWidgets) && S.miniWidgets.length ? [...S.miniWidgets] : ["clk", "apps", "np"];
+    if (!cur.includes("apps")) cur.splice(1, 0, "apps");
+    const idx = cur.indexOf(wid as DockSettings["miniWidgets"][number]);
+    const swapIdx = idx + dir;
+    if (idx >= 0 && swapIdx >= 0 && swapIdx < cur.length) {
+      [cur[idx], cur[swapIdx]] = [cur[swapIdx], cur[idx]];
+      S.miniWidgets = cur;
+      drawS();
+      void safeEmit("settings:update", { miniWidgets: cur });
+    }
+    return;
+  }
 
   if (t.dataset.islTest) {
     void safeEmit("island:alert", {
@@ -889,6 +925,7 @@ cd.addEventListener("input", (e) => {
   }
   const r = inp.dataset.r as
     | "size"
+    | "iconRadius"
     | "mag"
     | "blur"
     | "autoHideDelay"
@@ -901,6 +938,9 @@ cd.addEventListener("input", (e) => {
   if (r === "size") {
     const l1 = document.querySelector("#l1");
     if (l1) l1.textContent = `${S.size}px`;
+  } else if (r === "iconRadius") {
+    const l9 = document.querySelector("#l9");
+    if (l9) l9.textContent = `${S.iconRadius}%`;
   } else if (r === "mag") {
     const l2 = document.querySelector("#l2");
     if (l2) l2.textContent = `${S.mag.toFixed(2)}x`;

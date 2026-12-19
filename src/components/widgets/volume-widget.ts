@@ -1,10 +1,11 @@
-import { esc, type AudioState } from "../../core/state";
+import { esc, type AudioState, type DockPos } from "../../core/state";
 import {
   isTauri,
   listAudioSessions,
   setAppVolume,
   setBrightness,
   setMasterVolume,
+  showVolumePopupWindow,
   toggleMute,
   type AppAudioSession,
 } from "../../core/tauri-bridge";
@@ -33,7 +34,7 @@ export class VolumeWidget implements DockWidget {
   private miniIco: HTMLElement;
   private miniPct: HTMLElement;
 
-  constructor() {
+  constructor(private readonly getPos: () => DockPos = () => "bottom") {
     this.el = createWidgetCard("wvol", "w-vol");
     this.el.innerHTML =
       `<div class="full-only">` +
@@ -42,7 +43,7 @@ export class VolumeWidget implements DockWidget {
       `<div class="sl"><span>☀️</span><input type="range" data-r="br" min="20" max="100" value="100"><b data-l="br">100</b></div>` +
       `<div class="vol-mixer" hidden></div>` +
       `</div>` +
-      `<button type="button" class="mini-only mini-vol" title="Bấm để tắt/bật tiếng · Cuộn chuột để chỉnh âm lượng">` +
+      `<button type="button" class="mini-only mini-vol" title="Bấm để mở thanh chỉnh âm lượng · Chuột phải tắt tiếng · Cuộn chuột để tăng/giảm">` +
       `<span class="mv-ico">🔊</span><b class="mv-pct">65%</b>` +
       `</button>`;
 
@@ -58,7 +59,25 @@ export class VolumeWidget implements DockWidget {
     this.miniPct = this.el.querySelector(".mv-pct")!;
 
     this.muteBtn.addEventListener("click", () => void this.toggleMuteAction());
-    this.miniBtn.addEventListener("click", () => void this.toggleMuteAction());
+    this.miniBtn.addEventListener("click", () => {
+      if (isTauri()) {
+        const r = this.miniBtn.getBoundingClientRect();
+        void showVolumePopupWindow(
+          this.volume,
+          this.muted,
+          this.brightness,
+          Math.round(r.left + r.width / 2),
+          Math.round(r.top + r.height / 2),
+          this.getPos()
+        );
+      } else {
+        void this.toggleMuteAction();
+      }
+    });
+    this.miniBtn.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      void this.toggleMuteAction();
+    });
     this.miniBtn.addEventListener(
       "wheel",
       (e) => {
