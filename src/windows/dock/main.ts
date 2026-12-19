@@ -487,7 +487,7 @@ function applyAll(fromRemote = false): void {
 // 8. DOM Event Bindings
 dock.addEventListener("mouseenter", () => {
   fsm.setLock("mouseInside", true);
-  dock.style.setProperty("--spec-op", "1");
+  dock.style.setProperty("--spec-op", "0.65");
 });
 dock.addEventListener("mousemove", (e) => {
   if (!store.settings.lg) return;

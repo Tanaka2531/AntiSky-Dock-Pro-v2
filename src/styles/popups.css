@@ -734,6 +734,40 @@
   margin-bottom: 8px;
 }
 
+.fld-create-row {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.fld-name-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  background: var(--pn);
+  color: var(--sf);
+  border: 1px solid var(--ov2);
+  border-radius: 9px;
+  padding: 7px 11px;
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+  cursor: text;
+  pointer-events: auto;
+  user-select: text;
+  -webkit-user-select: text;
+  transition: border-color 0.16s, box-shadow 0.16s;
+}
+
+.fld-name-input:focus {
+  border-color: var(--acc);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--acc) 26%, transparent);
+  outline: none;
+}
+
 .ap-search {
   width: 100%;
   background: var(--pn);

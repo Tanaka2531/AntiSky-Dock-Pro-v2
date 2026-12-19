@@ -22,7 +22,6 @@ export class TabsWidget implements DockWidget {
   private hdrEl: HTMLElement;
   private stripEl: HTMLElement;
   private previewTimer = 0;
-  private lastCycleAt = 0;
 
   constructor(
     private readonly store: AppStore,
@@ -212,16 +211,6 @@ export class TabsWidget implements DockWidget {
       (e) => {
         window.clearTimeout(this.previewTimer);
         void hideTabPreview();
-        // Shift+Wheel cycles browser tabs with 140ms throttle; normal wheel scrolls smoothly without stutter!
-        if (e.shiftKey && this.tabs.length > 1) {
-          e.preventDefault();
-          const now = Date.now();
-          if (now - this.lastCycleAt > 140) {
-            this.lastCycleAt = now;
-            this.cycleTab(e.deltaY > 0 ? 1 : -1);
-          }
-          return;
-        }
         if (this.stripEl.scrollWidth > this.stripEl.clientWidth + 2) {
           e.preventDefault();
           this.stripEl.scrollLeft += e.deltaY + e.deltaX;

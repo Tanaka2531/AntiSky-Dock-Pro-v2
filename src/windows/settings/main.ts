@@ -136,7 +136,7 @@ async function refreshMonitors(): Promise<void> {
   const list = await listMonitors();
   if (list && list.length) {
     monitors = list;
-    drawS();
+    if (activeTab === "system") drawS();
   }
 }
 
@@ -261,7 +261,7 @@ function renderTabBody(): string {
       `</div>` +
       `<h3>Cập nhật phần mềm (GitHub Releases)</h3><div class="set-card">` +
       tg("autoCheckUpdate", "Tự động kiểm tra bản mới khi mở Dock") +
-      `<div class="rw"><span class="rw-lbl">Phiên bản: <b>v${esc(updateResult?.currentVersion || "1.8.1")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
+      `<div class="rw"><span class="rw-lbl">Phiên bản: <b>v${esc(updateResult?.currentVersion || "1.8.2")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
       `<span class="rw-acts"><button class="sb${updateChecking ? "" : " on"}" data-upd-chk="1"${updateChecking ? " disabled" : ""}>${updateChecking ? "⏳ Đang kiểm tra…" : "🔍 Kiểm tra"}</button></span></div>` +
       (updateError
         ? `<div class="rw"><span style="color:#ff8f8f">${esc(updateError)}</span></div>`
@@ -345,7 +345,10 @@ function renderTabBody(): string {
   return (
     `<h3>📁 Thư mục ứng dụng (App Stacks) trên Dock</h3>` +
     `<div class="set-card pad">` +
-    `<div class="rw" style="padding:0 0 8px"><input class="ap-search" id="fld-name" placeholder="Tên thư mục mới (vd: Dev, Office, Game…)" value="${esc(folderDraftName)}" autocomplete="off" style="flex:1;min-width:0;padding:7px 10px" /><button class="sb on" data-fld-add="1">＋ Tạo thư mục</button></div>` +
+    `<div class="fld-create-row">` +
+    `<input type="text" class="fld-name-input" id="fld-name" placeholder="Tên thư mục mới (vd: Dev, Office, Game…)" value="${esc(folderDraftName)}" autocomplete="off" spellcheck="false" />` +
+    `<button type="button" class="sb on" id="btn-fld-add" data-fld-add="1" style="flex:none;white-space:nowrap">＋ Tạo thư mục</button>` +
+    `</div>` +
     (folders.length > 0
       ? `<div class="sn" style="gap:6px;flex-wrap:wrap;display:flex">` +
         folders
@@ -386,7 +389,7 @@ function drawS(resetScroll = false): void {
       ([id, ico, label]) =>
         `<button class="set-tab${activeTab === id ? " on" : ""}" data-tab="${id}">${ico}<span>${label}</span></button>`
     ).join("") +
-    `<div class="set-ver">v${esc(updateResult?.currentVersion || "1.8.1")}</div>` +
+    `<div class="set-ver">v${esc(updateResult?.currentVersion || "1.8.2")}</div>` +
     `</aside>` +
     `<div class="set-body">${renderTabBody()}</div>` +
     `</div>`;
@@ -398,6 +401,10 @@ function drawS(resetScroll = false): void {
 
   if (activeTab === "apps") {
     renderAppPickerList();
+    const fldInp = document.querySelector<HTMLInputElement>("#fld-name");
+    if (fldInp) {
+      fldInp.value = folderDraftName;
+    }
   }
 }
 
@@ -520,7 +527,7 @@ cd.addEventListener("click", (e) => {
 
   if (t.dataset.fldAdd) {
     const inp = document.querySelector<HTMLInputElement>("#fld-name");
-    const name = inp?.value.trim() || "";
+    const name = (inp?.value || folderDraftName).trim();
     if (!name) {
       inp?.focus();
       void pushNotification({ title: "📁 Nhập tên thư mục", body: "Hãy gõ tên thư mục trước khi bấm Tạo" }, S.pos);
@@ -877,10 +884,16 @@ window.addEventListener("pointerup", () => {
 });
 
 void safeListen<DockSettings>("settings:sync", (next) => {
+  const prevFoldersSig = JSON.stringify(S.appFolders || []);
+  const nextFoldersSig = JSON.stringify(next.appFolders || []);
   S = { ...next };
   applyThemeTokens(S);
   const activeTag = document.activeElement?.tagName;
   if (isInteractingInput || activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT") {
+    return;
+  }
+  // Never tear down and rebuild the Apps tab DOM while user is on it unless appFolders actually changed
+  if (activeTab === "apps" && prevFoldersSig === nextFoldersSig) {
     return;
   }
   drawS();

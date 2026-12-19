@@ -201,7 +201,7 @@ textarea {
   border-color: color-mix(in srgb, var(--sf) 26%, transparent);
 }
 
-/* Specular Cursor Light on Liquid Glass (tracks --mx, --my on mousemove) */
+/* Specular Cursor Light on Liquid Glass (subtle, compact glow tracking --mx, --my) */
 :root.lg .dock::before {
   content: "";
   position: absolute;
@@ -211,11 +211,11 @@ textarea {
   z-index: 1;
   opacity: var(--spec-op, 0);
   background: radial-gradient(
-    240px circle at var(--mx, 50%) var(--my, 50%),
-    color-mix(in srgb, var(--acc) 22%, rgba(255, 255, 255, 0.24)),
-    transparent 70%
+    120px circle at var(--mx, 50%) var(--my, 50%),
+    color-mix(in srgb, var(--acc) 8%, rgba(255, 255, 255, 0.07)),
+    transparent 68%
   );
-  transition: opacity 0.25s ease;
+  transition: opacity 0.22s ease;
 }
 
 /* Adaptive Glass (TranslucentTB-style: ultra-clear on desktop, frosted when a window is maximized) */
