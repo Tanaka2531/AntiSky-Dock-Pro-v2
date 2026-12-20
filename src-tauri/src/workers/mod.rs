@@ -491,8 +491,8 @@ pub fn spawn_all_workers(app: AppHandle) {
                 win::appbar::remove_appbar();
                 let _ = dock.hide();
                 trim_hidden_window_memory(&app, &dock);
-                // Hide ALL overlay windows so ZERO HWND_TOPMOST window sits over fullscreen games
-                for lbl in ["calendar", "contextmenu", "preview", "island", "notifications", "snip"] {
+                // Hide ALL overlay windows (including Desktop Widget & Pinned Video) so ZERO overlay sits over fullscreen/borderless games
+                for lbl in ["calendar", "contextmenu", "preview", "island", "notifications", "snip", "desktopwidget", "videoplayer", "tiktok"] {
                     if let Some(w) = app.get_webview_window(lbl) {
                         let _ = w.hide();
                         trim_hidden_window_memory(&app, &w);
@@ -523,7 +523,7 @@ pub fn spawn_all_workers(app: AppHandle) {
     {
         let app = app.clone();
         spawn_safe_loop("ram-gc", move || {
-            for lbl in ["calendar", "contextmenu", "preview", "notifications", "settings", "launcher", "restore", "island", "snip", "desktopwidget"] {
+            for lbl in ["calendar", "contextmenu", "preview", "notifications", "settings", "launcher", "restore", "island", "snip", "desktopwidget", "videoplayer"] {
                 if let Some(w) = app.get_webview_window(lbl) {
                     if !w.is_visible().unwrap_or(false) {
                         trim_hidden_window_memory(&app, &w);

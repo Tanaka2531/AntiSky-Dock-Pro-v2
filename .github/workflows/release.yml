@@ -1,4 +1,4 @@
-name: Release antiSky Dock (Windows Portable)
+name: Release antiSky dock pro 2 (Windows)
 
 on:
   push:
@@ -33,31 +33,27 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build antiSky Dock (Release)
-        run: npm run tauri build -- --no-bundle
-
-      - name: Build antiSky Watchdog (Release)
-        working-directory: src-tauri
-        run: cargo build --release --bin antisky-watchdog
+      - name: Build antiSky dock pro 2 (Release + NSIS/MSI)
+        run: npm run tauri build
 
       - name: Package Portable ZIP
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "release_pkg" | Out-Null
-          Copy-Item "src-tauri/target/release/antisky-dock.exe" "release_pkg/"
-          Copy-Item "src-tauri/target/release/antisky-watchdog.exe" "release_pkg/"
-          if (Test-Path "browser-extension") {
-            Copy-Item -Recurse "browser-extension" "release_pkg/browser-extension"
-          }
+          Copy-Item "src-tauri/target/release/antisky-dock.exe" "release_pkg/antiSky-dock-pro-2.exe"
           if (Test-Path "src-tauri/target/release/WebView2Loader.dll") {
             Copy-Item "src-tauri/target/release/WebView2Loader.dll" "release_pkg/"
           }
-          Compress-Archive -Path "release_pkg/*" -DestinationPath "antiSky-Dock-portable.zip" -Force
+          if (Test-Path "browser-extension") {
+            Copy-Item -Recurse "browser-extension" "release_pkg/browser-extension"
+          }
+          Compress-Archive -Path "release_pkg/*" -DestinationPath "antiSky-dock-pro-2-portable.zip" -Force
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            antiSky-Dock-portable.zip
-            src-tauri/target/release/antisky-dock.exe
+            antiSky-dock-pro-2-portable.zip
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/msi/*.msi
           generate_release_notes: true

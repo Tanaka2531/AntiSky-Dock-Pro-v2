@@ -108,11 +108,13 @@ pub fn spawn_emergency_hotkey(app: AppHandle) {
         const SNIP_ID: i32 = 0x534E; // 'SN'
         const PICKER_ID: i32 = 0x504B; // 'PK'
         const DESKTOP_ICONS_ID: i32 = 0x4449; // 'DI'
+        const PROFILE_TOGGLE_ID: i32 = 0x5052; // 'PR'
         const VK_T: u32 = 0x54;
         const VK_V: u32 = 0x56;
         const VK_S: u32 = 0x53;
         const VK_P: u32 = 0x50;
         const VK_D: u32 = 0x44;
+        const VK_G: u32 = 0x47;
 
         let tid = GetCurrentThreadId();
         HOTKEY_THREAD_ID.store(tid, Ordering::SeqCst);
@@ -131,6 +133,8 @@ pub fn spawn_emergency_hotkey(app: AppHandle) {
         let _ = RegisterHotKey(None, PICKER_ID, MOD_ALT | MOD_NOREPEAT, VK_P);
         // Global Alt+D hotkey to toggle Desktop Icons visibility
         let _ = RegisterHotKey(None, DESKTOP_ICONS_ID, MOD_ALT | MOD_NOREPEAT, VK_D);
+        // Global Alt+G hotkey to toggle Work <-> Game profile
+        let _ = RegisterHotKey(None, PROFILE_TOGGLE_ID, MOD_ALT | MOD_NOREPEAT, VK_G);
 
         let mut registered: HashMap<i32, String> = HashMap::new();
 
@@ -170,7 +174,10 @@ pub fn spawn_emergency_hotkey(app: AppHandle) {
                     crate::win::taskbar::restore_windows_taskbar();
                     let _ = app.emit("taskbar:restored", ());
                 } else if id == VIDEO_TOGGLE_ID {
-                    let _ = app.emit("dock:toggle-video-card", ());
+                    let app_c = app.clone();
+                    let _ = app.run_on_main_thread(move || {
+                        let _ = crate::commands::windows::toggle_video_player(app_c, None, None);
+                    });
                 } else if id == SNIP_ID {
                     let app_c = app.clone();
                     let _ = app.run_on_main_thread(move || {
@@ -192,6 +199,8 @@ pub fn spawn_emergency_hotkey(app: AppHandle) {
                             "urgency": "info"
                         }),
                     );
+                } else if id == PROFILE_TOGGLE_ID {
+                    let _ = app.emit("dock:toggle-profile", ());
                 } else if let Some(action) = registered.get(&id) {
                     let _ = app.emit("hotkey:fired", action.clone());
                 }
@@ -206,6 +215,7 @@ pub fn spawn_emergency_hotkey(app: AppHandle) {
         let _ = UnregisterHotKey(None, SNIP_ID);
         let _ = UnregisterHotKey(None, PICKER_ID);
         let _ = UnregisterHotKey(None, DESKTOP_ICONS_ID);
+        let _ = UnregisterHotKey(None, PROFILE_TOGGLE_ID);
     });
 }
 

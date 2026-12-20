@@ -442,3 +442,6 @@ void safeListen<string>("snip:ready", (mode) => {
 });
 
 resizeCanvas();
+void safeInvoke<string>("get_snip_mode").then((mode) => {
+  void loadLatestCapture(mode === "picker" ? "picker" : "snip");
+});

@@ -118,6 +118,18 @@ function closeMenu(): void {
   window.clearTimeout(blurTimer);
   folderDrag = null;
   ctx.classList.remove("extract-ready");
+  // Unload any YouTube iframe / video inside popup so WebView2 Subframe RAM (~50MB) is freed immediately!
+  ctx.querySelectorAll<HTMLIFrameElement>("iframe").forEach((f) => {
+    f.src = "about:blank";
+    f.remove();
+  });
+  ctx.querySelectorAll<HTMLVideoElement>("video").forEach((v) => {
+    v.pause();
+    v.removeAttribute("src");
+    v.load();
+    v.remove();
+  });
+  ctx.innerHTML = "";
   void safeInvoke("hide_window", { label: "contextmenu" });
 }
 
@@ -165,10 +177,20 @@ function renderFolderMenu(folder: AppFolder & { mode?: string }): void {
   currentFolder = folder;
   ctx.classList.remove("extract-ready");
 
-  // Left-click: sleek macOS-style Liquid Glass App Grid Drawer (clean title + 3-col app icons)
+  // Left-click: sleek macOS-style Liquid Glass App Grid Drawer (clean title + Show Names toggle + 3-col app icons)
   if (folder.mode === "view") {
-    const gridHtml = folder.apps.length
-      ? `<div class="p2-fld-grid">` +
+    let showNamesMap: Record<string, boolean> = {};
+    try {
+      showNamesMap = JSON.parse(localStorage.getItem("antisky_fld_show_names") || "{}") || {};
+    } catch {
+      showNamesMap = {};
+    }
+    const showNames =
+      typeof folder.showNames === "boolean" ? folder.showNames : showNamesMap[folder.id] !== false;
+    const n = folder.apps.length;
+    const cols = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4;
+    const gridHtml = n
+      ? `<div class="p2-fld-grid${showNames ? "" : " no-names"}" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">` +
         folder.apps
           .map(
             (app) =>
@@ -187,7 +209,9 @@ function renderFolderMenu(folder: AppFolder & { mode?: string }): void {
 
     ctx.innerHTML =
       `<div class="p2-fld-card">` +
-      `<div class="p2-fld-hdr"><span>${esc(folder.name)}</span><span class="p2-fld-cnt">${folder.apps.length}</span></div>` +
+      `<div class="p2-fld-hdr"><span>${esc(folder.name)}</span>` +
+      `<label class="p2-fld-chk" title="Bật/tắt hiển thị tên ứng dụng trong nhóm"><input type="checkbox" id="p2-fld-names-chk"${showNames ? " checked" : ""} />Hiện tên</label>` +
+      `<span class="p2-fld-cnt">${folder.apps.length}</span></div>` +
       gridHtml +
       `</div>`;
     return;
@@ -599,10 +623,11 @@ function renderMediaPopup(): void {
     `<button type="button" data-mc-slide="music" title="Quay lại Trình phát nhạc">← Nhạc</button>` +
     `<button type="button" data-mc-pickfile="1" title="Chọn file video trên máy (.mp4, .webm)">File</button>` +
     `<button type="button" class="${showYtInput ? "on" : ""}" data-mc-ytbar="1" title="Dán link YouTube">YT</button>` +
+    `<button type="button" data-mc-tiktok="1" title="Mở khung lướt TikTok nổi">TikTok</button>` +
     (effectiveYtId && !savedVideoUrl
       ? `<button type="button" class="${ytMuted ? "" : "on"}" data-mc-ytmute="1" title="Bật/tắt tiếng video (tránh vọng 2 tiếng với trình duyệt)">${ytMuted ? "🔇" : "🔊"}</button>`
       : "") +
-    `<button type="button" class="${mediaPinned ? "on" : ""}" data-mc-pin="1" title="Ghim nổi khung video">${mediaPinned ? "Đã ghim" : "Ghim"}</button>` +
+    `<button type="button" class="${mediaPinned ? "on" : ""}" data-mc-pin="1" title="Ghim nổi khung video độc lập (Alt+V)">📌 Ghim</button>` +
     `</div>` +
     `<input type="file" id="p2-mc-fileinp" accept="video/*" style="display:none" />` +
     `</div>` +
@@ -1103,9 +1128,21 @@ ctx.addEventListener("click", (e) => {
     return;
   }
 
+  if (target.closest("[data-mc-tiktok]")) {
+    closeMenu();
+    void safeInvoke("toggle_tiktok_window", { open: null });
+    return;
+  }
+
   if (target.closest("[data-mc-pin]")) {
-    mediaPinned = !mediaPinned;
-    renderMediaPopup();
+    const payload = {
+      ytId: savedYtId || resolveActiveYoutubeId(mediaData),
+      videoUrl: savedVideoUrl,
+      position: mediaData?.position || 0,
+      muted: ytMuted,
+    };
+    closeMenu();
+    void safeInvoke("toggle_video_player", { open: true, payload });
     return;
   }
 
@@ -1259,6 +1296,29 @@ ctx.addEventListener("keydown", (e) => {
 });
 
 ctx.addEventListener("change", (e) => {
+  const chk = (e.target as HTMLElement | null)?.closest<HTMLInputElement>("#p2-fld-names-chk");
+  if (chk && currentFolder) {
+    let map: Record<string, boolean> = {};
+    try {
+      map = JSON.parse(localStorage.getItem("antisky_fld_show_names") || "{}") || {};
+    } catch {
+      map = {};
+    }
+    map[currentFolder.id] = chk.checked;
+    try {
+      localStorage.setItem("antisky_fld_show_names", JSON.stringify(map));
+    } catch {
+      // ignore
+    }
+    currentFolder = { ...currentFolder, showNames: chk.checked };
+    ctx.querySelector(".p2-fld-grid")?.classList.toggle("no-names", !chk.checked);
+    void safeEmit("folder:mutate", {
+      action: "toggle-names",
+      folderId: currentFolder.id,
+      showNames: chk.checked,
+    });
+    return;
+  }
   const inp = (e.target as HTMLElement | null)?.closest<HTMLInputElement>("#ctx-fld-inp");
   if (inp && currentFolder) {
     const nextName = inp.value.trim();

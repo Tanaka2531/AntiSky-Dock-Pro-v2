@@ -153,7 +153,8 @@ fn friendly_name_from_path(path: &str, fallback_title: &str) -> String {
 
 #[cfg(target_os = "windows")]
 pub fn extract_icon_data_url(path: &str) -> Option<String> {
-    let key = path.to_ascii_lowercase();
+    let hide_arrow = HIDE_SHORTCUT_ARROW.load(std::sync::atomic::Ordering::SeqCst);
+    let key = format!("{}|{}", if hide_arrow { "clean" } else { "raw" }, path.to_ascii_lowercase());
     if let Ok(cache) = icon_cache().lock() {
         if let Some(cached) = cache.get(&key) {
             return cached.clone();
@@ -288,6 +289,77 @@ pub(crate) fn hicon_to_png_data_url(hicon: windows::Win32::UI::WindowsAndMessagi
     }
 }
 
+static HIDE_SHORTCUT_ARROW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub fn set_hide_shortcut_arrow(hide: bool) {
+    let prev = HIDE_SHORTCUT_ARROW.swap(hide, std::sync::atomic::Ordering::SeqCst);
+    if prev != hide {
+        if let Ok(mut cache) = icon_cache().lock() {
+            cache.clear();
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn resolve_shortcut_icon_source(path: &str) -> Option<(String, i32)> {
+    let lower = path.to_ascii_lowercase();
+    if lower.ends_with(".url") {
+        let content = std::fs::read_to_string(path).ok()?;
+        let mut icon_file = String::new();
+        let mut icon_idx: i32 = 0;
+        for line in content.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("IconFile=").or_else(|| trimmed.strip_prefix("iconfile=")) {
+                icon_file = rest.trim().trim_matches('"').to_string();
+            } else if let Some(rest) = trimmed.strip_prefix("IconIndex=").or_else(|| trimmed.strip_prefix("iconindex=")) {
+                icon_idx = rest.trim().parse::<i32>().unwrap_or(0);
+            }
+        }
+        if !icon_file.is_empty() && Path::new(&icon_file).exists() {
+            return Some((icon_file, icon_idx));
+        }
+        return None;
+    }
+
+    if lower.ends_with(".lnk") {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::{Interface, PCWSTR};
+        use windows::Win32::System::Com::{
+            CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER,
+            COINIT_APARTMENTTHREADED, STGM_READ,
+        };
+        use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+            let persist: IPersistFile = link.cast().ok()?;
+            let wide: Vec<u16> = OsStr::new(path).encode_wide().chain(Some(0)).collect();
+            persist.Load(PCWSTR(wide.as_ptr()), STGM_READ).ok()?;
+
+            let mut ico_buf = [0u16; 260];
+            let mut ico_idx: i32 = 0;
+            if link.GetIconLocation(&mut ico_buf, &mut ico_idx).is_ok() {
+                let len = ico_buf.iter().position(|&c| c == 0).unwrap_or(ico_buf.len());
+                let s = String::from_utf16_lossy(&ico_buf[..len]).trim().to_string();
+                if !s.is_empty() && Path::new(&s).exists() {
+                    return Some((s, ico_idx));
+                }
+            }
+            let mut target_buf = [0u16; 260];
+            if link.GetPath(&mut target_buf, std::ptr::null_mut(), 0).is_ok() {
+                let len = target_buf.iter().position(|&c| c == 0).unwrap_or(target_buf.len());
+                let s = String::from_utf16_lossy(&target_buf[..len]).trim().to_string();
+                if !s.is_empty() && Path::new(&s).exists() {
+                    return Some((s, 0));
+                }
+            }
+        }
+    }
+    None
+}
+
 #[cfg(target_os = "windows")]
 fn extract_icon_uncached(path: &str) -> Option<String> {
     use std::ffi::OsStr;
@@ -297,11 +369,18 @@ fn extract_icon_uncached(path: &str) -> Option<String> {
     use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};
     use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, PrivateExtractIconsW, HICON};
 
-    let wide: Vec<u16> = OsStr::new(path).encode_wide().chain(Some(0)).collect();
+    let hide_arrow = HIDE_SHORTCUT_ARROW.load(std::sync::atomic::Ordering::SeqCst);
+    let (eff_path, eff_idx) = if hide_arrow {
+        resolve_shortcut_icon_source(path).unwrap_or_else(|| (path.to_string(), 0))
+    } else {
+        (path.to_string(), 0)
+    };
+
+    let wide: Vec<u16> = OsStr::new(&eff_path).encode_wide().chain(Some(0)).collect();
 
     unsafe {
-        // 1. Primary: Extract crisp 128x128 HD icon directly from .exe/.dll/.ico (fixes blurry 32px icons!)
-        let lower = path.to_ascii_lowercase();
+        // 1. Primary: Extract crisp 128x128 HD icon directly from .exe/.dll/.ico (zero shortcut arrow!)
+        let lower = eff_path.to_ascii_lowercase();
         if (lower.ends_with(".exe") || lower.ends_with(".dll") || lower.ends_with(".ico"))
             && wide.len() <= 260
         {
@@ -311,7 +390,7 @@ fn extract_icon_uncached(path: &str) -> Option<String> {
             let mut icon_id: u32 = 0;
             let extracted = PrivateExtractIconsW(
                 &path_buf,
-                0,
+                eff_idx,
                 128,
                 128,
                 Some(&mut hicon[..]),
@@ -797,11 +876,12 @@ pub fn activate_or_launch_app(
     Ok(())
 }
 
-/// Scans Start Menu shortcuts (.lnk) so the user can pin real installed apps via the `+` button.
+/// Scans Start Menu shortcuts (.lnk) PLUS User & Public Desktop (.lnk, .url games, .exe, and Desktop folders)
+/// so the user can pin or group games, apps, and Desktop folders effortlessly.
 pub fn scan_start_menu_apps() -> Vec<InstalledAppEntry> {
-    let mut dirs = Vec::new();
+    let mut start_dirs = Vec::new();
     if let Some(appdata) = std::env::var_os("APPDATA") {
-        dirs.push(
+        start_dirs.push(
             Path::new(&appdata)
                 .join("Microsoft")
                 .join("Windows")
@@ -810,7 +890,7 @@ pub fn scan_start_menu_apps() -> Vec<InstalledAppEntry> {
         );
     }
     if let Some(progdata) = std::env::var_os("ProgramData") {
-        dirs.push(
+        start_dirs.push(
             Path::new(&progdata)
                 .join("Microsoft")
                 .join("Windows")
@@ -820,13 +900,83 @@ pub fn scan_start_menu_apps() -> Vec<InstalledAppEntry> {
     }
 
     let mut seen = HashMap::<String, InstalledAppEntry>::new();
-    for root in dirs {
+    for root in start_dirs {
         collect_lnk_recursive(&root, 0, &mut seen);
+    }
+
+    // Also scan Desktop (User + Public) for Games (.lnk, .url, .exe) AND Desktop Folders!
+    let mut desktop_dirs = Vec::new();
+    if let Some(profile) = std::env::var_os("USERPROFILE") {
+        desktop_dirs.push(Path::new(&profile).join("Desktop"));
+        desktop_dirs.push(Path::new(&profile).join("OneDrive").join("Desktop"));
+    }
+    if let Some(pubdir) = std::env::var_os("PUBLIC") {
+        desktop_dirs.push(Path::new(&pubdir).join("Desktop"));
+    }
+    for desk in desktop_dirs {
+        collect_desktop_items(&desk, &mut seen);
     }
 
     let mut list: Vec<InstalledAppEntry> = seen.into_values().collect();
     list.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     list
+}
+
+fn collect_desktop_items(dir: &Path, seen: &mut HashMap<String, InstalledAppEntry>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(fname) = path.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if fname.starts_with('.') || fname.eq_ignore_ascii_case("desktop.ini") {
+            continue;
+        }
+        if path.is_dir() {
+            let key = format!("dir:{}", fname.to_ascii_lowercase());
+            if seen.contains_key(&key) {
+                continue;
+            }
+            let path_str = path.to_string_lossy().to_string();
+            let icon_data_url = extract_icon_data_url(&path_str);
+            seen.insert(
+                key,
+                InstalledAppEntry {
+                    name: format!("📁 {fname} (Desktop)"),
+                    path: path_str,
+                    icon_data_url,
+                },
+            );
+            continue;
+        }
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        if !matches!(ext.as_str(), "lnk" | "url" | "exe") {
+            continue;
+        }
+        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let lower = stem.to_ascii_lowercase();
+        if seen.contains_key(&lower) {
+            continue;
+        }
+        let path_str = path.to_string_lossy().to_string();
+        let icon_data_url = extract_icon_data_url(&path_str);
+        seen.insert(
+            lower,
+            InstalledAppEntry {
+                name: stem.to_string(),
+                path: path_str,
+                icon_data_url,
+            },
+        );
+    }
 }
 
 fn collect_lnk_recursive(dir: &Path, depth: usize, seen: &mut HashMap<String, InstalledAppEntry>) {

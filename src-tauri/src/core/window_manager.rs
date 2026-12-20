@@ -1007,7 +1007,7 @@ pub fn compute_anchored_popup_pos(
             } else {
                 dock_pos.y
             };
-            let pro_gap = (8.0 * m.scale).round() as i32;
+            let pro_gap = (4.0 * m.scale).round() as i32;
             let y = pill_top_y - ph - pro_gap.max(gap);
             (x, y)
         }

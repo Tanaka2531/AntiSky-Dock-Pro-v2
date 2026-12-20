@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Default capabilities for all antiSky Dock windows",
-  "windows": ["dock", "calendar", "preview", "contextmenu", "settings", "notifications", "restore", "launcher", "island", "snip", "desktopwidget"],
+  "windows": ["dock", "calendar", "preview", "contextmenu", "settings", "launcher", "island", "snip", "desktopwidget", "videoplayer"],
   "permissions": [
     "core:default",
     "core:event:default",

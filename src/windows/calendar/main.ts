@@ -251,6 +251,12 @@ void safeListen("calendar:opened", () => {
   window.clearTimeout(blurTimer);
 });
 
+void safeListen("calendar:outside-click", () => {
+  if (Date.now() - openedAt >= 260) {
+    closeCalendar();
+  }
+});
+
 void safeListen("window:switched", () => {
   if (Date.now() - openedAt >= 350) {
     closeCalendar();

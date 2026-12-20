@@ -297,6 +297,7 @@ function renderTabBody(): string {
       tg("dynamicWallpaperAccent", "🎨 Màu nhấn động tự trích xuất từ hình nền Windows") +
       tg("adaptiveGlass", "💎 Adaptive Glass (trong khi ở Desktop, mờ đục khi mở cửa sổ phóng to)") +
       tg("audioVisualizer", "🎵 Sóng nhạc WASAPI thật theo âm thanh hệ thống") +
+      tg("hideShortcutArrow", "🚫 Ẩn mũi tên shortcut (↗) trên icon ứng dụng / game") +
       `<div class="rw"><span class="rw-lbl">🎨 Màu nền thanh Dock</span><span class="rw-acts" style="gap:5px">` +
       `<input type="color" id="dock-bg-col" value="${esc(S.dockBgColor || "#181b21")}" style="width:28px;height:24px;border:1px solid var(--ov2);border-radius:6px;background:transparent;cursor:pointer;padding:0" />` +
       `<button class="sb${S.dockBgColor === "#161a21" ? " on" : ""}" data-dock-col="#161a21" style="padding:3px 7px">Đen khói</button>` +
@@ -428,7 +429,7 @@ function renderTabBody(): string {
       `<div class="rw"><span class="rw-lbl">Phím cứu hộ: <b>Ctrl+Alt+Shift+T</b></span><button class="sb" data-rtb="1">Khôi phục Taskbar</button></div>` +
       `</div>` +
       `<h3>⚡ Chế độ 1-Click & Tiện ích nhanh</h3><div class="set-card">` +
-      `<div class="rw"><span class="rw-lbl">Chuyển nhanh Profile</span><span class="rw-acts">` +
+      `<div class="rw"><span class="rw-lbl">Chuyển nhanh Profile (<b>Alt+G</b> · Tự động khi vào game)</span><span class="rw-acts">` +
       `<button class="sb${(S.activeProfile || "work") === "work" ? " on" : ""}" data-prof="work">💼 Làm việc</button>` +
       `<button class="sb${S.activeProfile === "game" ? " on" : ""}" data-prof="game">🎮 Chơi game</button>` +
       `</span></div>` +
@@ -477,7 +478,8 @@ function renderTabBody(): string {
         ? `<span class="th">Đã có quyền Admin</span>`
         : `<button class="sb on" data-admin="1">Khởi động lại quyền Admin</button>`) +
       `</div>` +
-      tg("ecoMode", "🍃 Chế độ Hiệu năng / Tập trung (tạm dừng Live2D, YouTube & giảm quét nền)") +
+      tg("ecoMode", "🍃 Chế độ Hiệu năng / Tập trung (giảm tần suất quét nền)") +
+      `<div class="rw"><span class="rw-lbl">⚡ Chế độ Tối ưu Máy Yếu (tắt sóng WASAPI, hạ FPS hiệu ứng, tiết kiệm RAM/GPU)</span><button type="button" class="tgl${S.lowEndMode ? " on" : ""}" data-lowend="1" role="switch" aria-checked="${Boolean(S.lowEndMode)}"><i></i></button></div>` +
       `</div>` +
       `<h3>Cập nhật phần mềm (GitHub Releases)</h3><div class="set-card">` +
       tg("autoCheckUpdate", "Tự động kiểm tra bản mới khi mở Dock") +
@@ -607,6 +609,7 @@ function renderTabBody(): string {
     `<div class="set-card pad">` +
     `<div class="fld-create-row">` +
     `<input type="text" class="fld-name-input" id="fld-name" placeholder="Tên thư mục mới (vd: Dev, Office, Game…)" value="${esc(folderDraftName)}" autocomplete="off" spellcheck="false" />` +
+    `<label class="sb" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap;flex:none;padding:5px 8px" title="Bật để hiện tên app trong nhóm (tắt cho nhóm Game chỉ hiện icon)"><input type="checkbox" id="fld-new-names" checked style="accent-color:var(--ac);margin:0" />Hiện tên</label>` +
     `<button type="button" class="sb on" id="btn-fld-add" data-fld-add="1" style="flex:none;white-space:nowrap">＋ Tạo thư mục</button>` +
     `</div>` +
     (folders.length > 0
@@ -615,6 +618,7 @@ function renderTabBody(): string {
           .map(
             (f) =>
               `<button class="sb${activeFolderId === f.id ? " on" : ""}" data-fld-sel="${esc(f.id)}">📁 ${esc(f.name)} (${f.apps.length})</button>` +
+              `<button class="sb${f.showNames !== false ? " on" : ""}" data-fld-names="${esc(f.id)}" title="Bật/tắt hiển thị tên ứng dụng trong nhóm này">${f.showNames !== false ? "🏷️ Tên" : "🙈 Ẩn tên"}</button>` +
               `<button class="sb" data-fld-del="${esc(f.id)}" title="Xóa thư mục">×</button>`
           )
           .join("") +
@@ -624,10 +628,15 @@ function renderTabBody(): string {
           : "")
       : `<div class="th">Tạo thư mục để gom nhiều app vào 1 icon lưới 2×2 gọn gàng trên Dock.</div>`) +
     `</div>` +
-    `<h3>${activeFolderId ? "Chọn ứng dụng thêm vào thư mục" : "Ghim ứng dụng từ Start Menu"}</h3>` +
+    `<h3>${activeFolderId ? "Chọn ứng dụng / game / thư mục Desktop thêm vào nhóm" : "Ghim ứng dụng, Game & Thư mục Desktop"}</h3>` +
     `<div class="set-card pad">` +
+    `<div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap">` +
+    `<input id="custom-path-inp" placeholder="Dán đường dẫn .exe / game / thư mục bất kỳ (vd: D:\\Games\\Game.exe)…" style="flex:1;min-width:180px;padding:6px 9px;border-radius:8px;background:var(--ov);color:var(--sf);border:1px solid var(--ov2);font:12px inherit" />` +
+    `<button type="button" class="sb on" data-add-custom-path="1">${activeFolderId ? "➕ Thêm vào nhóm" : "📌 Ghim lên Dock"}</button>` +
+    `<button type="button" class="sb" data-apps-rescan="1" title="Quét lại Start Menu & Desktop">🔄 Quét lại</button>` +
+    `</div>` +
     `<div class="ap-search-wrap">` +
-    `<input class="ap-search" id="ap-q" placeholder="Tìm ứng dụng để ghim lên Dock… (Ctrl+F)" value="${esc(appQuery)}" autocomplete="off" />` +
+    `<input class="ap-search" id="ap-q" placeholder="Tìm ứng dụng, game hoặc thư mục Desktop… (Ctrl+F)" value="${esc(appQuery)}" autocomplete="off" />` +
     `<span class="ap-count" id="ap-cnt"></span>` +
     `<button type="button" class="ap-clr" id="ap-clr" data-ap-clr="1" title="Xóa từ khóa" style="display:${appQuery ? "grid" : "none"}">×</button>` +
     `</div>` +
@@ -739,7 +748,7 @@ cd.addEventListener("click", (e) => {
   }
 
   const t = target?.closest<HTMLElement>(
-    "[data-l],[data-th],[data-pos],[data-wm],[data-mon],[data-ah],[data-t],[data-nt],[data-sc],[data-sv],[data-rtb],[data-pin],[data-sc-vis],[data-sc-del],[data-add-macro],[data-as],[data-admin],[data-prof],[data-desk-ico],[data-pick],[data-gem-eye],[data-gem-fetch],[data-gem-mdl],[data-gem-test],[data-gem-save],[data-dw-th],[data-dw-pos],[data-dw-col],[data-dock-col],[data-ln],[data-snip],[data-exp],[data-imp],[data-ed-go],[data-ed-rst],[data-logs],[data-sreset],[data-upd-chk],[data-upd-go],[data-upd-open],[data-css-save],[data-th-exp],[data-th-imp],[data-fld-add],[data-fld-sel],[data-fld-del],[data-mini-w],[data-mini-mv],[data-isl-test]"
+    "[data-l],[data-th],[data-pos],[data-wm],[data-mon],[data-ah],[data-t],[data-nt],[data-sc],[data-sv],[data-rtb],[data-pin],[data-add-custom-path],[data-apps-rescan],[data-sc-vis],[data-sc-del],[data-add-macro],[data-as],[data-admin],[data-prof],[data-lowend],[data-desk-ico],[data-pick],[data-gem-eye],[data-gem-fetch],[data-gem-mdl],[data-gem-test],[data-gem-save],[data-dw-th],[data-dw-pos],[data-dw-col],[data-dock-col],[data-ln],[data-snip],[data-exp],[data-imp],[data-ed-go],[data-ed-rst],[data-logs],[data-sreset],[data-upd-chk],[data-upd-go],[data-upd-open],[data-css-save],[data-th-exp],[data-th-imp],[data-fld-add],[data-fld-sel],[data-fld-del],[data-mini-w],[data-mini-mv],[data-isl-test]"
   );
   if (!t) return;
 
@@ -858,13 +867,25 @@ cd.addEventListener("click", (e) => {
     }
     const nextFolders = [...(S.appFolders || [])];
     const id = `fld_${Date.now()}`;
-    nextFolders.push({ id, name, apps: [] });
+    const showNames = document.querySelector<HTMLInputElement>("#fld-new-names")?.checked !== false;
+    nextFolders.push({ id, name, showNames, apps: [] });
     S.appFolders = nextFolders;
     activeFolderId = id;
     folderDraftName = "";
     drawS();
     void safeEmit("settings:update", { appFolders: nextFolders });
     void pushNotification({ title: "📁 Đã tạo thư mục", body: `Bấm vào các ứng dụng bên dưới để thêm vào "${name}"` }, S.pos);
+    return;
+  }
+
+  if (t.dataset.fldNames) {
+    const fid = t.dataset.fldNames;
+    const nextFolders = (S.appFolders || []).map((f) =>
+      f.id === fid ? { ...f, showNames: f.showNames === false } : f
+    );
+    S.appFolders = nextFolders;
+    drawS();
+    void safeEmit("settings:update", { appFolders: nextFolders });
     return;
   }
 
@@ -1001,12 +1022,33 @@ cd.addEventListener("click", (e) => {
     return;
   }
 
+  if (t.dataset.lowend) {
+    const next = !S.lowEndMode;
+    const patch: Partial<DockSettings> = next
+      ? { lowEndMode: true, ecoMode: true, audioVisualizer: false, lg: false }
+      : { lowEndMode: false, ecoMode: false };
+    Object.assign(S, patch);
+    applyThemeTokens(S);
+    drawS();
+    void safeEmit("settings:update", patch);
+    void safeEmit("island:alert", {
+      id: `le_${Date.now()}`,
+      title: next ? "⚡ Đã bật Tối ưu Máy Yếu" : "✨ Đã tắt Tối ưu Máy Yếu",
+      body: next ? "Đã tắt WASAPI, hạ FPS & giảm tải GPU/RAM" : "Khôi phục hiệu ứng 60fps tiêu chuẩn",
+      urgency: "info",
+    });
+    return;
+  }
+
   if (t.dataset.prof) {
     const mode = t.dataset.prof as "work" | "game";
     const patch: Partial<DockSettings> =
       mode === "game"
         ? {
             activeProfile: "game",
+            preGameDesktopWidget: S.activeProfile === "game" ? S.preGameDesktopWidget : Boolean(S.desktopWidget),
+            preGameDynamicIsland: S.activeProfile === "game" ? S.preGameDynamicIsland : Boolean(S.dynamicIsland),
+            preGameAudioVisualizer: S.activeProfile === "game" ? S.preGameAudioVisualizer : Boolean(S.audioVisualizer),
             ecoMode: true,
             audioVisualizer: false,
             desktopWidget: false,
@@ -1015,8 +1057,9 @@ cd.addEventListener("click", (e) => {
         : {
             activeProfile: "work",
             ecoMode: false,
-            audioVisualizer: true,
-            dynamicIsland: true,
+            audioVisualizer: S.preGameAudioVisualizer ?? true,
+            desktopWidget: S.preGameDesktopWidget ?? true,
+            dynamicIsland: S.preGameDynamicIsland ?? true,
           };
     Object.assign(S, patch);
     drawS();
@@ -1026,8 +1069,8 @@ cd.addEventListener("click", (e) => {
       title: mode === "game" ? "🎮 Đã bật chế độ Chơi game" : "💼 Đã bật chế độ Làm việc",
       body:
         mode === "game"
-          ? "Đã tắt hiệu ứng nền & tối ưu CPU/RAM"
-          : "Đã khôi phục đầy đủ Dynamic Island & hiệu ứng",
+          ? "Đã tạm tắt Widget & hiệu ứng nền (Alt+G quay lại)"
+          : "Đã khôi phục đầy đủ Widget Desktop & Dynamic Island",
       urgency: "info",
     });
     return;
@@ -1308,6 +1351,55 @@ cd.addEventListener("click", (e) => {
       }
       void pinApp(chosen.name, chosen.path);
       void pushNotification({ title: "📌 Đã ghim lên Dock", body: chosen.name }, S.pos);
+    }
+    return;
+  }
+
+  if (t.dataset.appsRescan) {
+    installedApps = [];
+    renderAppPickerList();
+    void listInstalledApps(true).then((list) => {
+      if (list) {
+        installedApps = list;
+        renderAppPickerList();
+        if (S.appFolders?.length) {
+          const byPath = new Map(list.map((i) => [i.path.toLowerCase(), i.iconDataUrl]));
+          const nextFolders = S.appFolders.map((f) => ({
+            ...f,
+            apps: f.apps.map((a) => {
+              const fresh = byPath.get(a.path.toLowerCase());
+              return fresh ? { ...a, iconDataUrl: fresh } : a;
+            }),
+          }));
+          S.appFolders = nextFolders;
+          void safeEmit("settings:update", { appFolders: nextFolders });
+        }
+      }
+    });
+    return;
+  }
+
+  if (t.dataset.addCustomPath) {
+    const raw = (document.querySelector<HTMLInputElement>("#custom-path-inp")?.value || "").trim().replace(/^"|"$/g, "");
+    if (!raw) return;
+    const parts = raw.split(/[\\/]/).filter(Boolean);
+    const label = (parts[parts.length - 1] || raw).replace(/\.(exe|lnk|url)$/i, "");
+    if (activeFolderId) {
+      const nextFolders = (S.appFolders || []).map((f) => {
+        if (f.id !== activeFolderId) return f;
+        if (f.apps.some((a) => a.path.toLowerCase() === raw.toLowerCase())) return f;
+        return {
+          ...f,
+          apps: [...f.apps, { id: raw.toLowerCase(), name: label, path: raw, iconDataUrl: null }],
+        };
+      });
+      S.appFolders = nextFolders;
+      drawS();
+      void safeEmit("settings:update", { appFolders: nextFolders });
+      void pushNotification({ title: "📁 Đã thêm vào nhóm", body: label }, S.pos);
+    } else {
+      void pinApp(label, raw);
+      void pushNotification({ title: "📌 Đã ghim lên Dock", body: label }, S.pos);
     }
     return;
   }

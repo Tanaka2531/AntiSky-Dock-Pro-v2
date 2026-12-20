@@ -72,52 +72,6 @@
         "visible": false
       },
       {
-        "label": "settings",
-        "title": "Cài đặt dock",
-        "url": "settings.html",
-        "width": 620,
-        "height": 640,
-        "center": true,
-        "decorations": false,
-        "transparent": true,
-        "shadow": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "resizable": false,
-        "visible": false
-      },
-      {
-        "label": "notifications",
-        "title": "antiSky Notifications",
-        "url": "notifications.html",
-        "width": 300,
-        "height": 360,
-        "decorations": false,
-        "transparent": true,
-        "shadow": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "resizable": false,
-        "focus": false,
-        "visible": false
-      },
-      {
-        "label": "restore",
-        "title": "Bật lại dock",
-        "url": "restore.html",
-        "width": 220,
-        "height": 24,
-        "minWidth": 16,
-        "minHeight": 16,
-        "decorations": false,
-        "transparent": true,
-        "shadow": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "resizable": false,
-        "visible": false
-      },
-      {
         "label": "launcher",
         "title": "antiSky Quick Launcher",
         "url": "launcher.html",
@@ -147,20 +101,6 @@
         "skipTaskbar": true,
         "resizable": false,
         "focus": false,
-        "visible": false
-      },
-      {
-        "label": "snip",
-        "title": "antiSky Snip",
-        "url": "snip.html",
-        "width": 1920,
-        "height": 1080,
-        "decorations": false,
-        "transparent": true,
-        "shadow": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "resizable": false,
         "visible": false
       },
       {

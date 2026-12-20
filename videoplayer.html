@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>antiSky Pinned Video</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent;
+      font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+      color: #f4f7fc;
+    }
+    .vp-card {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      border-radius: 12px;
+      overflow: hidden;
+      background: rgba(16, 20, 28, 0.94);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+    }
+    .vp-head {
+      height: 32px;
+      padding: 0 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.05);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      cursor: move;
+      flex: none;
+    }
+    .vp-title {
+      font-size: 11.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      opacity: 0.9;
+    }
+    .vp-acts {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex: none;
+    }
+    .vp-btn {
+      height: 22px;
+      padding: 0 7px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.08);
+      color: #f4f7fc;
+      font: 500 11px/1 inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .vp-btn:hover { background: rgba(255, 255, 255, 0.2); }
+    .vp-btn.on { background: #38bdf8; color: #090d14; border-color: transparent; font-weight: 600; }
+    .vp-btn.tt { background: linear-gradient(135deg, #fe2c55, #25f4ee); color: #090d14; border-color: transparent; font-weight: 700; }
+    .vp-stage {
+      flex: 1;
+      min-height: 0;
+      background: #000;
+      position: relative;
+      display: grid;
+      place-items: center;
+    }
+    .vp-stage iframe, .vp-stage video {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: block;
+      object-fit: contain;
+    }
+    .vp-empty {
+      padding: 16px;
+      text-align: center;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.72);
+      line-height: 1.5;
+    }
+    .vp-ytbar {
+      display: none;
+      padding: 6px 8px;
+      gap: 6px;
+      background: rgba(12, 16, 24, 0.96);
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .vp-ytbar.open { display: flex; }
+    .vp-ytbar input {
+      flex: 1;
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff;
+      font: 11.5px inherit;
+      outline: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="vp-card">
+    <div class="vp-head" id="vp-drag">
+      <div class="vp-title" id="vp-title">📌 Video Ghim (Alt+V)</div>
+      <div class="vp-acts">
+        <button type="button" class="vp-btn" id="vp-file" title="Chọn file video trên máy">File</button>
+        <button type="button" class="vp-btn" id="vp-yt-tgl" title="Dán link YouTube">YT</button>
+        <button type="button" class="vp-btn" id="vp-mute" title="Bật/tắt tiếng">🔇</button>
+        <button type="button" class="vp-btn tt" id="vp-tiktok" title="Mở khung lướt TikTok nổi">TikTok</button>
+        <button type="button" class="vp-btn" id="vp-close" title="Đóng (Alt+V)">✕</button>
+      </div>
+    </div>
+    <div class="vp-stage" id="vp-stage">
+      <div class="vp-empty">Mở YouTube (Extension), dán link <b>YT</b>, chọn <b>File</b> hoặc bấm <b>TikTok</b></div>
+    </div>
+    <div class="vp-ytbar" id="vp-ytbar">
+      <input id="vp-ytinp" placeholder="Dán link YouTube rồi bấm Enter…" autocomplete="off" />
+      <button type="button" class="vp-btn on" id="vp-ytgo">Phát</button>
+    </div>
+    <input type="file" id="vp-fileinp" accept="video/*" style="display:none" />
+  </div>
+  <script type="module" src="/src/windows/videoplayer/main.ts"></script>
+</body>
+</html>

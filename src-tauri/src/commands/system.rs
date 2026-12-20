@@ -82,6 +82,11 @@ fn find_desktop_listview_hwnd() -> Option<windows::Win32::Foundation::HWND> {
 }
 
 #[tauri::command]
+pub fn set_hide_shortcut_arrow(hide: bool) {
+    win::windows_tracker::set_hide_shortcut_arrow(hide);
+}
+
+#[tauri::command]
 pub fn are_desktop_icons_visible() -> bool {
     #[cfg(target_os = "windows")]
     {

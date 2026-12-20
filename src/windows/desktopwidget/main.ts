@@ -63,7 +63,11 @@ let showSys = false;
 let gameFullscreen = false;
 let hasMaximizedWindow = false;
 let syncedVisibleOnce = false;
+let lowEndMode = false;
+let lastFrameAt = 0;
 let clockColorMode: "auto" | "light" | "dark" = "auto";
+
+window.addEventListener("contextmenu", (e) => e.preventDefault());
 let lastContrast: "light-ink" | "dark-ink" = "light-ink";
 let lastCssColorAt = 0;
 let t = 0;
@@ -310,7 +314,13 @@ const DRAW_MODES: Record<WaveMode, () => void> = {
 };
 
 function loop(ts: number): void {
-  if (!document.hidden && !gameFullscreen) {
+  // Pause 60fps canvas rendering whenever hidden, in fullscreen game, OR behind a maximized app -> 0% GPU/CPU!
+  if (!document.hidden && !gameFullscreen && !hasMaximizedWindow) {
+    if (lowEndMode && ts - lastFrameAt < 48) {
+      requestAnimationFrame(loop);
+      return;
+    }
+    lastFrameAt = ts;
     t = ts / 1000;
     const hasFreshAudio = Date.now() - lastSpectrumAt < 1000;
     const rawTarget = hasFreshAudio ? rawAudioLevel : 0;
@@ -336,7 +346,7 @@ function loop(ts: number): void {
     g.lineWidth = 1.45;
     g.lineCap = "round";
     g.lineJoin = "round";
-    g.shadowBlur = theme === "corner" && root.dataset.bg === "solid" ? 0 : 10;
+    g.shadowBlur = lowEndMode || (theme === "corner" && root.dataset.bg === "solid") ? 0 : 10;
     g.shadowColor = colA;
     DRAW_MODES[mode]();
   }
@@ -351,6 +361,7 @@ void safeListen<DockSettings>("settings:sync", (s) => {
       : "aurora";
   showMusic = s.desktopWidgetShowMusic !== false;
   showSys = Boolean(s.desktopWidgetShowSys);
+  lowEndMode = Boolean(s.lowEndMode);
   clockColorMode = s.desktopWidgetClockColor || "auto";
   trackEl.classList.toggle("hidden", !showMusic);
   sysHudEl.classList.toggle("on", showSys);

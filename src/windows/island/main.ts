@@ -208,14 +208,15 @@ function render(): void {
   pill.classList.toggle("alert-warn", activeAlert?.urgency === "warn");
   pill.classList.toggle("alert-urgent", activeAlert?.urgency === "urgent");
 
+  pill.classList.toggle("alert-mode", Boolean(activeAlert));
   if (activeAlert) {
     const icon =
-      activeAlert.urgency === "urgent" ? "🚨" : activeAlert.urgency === "warn" ? "⏰" : "🔔";
+      activeAlert.urgency === "urgent" ? "🚨" : activeAlert.urgency === "warn" ? "⏰" : "✨";
     if (!expanded) {
       // Stage 1 & Stage 3: sleek single-line compact pill (zero text overlap!)
       pill.innerHTML =
         `<div class="isl-compact">` +
-        `<span style="font-size:15px;flex:none">${icon}</span>` +
+        `<span style="font-size:14px;flex:none">${icon}</span>` +
         `<div class="isl-mid"><span class="isl-title-sm">${esc(activeAlert.title)}</span></div>` +
         `</div>`;
       return;
@@ -226,12 +227,12 @@ function render(): void {
       `<div class="isl-alert-meta">` +
       `<b title="${esc(activeAlert.title)}">${esc(activeAlert.title)}</b>` +
       `<span title="${esc(activeAlert.body)}">${esc(activeAlert.body)}</span>` +
-      `<div class="isl-alert-acts">` +
-      (activeAlert.actionUrl
-        ? `<button type="button" class="isl-act-btn" data-alert-go="1">${esc(activeAlert.actionLabel || "⚡ Mở ngay")}</button>`
-        : "") +
-      `<button type="button" class="isl-act-x" data-alert-x="1" title="Đóng">Đóng</button>` +
       `</div>` +
+      `<div class="isl-alert-right">` +
+      (activeAlert.actionUrl
+        ? `<button type="button" class="isl-act-btn" data-alert-go="1">${esc(activeAlert.actionLabel || "Mở")}</button>`
+        : "") +
+      `<button type="button" class="isl-act-x" data-alert-x="1" title="Đóng">✕</button>` +
       `</div>` +
       `</div>`;
     return;
@@ -444,7 +445,6 @@ void safeListen<DockSettings>("settings:sync", (next) => {
 });
 
 void safeListen<IslandAlert>("island:alert", (alert) => {
-  if (!settings.dynamicIsland) return;
   if (alert.actionUrl?.includes("nasani.vn") && settings.nasaniReportAlerts === false) return;
   showTransientAlert(alert);
 });

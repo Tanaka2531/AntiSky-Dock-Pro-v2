@@ -8,7 +8,19 @@ use crate::win;
 use crate::win::windows_tracker::DockAppEntry;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::Ordering;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize};
+use std::sync::{Mutex, OnceLock};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
+
+static LATEST_SNIP_MODE: OnceLock<Mutex<String>> = OnceLock::new();
+static LATEST_VIDEO_PAYLOAD: OnceLock<Mutex<Option<serde_json::Value>>> = OnceLock::new();
+
+fn snip_mode_store() -> &'static Mutex<String> {
+    LATEST_SNIP_MODE.get_or_init(|| Mutex::new("snip".to_string()))
+}
+
+fn video_payload_store() -> &'static Mutex<Option<serde_json::Value>> {
+    LATEST_VIDEO_PAYLOAD.get_or_init(|| Mutex::new(None))
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,6 +41,7 @@ pub struct FolderPopupPayload {
     pub name: String,
     pub color: Option<String>,
     pub mode: Option<String>,
+    pub show_names: Option<bool>,
     pub apps: Vec<FolderAppPayload>,
 }
 
@@ -71,12 +84,46 @@ pub fn set_dynamic_island(
 
 #[tauri::command]
 pub fn toggle_settings_window(app: AppHandle, open: Option<bool>) -> Result<(), String> {
-    position_and_show_settings(&app, open)?;
-    let visible = app
-        .get_webview_window("settings")
-        .and_then(|w| w.is_visible().ok())
-        .unwrap_or(false);
-    let _ = app.emit("popup:visibility", serde_json::json!({ "label": "settings", "open": visible }));
+    if let Some(win) = app.get_webview_window("settings") {
+        let should_open = match open {
+            Some(v) => v,
+            None => !win.is_visible().unwrap_or(false),
+        };
+        if !should_open {
+            let _ = win.destroy();
+            let _ = app.emit("popup:visibility", serde_json::json!({ "label": "settings", "open": false }));
+            return Ok(());
+        }
+        position_and_show_settings(&app, Some(true))?;
+        let _ = app.emit("popup:visibility", serde_json::json!({ "label": "settings", "open": true }));
+        return Ok(());
+    }
+
+    if matches!(open, Some(false)) {
+        let _ = app.emit("popup:visibility", serde_json::json!({ "label": "settings", "open": false }));
+        return Ok(());
+    }
+
+    // Lazy-create settings WebView2 on a background thread (never blocks Win32 UI thread!)
+    let app_c = app.clone();
+    std::thread::spawn(move || {
+        if let Ok(_win) = WebviewWindowBuilder::new(&app_c, "settings", WebviewUrl::App("settings.html".into()))
+            .title("Cài đặt dock")
+            .inner_size(620.0, 640.0)
+            .center()
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .visible(false)
+            .build()
+        {
+            let _ = position_and_show_settings(&app_c, Some(true));
+            let _ = app_c.emit("popup:visibility", serde_json::json!({ "label": "settings", "open": true }));
+        }
+    });
     Ok(())
 }
 
@@ -204,6 +251,7 @@ pub fn toggle_calendar_window(
     let _ = app.emit("calendar:opened", ());
     let _ = cal.show();
     bring_popup_above_dock(&app, &cal, true);
+    spawn_calendar_outside_click_watcher(&app);
     let _ = app.emit("popup:visibility", serde_json::json!({ "label": "calendar", "open": true }));
     Ok(())
 }
@@ -428,8 +476,13 @@ pub fn push_notification(
 #[tauri::command]
 pub fn hide_window(app: AppHandle, label: String) -> Result<(), String> {
     if let Some(w) = app.get_webview_window(&label) {
-        let _ = w.hide();
-        trim_hidden_window_memory(&app, &w);
+        // Destroy lazy on-demand WebView2 windows immediately so their RAM + GPU swapchain are freed!
+        if matches!(label.as_str(), "settings" | "snip" | "videoplayer") {
+            let _ = w.destroy();
+        } else {
+            let _ = w.hide();
+            trim_hidden_window_memory(&app, &w);
+        }
         enforce_z_order(&app);
     }
     let _ = app.emit("popup:visibility", serde_json::json!({ "label": label, "open": false }));
@@ -468,6 +521,7 @@ pub fn show_app_context_popup(
     wake_webview_visibility(&app, &ctx);
     let _ = ctx.show();
     bring_popup_above_dock(&app, &ctx, true);
+    spawn_ctxmenu_outside_click_watcher(&app);
     let _ = app.emit("popup:visibility", serde_json::json!({ "label": "contextmenu", "open": true }));
     Ok(())
 }
@@ -488,11 +542,28 @@ pub fn show_folder_popup(
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(&app, mon_idx);
     let (pw, ph) = if is_view {
-        let grid_rows = ((folder.apps.len().max(1) + 2) / 3).clamp(1, 4) as u32;
-        let base_h: u32 = 64 + grid_rows * 82;
+        let n = folder.apps.len();
+        // Compact 1 -> 2 -> 4 (2x2) -> 6 (3x2) -> 9 (3x3) -> 12 (4x3) layout
+        let cols: u32 = if n <= 1 {
+            1
+        } else if n <= 4 {
+            2
+        } else if n <= 9 {
+            3
+        } else {
+            4
+        };
+        let rows: u32 = (((n.max(1) as u32) + cols - 1) / cols).clamp(1, 4);
+        let base_w: f64 = match cols {
+            1 => 172.0,
+            2 => 218.0,
+            3 => 288.0,
+            _ => 366.0,
+        };
+        let base_h: u32 = 54 + rows * 74;
         (
-            (286.0 * m.scale).round() as u32,
-            ((base_h.min(390) as f64) * m.scale).round() as u32,
+            (base_w * m.scale).round() as u32,
+            ((base_h.min(392) as f64) * m.scale).round() as u32,
         )
     } else {
         let app_rows = folder.apps.len().clamp(1, 7) as u32;
@@ -515,6 +586,7 @@ pub fn show_folder_popup(
     wake_webview_visibility(&app, &ctx);
     let _ = ctx.show();
     bring_popup_above_dock(&app, &ctx, true);
+    spawn_ctxmenu_outside_click_watcher(&app);
     let _ = app.emit("popup:visibility", serde_json::json!({ "label": "contextmenu", "open": true }));
     Ok(())
 }
@@ -708,6 +780,63 @@ pub fn show_quick_settings_popup(
 }
 
 #[cfg(target_os = "windows")]
+fn spawn_calendar_outside_click_watcher(app: &AppHandle) {
+    use std::sync::atomic::AtomicBool;
+    static CAL_WATCHER_RUNNING: AtomicBool = AtomicBool::new(false);
+    if CAL_WATCHER_RUNNING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app_c = app.clone();
+    std::thread::spawn(move || {
+        use windows::Win32::Foundation::{HWND, POINT, RECT};
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect};
+
+        std::thread::sleep(std::time::Duration::from_millis(240));
+        let mut prev_down = true;
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            let Some(cal) = app_c.get_webview_window("calendar") else {
+                break;
+            };
+            if !cal.is_visible().unwrap_or(false) {
+                break;
+            }
+            let down = unsafe {
+                ((GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0)
+                    || ((GetAsyncKeyState(VK_RBUTTON.0 as i32) as u16 & 0x8000) != 0)
+            };
+            if down && !prev_down {
+                if let Ok(raw) = cal.hwnd() {
+                    let mut pt = POINT::default();
+                    let mut rect = RECT::default();
+                    let ok = unsafe {
+                        GetCursorPos(&mut pt).is_ok()
+                            && GetWindowRect(HWND(raw.0), &mut rect).is_ok()
+                    };
+                    if ok {
+                        let inside = pt.x >= rect.left
+                            && pt.x <= rect.right
+                            && pt.y >= rect.top
+                            && pt.y <= rect.bottom;
+                        if !inside {
+                            let _ = app_c.emit("calendar:outside-click", ());
+                        }
+                    }
+                }
+            }
+            prev_down = down;
+        }
+        CAL_WATCHER_RUNNING.store(false, Ordering::SeqCst);
+    });
+}
+
+#[cfg(not(target_os = "windows"))]
+fn spawn_calendar_outside_click_watcher(_app: &AppHandle) {}
+
+#[cfg(target_os = "windows")]
 fn spawn_ctxmenu_outside_click_watcher(app: &AppHandle) {
     use std::sync::atomic::AtomicBool;
     static WATCHER_RUNNING: AtomicBool = AtomicBool::new(false);
@@ -834,20 +963,62 @@ pub fn show_media_popup(
 }
 
 fn launch_snip_overlay(app: AppHandle, mode: &str) -> Result<(), String> {
-    let Some(win) = app.get_webview_window("snip") else {
-        return Ok(());
-    };
+    if let Ok(mut guard) = snip_mode_store().lock() {
+        *guard = mode.to_string();
+    }
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(&app, mon_idx);
     let data_url = win::screenshot::capture_monitor_png_data_url(m.x, m.y, m.w, m.h)?;
     win::screenshot::store_latest_capture(data_url);
-    let _ = win.set_position(PhysicalPosition::new(m.x, m.y));
-    let _ = win.set_size(PhysicalSize::new(m.w as u32, m.h as u32));
-    wake_webview_visibility(&app, &win);
-    let _ = app.emit("snip:ready", mode);
-    let _ = win.show();
-    bring_popup_above_dock(&app, &win, true);
+
+    if let Some(win) = app.get_webview_window("snip") {
+        let _ = win.set_position(PhysicalPosition::new(m.x, m.y));
+        let _ = win.set_size(PhysicalSize::new(m.w as u32, m.h as u32));
+        wake_webview_visibility(&app, &win);
+        let _ = app.emit("snip:ready", mode);
+        let _ = win.show();
+        bring_popup_above_dock(&app, &win, true);
+        return Ok(());
+    }
+
+    let app_c = app.clone();
+    let mode_s = mode.to_string();
+    std::thread::spawn(move || {
+        let logical_w = (m.w as f64 / m.scale).max(320.0);
+        let logical_h = (m.h as f64 / m.scale).max(200.0);
+        if let Ok(win) = WebviewWindowBuilder::new(&app_c, "snip", WebviewUrl::App("snip.html".into()))
+            .title("antiSky Snip")
+            .inner_size(logical_w, logical_h)
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .visible(false)
+            .build()
+        {
+            let _ = win.set_position(PhysicalPosition::new(m.x, m.y));
+            let _ = win.set_size(PhysicalSize::new(m.w as u32, m.h as u32));
+            let _ = app_c.emit("snip:ready", mode_s);
+            let _ = win.show();
+            bring_popup_above_dock(&app_c, &win, true);
+        }
+    });
     Ok(())
+}
+
+#[tauri::command]
+pub fn get_snip_mode() -> String {
+    snip_mode_store()
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_else(|_| "snip".to_string())
+}
+
+#[tauri::command]
+pub fn get_latest_video_payload() -> Option<serde_json::Value> {
+    video_payload_store().lock().ok().and_then(|g| g.clone())
 }
 
 #[tauri::command]
@@ -868,6 +1039,110 @@ pub fn get_latest_screenshot() -> String {
 #[tauri::command]
 pub fn clear_latest_screenshot() {
     win::screenshot::clear_latest_capture();
+}
+
+#[tauri::command]
+pub fn toggle_video_player(
+    app: AppHandle,
+    open: Option<bool>,
+    payload: Option<serde_json::Value>,
+) -> Result<(), String> {
+    if let Some(ref p) = payload {
+        if let Ok(mut guard) = video_payload_store().lock() {
+            *guard = Some(p.clone());
+        }
+    }
+
+    if let Some(win) = app.get_webview_window("videoplayer") {
+        let should_open = match open {
+            Some(v) => v,
+            None => !win.is_visible().unwrap_or(false),
+        };
+        if !should_open {
+            let _ = win.destroy();
+            return Ok(());
+        }
+        wake_webview_visibility(&app, &win);
+        if let Some(p) = payload {
+            let _ = app.emit("videoplayer:load", p);
+        }
+        let _ = win.show();
+        bring_popup_above_dock(&app, &win, true);
+        return Ok(());
+    }
+
+    if matches!(open, Some(false)) {
+        return Ok(());
+    }
+
+    let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+    let m = get_monitor_metrics_by_index(&app, mon_idx);
+    let vw = (390.0 * m.scale).round() as u32;
+    let vh = (258.0 * m.scale).round() as u32;
+    let x = m.x + (18.0 * m.scale).round() as i32;
+    let y = m.y + m.h - vh as i32 - (86.0 * m.scale).round() as i32;
+    let app_c = app.clone();
+    std::thread::spawn(move || {
+        if let Ok(win) = WebviewWindowBuilder::new(&app_c, "videoplayer", WebviewUrl::App("videoplayer.html".into()))
+            .title("antiSky Pinned Video")
+            .inner_size(390.0, 258.0)
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(true)
+            .visible(false)
+            .build()
+        {
+            let _ = win.set_size(PhysicalSize::new(vw, vh));
+            let _ = win.set_position(PhysicalPosition::new(x, y));
+            if let Some(p) = payload {
+                let _ = app_c.emit("videoplayer:load", p);
+            }
+            let _ = win.show();
+            bring_popup_above_dock(&app_c, &win, true);
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn toggle_tiktok_window(_app: AppHandle, open: Option<bool>) -> Result<(), String> {
+    if matches!(open, Some(false)) {
+        return Ok(());
+    }
+    // Launch TikTok in a lightweight native Edge/Chrome App Window (zero WebView2 deadlock,
+    // zero extra RAM inside antiSky Dock, and keeps the user's existing TikTok login!)
+    #[cfg(target_os = "windows")]
+    std::thread::spawn(|| {
+        use std::os::windows::process::CommandExt;
+        use std::process::Command;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let candidates = [
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        ];
+        for exe in candidates {
+            if std::path::Path::new(exe).exists() {
+                let launched = Command::new(exe)
+                    .args([
+                        "--app=https://www.tiktok.com",
+                        "--window-size=430,740",
+                    ])
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .spawn()
+                    .is_ok();
+                if launched {
+                    return;
+                }
+            }
+        }
+        let _ = crate::win::macros::run_macro("url", "https://www.tiktok.com");
+    });
+    Ok(())
 }
 
 #[tauri::command]
@@ -912,15 +1187,16 @@ pub fn sync_desktop_widget(
     // Full-monitor transparent wallpaper canvas (behind all windows, 100% click-through)
     let _ = win.set_size(PhysicalSize::new(m.w as u32, m.h as u32));
     let _ = win.set_position(PhysicalPosition::new(m.x, m.y));
+    let _ = win.set_ignore_cursor_events(true);
     wake_webview_visibility(&app, &win);
 
     #[cfg(target_os = "windows")]
     if let Ok(raw) = win.hwnd() {
         use windows::Win32::Foundation::HWND;
         use windows::Win32::UI::WindowsAndMessaging::{
-            GetWindowLongW, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, HWND_BOTTOM,
-            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, WS_EX_NOACTIVATE,
-            WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+            GetWindowLongW, IsWindowVisible, SetWindowLongW, SetWindowPos, ShowWindow, GWL_EXSTYLE,
+            HWND_BOTTOM, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOWNOACTIVATE,
+            WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
         };
         let hwnd = HWND(raw.0);
         unsafe {
@@ -929,6 +1205,10 @@ pub fn sync_desktop_widget(
             if want != ex {
                 let _ = SetWindowLongW(hwnd, GWL_EXSTYLE, want);
             }
+            if !IsWindowVisible(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
+            // ALWAYS enforce HWND_BOTTOM LAST so Desktop Widget NEVER covers any app window!
             let _ = SetWindowPos(
                 hwnd,
                 HWND_BOTTOM,
@@ -936,11 +1216,10 @@ pub fn sync_desktop_widget(
                 0,
                 0,
                 0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
             );
         }
     }
-    let _ = win.show();
     Ok(())
 }
 

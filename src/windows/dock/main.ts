@@ -61,6 +61,7 @@ import {
   setDockOff,
   setDynamicIsland,
   setFullscreenAutoHide,
+  setHideShortcutArrow,
   setHideTaskbarOnly,
   setIntellihide,
   setReplaceTaskbar,
@@ -397,6 +398,7 @@ let lastWallpaperDyn = false;
 let lastEdgeSent = "";
 let lastLayoutModeSent = "";
 let lastIslandSig = "";
+let lastHideShortcutArrow: boolean | null = null;
 
 function applyAll(fromRemote = false): void {
   const S = store.settings;
@@ -470,6 +472,31 @@ function applyAll(fromRemote = false): void {
   if (islandSig !== lastIslandSig) {
     lastIslandSig = islandSig;
     void setDynamicIsland(wantIsland, false, wantIsland && !wantIslandAutoHide);
+  }
+
+  const wantHideArrow = S.hideShortcutArrow !== false;
+  if (wantHideArrow !== lastHideShortcutArrow) {
+    const wasInit = lastHideShortcutArrow !== null;
+    lastHideShortcutArrow = wantHideArrow;
+    void setHideShortcutArrow(wantHideArrow).then(() => {
+      if (wasInit) {
+        void listInstalledApps(true).then((installed) => {
+          if (!installed || !store.settings.appFolders?.length) return;
+          const byPath = new Map(installed.map((i) => [i.path.toLowerCase(), i.iconDataUrl]));
+          const updated = store.settings.appFolders.map((f) => ({
+            ...f,
+            apps: f.apps.map((a) => {
+              const fresh = byPath.get(a.path.toLowerCase());
+              return fresh ? { ...a, iconDataUrl: fresh } : a;
+            }),
+          }));
+          store.patchSettings({ appFolders: updated });
+          appsWidget.render();
+          pro2Bar.setApps(appsWidget.realApps);
+          void broadcastSettings(store.settings);
+        });
+      }
+    });
   }
 
   const blurKey = `${S.th}:${S.blur > 0 ? 1 : 0}`;
@@ -870,10 +897,11 @@ window.setInterval(() => {
 
 // 10. Tauri Cross-Window Events
 void safeListen<{
-  action: "rename" | "color" | "remove-app" | "extract-app" | "reorder-apps" | "delete";
+  action: "rename" | "color" | "remove-app" | "extract-app" | "reorder-apps" | "delete" | "toggle-names";
   folderId: string;
   name?: string;
   color?: string;
+  showNames?: boolean;
   index?: number;
   apps?: AppFolder["apps"];
 }>("folder:mutate", (p) => {
@@ -884,6 +912,8 @@ void safeListen<{
     notify("✎ Đã đổi tên thư mục", p.name);
   } else if (p.action === "color" && p.color) {
     next = cur.map((f) => (f.id === p.folderId ? { ...f, color: p.color } : f));
+  } else if (p.action === "toggle-names" && typeof p.showNames === "boolean") {
+    next = cur.map((f) => (f.id === p.folderId ? { ...f, showNames: p.showNames } : f));
   } else if ((p.action === "remove-app" || p.action === "extract-app") && typeof p.index === "number") {
     const targetFolder = cur.find((f) => f.id === p.folderId);
     const extracted = targetFolder?.apps[p.index];
@@ -1115,6 +1145,50 @@ void safeListen<string>("hotkey:fired", (action) => {
   }
   const found = store.shortcuts.find((s) => s.action === action);
   if (found) shortcutsWidget.runItem(found);
+});
+
+void safeListen("dock:toggle-profile", () => {
+  const S = store.settings;
+  const nextMode: "work" | "game" = S.activeProfile === "game" ? "work" : "game";
+  const patch: Partial<DockSettings> =
+    nextMode === "game"
+      ? {
+          activeProfile: "game",
+          preGameDesktopWidget: Boolean(S.desktopWidget),
+          preGameDynamicIsland: Boolean(S.dynamicIsland),
+          preGameAudioVisualizer: Boolean(S.audioVisualizer),
+          ecoMode: true,
+          audioVisualizer: false,
+          desktopWidget: false,
+          dynamicIsland: false,
+        }
+      : {
+          activeProfile: "work",
+          ecoMode: false,
+          audioVisualizer: S.preGameAudioVisualizer ?? true,
+          desktopWidget: S.preGameDesktopWidget ?? true,
+          dynamicIsland: S.preGameDynamicIsland ?? true,
+        };
+  store.patchSettings(patch);
+  applyAll();
+  void safeEmit("island:alert", {
+    id: `prof_${Date.now()}`,
+    title: nextMode === "game" ? "🎮 Chế độ Chơi game (Alt+G)" : "💼 Chế độ Làm việc (Alt+G)",
+    body:
+      nextMode === "game"
+        ? "Đã tắt Widget & hiệu ứng nền"
+        : "Đã khôi phục Widget Desktop & Dynamic Island",
+    urgency: "info",
+  });
+});
+
+void safeListen<boolean>("dock:fullscreen-state", (fs) => {
+  const S = store.settings;
+  if (!fs && S.desktopWidget && !S.off) {
+    window.setTimeout(() => {
+      void syncDesktopWidget(true, S.desktopWidgetPos || "center", false);
+    }, 220);
+  }
 });
 
 void safeListen("window:switched", () => fsm.onExternalWindowSwitched());

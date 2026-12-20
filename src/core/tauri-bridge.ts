@@ -164,6 +164,10 @@ export function listInstalledApps(forceRefresh = false): Promise<InstalledAppEnt
   return safeInvoke<InstalledAppEntry[]>("list_installed_apps", { forceRefresh });
 }
 
+export function setHideShortcutArrow(hide: boolean): Promise<void> {
+  return safeInvoke("set_hide_shortcut_arrow", { hide });
+}
+
 export function getMediaState(): Promise<MediaState | undefined> {
   return safeInvoke<MediaState>("get_media_state");
 }

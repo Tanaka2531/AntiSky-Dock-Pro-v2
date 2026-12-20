@@ -55,6 +55,7 @@ export interface AppFolder {
   id: string;
   name: string;
   color?: string;
+  showNames?: boolean;
   apps: AppFolderEntry[];
 }
 
@@ -120,6 +121,9 @@ export interface DockSettings {
   desktopWidgetShowLunar?: boolean;
   desktopWidgetShowSys?: boolean;
   activeProfile?: "work" | "game";
+  preGameDesktopWidget?: boolean;
+  preGameDynamicIsland?: boolean;
+  preGameAudioVisualizer?: boolean;
   geminiApiKey?: string;
   geminiModel?: string;
   geminiModelsList?: string[];
@@ -131,6 +135,8 @@ export interface DockSettings {
   dynamicIslandReportsOnly: boolean;
   nasaniReportAlerts: boolean;
   ecoMode: boolean;
+  lowEndMode?: boolean;
+  hideShortcutArrow?: boolean;
   githubRepo: string;
   monitorIndex: number;
   mcSide: "left" | "right";
@@ -518,6 +524,7 @@ export const DEFAULT_SETTINGS: DockSettings = {
   dynamicIslandReportsOnly: false,
   nasaniReportAlerts: true,
   ecoMode: false,
+  hideShortcutArrow: true,
   githubRepo: "antisky-stack/AntiSky-Dock-Pro-v2",
   monitorIndex: 0,
   mcSide: "left",
@@ -730,13 +737,25 @@ export function esc(s: string): string {
   return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] ?? c));
 }
 
+let contextMenuGuardBound = false;
+
 export function applyThemeTokens(s: DockSettings): void {
+  if (!contextMenuGuardBound && typeof window !== "undefined") {
+    contextMenuGuardBound = true;
+    window.addEventListener("contextmenu", (e) => {
+      const t = e.target as HTMLElement | null;
+      if (!t?.closest("input, textarea")) {
+        e.preventDefault();
+      }
+    });
+  }
   const root = document.documentElement;
   root.dataset.th = s.th;
   root.dataset.pos = s.pos;
   root.dataset.orient = isVerticalEdge(s.pos) ? "vertical" : "horizontal";
   root.classList.toggle("lg", s.lg);
   root.classList.toggle("adaptive-glass", Boolean(s.adaptiveGlass));
+  root.classList.toggle("low-end", Boolean(s.lowEndMode));
   root.style.setProperty("--lb", `${s.blur}px`);
   root.style.setProperty("--p2-blur", `${Math.max(0, Math.min(40, s.blur ?? 28))}px`);
   const alpha = Math.max(0.15, Math.min(0.96, (s.dockOpacity ?? 56) / 100));

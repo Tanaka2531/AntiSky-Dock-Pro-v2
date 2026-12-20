@@ -17,6 +17,7 @@ import {
   listSystrayIconsInline,
   mediaControl,
   openRecycleBin,
+  openTaskManager,
   pushNotification,
   reorderPinnedApps,
   safeEmit,
@@ -182,8 +183,8 @@ export class Pro2Bar {
       `<span class="pro2-sep"></span>` +
       `<button type="button" class="pro2-icon-btn" data-p2="qs" title="Quick Settings">` +
       `<svg viewBox="0 0 24 24"><line x1="4" y1="8" x2="20" y2="8"/><circle cx="9" cy="8" r="2.2" fill="currentColor"/><line x1="4" y1="16" x2="20" y2="16"/><circle cx="15" cy="16" r="2.2" fill="currentColor"/></svg></button>` +
-      `<button type="button" class="pro2-icon-btn" data-p2="noti" title="Notifications">` +
-      `<svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></button>` +
+      `<button type="button" class="pro2-icon-btn" data-p2="taskmgr" title="Task Manager">` +
+      `<svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></button>` +
       `<button type="button" class="pro2-icon-btn" data-p2="settings" title="antiSky dock pro 2 Settings">` +
       `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>` +
       `</div>`;
@@ -211,6 +212,15 @@ export class Pro2Bar {
     if (!isTauri()) return;
     window.clearTimeout(this.hitRegionTimer);
     this.hitRegionTimer = window.setTimeout(() => this.syncHitRegionsNow(), 80);
+  }
+
+  private getAnchorTop(pill: HTMLElement): number {
+    const shell = document.querySelector<HTMLElement>("#shell");
+    const target =
+      shell?.classList.contains("pro2-maximized") || this.root.classList.contains("pro2-unified")
+        ? this.root
+        : pill;
+    return Math.round(target.getBoundingClientRect().top);
   }
 
   public setUnified(unified: boolean): void {
@@ -377,7 +387,7 @@ export class Pro2Bar {
       const raw = localStorage.getItem(cacheKey);
       if (raw) {
         const parsed = JSON.parse(raw) as { ts: number; data: WeatherForecastPayload };
-        if (Date.now() - parsed.ts < 15 * 60_000 && parsed.data) {
+        if (Date.now() - parsed.ts < 8 * 60 * 60_000 && parsed.data) {
           this.weather = parsed.data;
           this.renderLeftPill();
           return;
@@ -759,7 +769,7 @@ export class Pro2Bar {
           void showFolderPopupWindow(
             enriched,
             Math.round(r.left + r.width / 2),
-            Math.round(r.top),
+            this.getAnchorTop(this.centerPill),
             this.store.settings.pos
           );
         }
@@ -847,18 +857,21 @@ export class Pro2Bar {
         return;
       }
       if (this.openPopupKey) this.closeActivePopup();
-      const r = btn.getBoundingClientRect();
-      const ax = Math.round(r.left + r.width / 2);
-      const ay = Math.round(r.top);
+      const dockLeftEdge = Math.round(
+        (this.root.classList.contains("pro2-unified") ? this.root : this.leftPill).getBoundingClientRect().left
+      );
+      const ay = this.getAnchorTop(this.leftPill);
       void broadcastSettings(this.store.settings);
       if (key === "weather") {
         this.openPopupKey = "weather";
-        void showWeatherPopupWindow(this.weather, ax, ay, this.store.settings.pos);
+        // Align Weather card (268px wide) flush with the left border of the Dock pill
+        void showWeatherPopupWindow(this.weather, dockLeftEdge + 134, ay, this.store.settings.pos);
       } else if (key === "video") {
-        void safeInvoke("toggle_video_window", { open: null });
+        void safeInvoke("toggle_video_player", { open: null, payload: null });
       } else if (key === "media" && this.media) {
         this.openPopupKey = "media";
-        void showMediaPopupWindow(this.media, ax, ay, this.store.settings.pos);
+        // Align Media card (340px wide) flush with the left border of the Dock pill
+        void showMediaPopupWindow(this.media, dockLeftEdge + 170, ay, this.store.settings.pos);
       }
     });
 
@@ -884,7 +897,7 @@ export class Pro2Bar {
       if (this.openPopupKey) this.closeActivePopup();
       const r = btn.getBoundingClientRect();
       const ax = Math.round(r.left + r.width / 2);
-      const ay = Math.round(r.top);
+      const ay = this.getAnchorTop(this.rightPill);
       const pos = this.store.settings.pos;
       void broadcastSettings(this.store.settings);
 
@@ -928,6 +941,9 @@ export class Pro2Bar {
             ay,
             pos
           );
+          break;
+        case "taskmgr":
+          void openTaskManager();
           break;
         case "noti":
           void pushNotification(
