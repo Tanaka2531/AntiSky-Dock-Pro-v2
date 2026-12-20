@@ -29,16 +29,28 @@ fn is_windows_11() -> bool {
         w_reserved: u8,
     }
 
-    #[link(name = "ntdll")]
+    type FnRtlGetVersion = unsafe extern "system" fn(*mut OsVersionInfoExW) -> i32;
+    #[link(name = "kernel32")]
     extern "system" {
-        fn RtlGetVersion(lp_version_information: *mut OsVersionInfoExW) -> i32;
+        fn GetModuleHandleA(lp_module_name: *const u8) -> *mut core::ffi::c_void;
+        fn GetProcAddress(
+            h_module: *mut core::ffi::c_void,
+            lp_proc_name: *const u8,
+        ) -> *mut core::ffi::c_void;
     }
 
     unsafe {
-        let mut info: OsVersionInfoExW = std::mem::zeroed();
-        info.dw_os_version_info_size = std::mem::size_of::<OsVersionInfoExW>() as u32;
-        if RtlGetVersion(&mut info) == 0 {
-            return info.dw_major_version >= 10 && info.dw_build_number >= 22000;
+        let hmod = GetModuleHandleA(b"ntdll.dll\0".as_ptr());
+        if !hmod.is_null() {
+            let proc = GetProcAddress(hmod, b"RtlGetVersion\0".as_ptr());
+            if !proc.is_null() {
+                let rtl_get_version: FnRtlGetVersion = std::mem::transmute(proc);
+                let mut info: OsVersionInfoExW = std::mem::zeroed();
+                info.dw_os_version_info_size = std::mem::size_of::<OsVersionInfoExW>() as u32;
+                if rtl_get_version(&mut info) == 0 {
+                    return info.dw_major_version >= 10 && info.dw_build_number >= 22000;
+                }
+            }
         }
     }
     false
@@ -140,12 +152,14 @@ pub fn apply_acrylic_backdrop(window: &WebviewWindow, enabled: bool, is_light: b
         cb_data: usize,
     }
 
-    #[link(name = "user32")]
+    type FnSetWca = unsafe extern "system" fn(HWND, *mut WindowCompositionAttribData) -> i32;
+    #[link(name = "kernel32")]
     extern "system" {
-        fn SetWindowCompositionAttribute(
-            hwnd: HWND,
-            data: *mut WindowCompositionAttribData,
-        ) -> i32;
+        fn GetModuleHandleA(lp_module_name: *const u8) -> *mut core::ffi::c_void;
+        fn GetProcAddress(
+            h_module: *mut core::ffi::c_void,
+            lp_proc_name: *const u8,
+        ) -> *mut core::ffi::c_void;
     }
 
     const WCA_ACCENT_POLICY: u32 = 19;
@@ -182,7 +196,14 @@ pub fn apply_acrylic_backdrop(window: &WebviewWindow, enabled: bool, is_light: b
     };
 
     unsafe {
-        let _ = SetWindowCompositionAttribute(hwnd, &mut data);
+        let hmod = GetModuleHandleA(b"user32.dll\0".as_ptr());
+        if !hmod.is_null() {
+            let proc = GetProcAddress(hmod, b"SetWindowCompositionAttribute\0".as_ptr());
+            if !proc.is_null() {
+                let func: FnSetWca = std::mem::transmute(proc);
+                let _ = func(hwnd, &mut data);
+            }
+        }
         if enabled && is_windows_11() {
             let corner = DWMWCP_ROUND;
             let _ = DwmSetWindowAttribute(
@@ -219,12 +240,14 @@ pub fn apply_acrylic_backdrop_dock(window: &WebviewWindow, enabled: bool, is_lig
         cb_data: usize,
     }
 
-    #[link(name = "user32")]
+    type FnSetWca = unsafe extern "system" fn(HWND, *mut WindowCompositionAttribData) -> i32;
+    #[link(name = "kernel32")]
     extern "system" {
-        fn SetWindowCompositionAttribute(
-            hwnd: HWND,
-            data: *mut WindowCompositionAttribData,
-        ) -> i32;
+        fn GetModuleHandleA(lp_module_name: *const u8) -> *mut core::ffi::c_void;
+        fn GetProcAddress(
+            h_module: *mut core::ffi::c_void,
+            lp_proc_name: *const u8,
+        ) -> *mut core::ffi::c_void;
     }
 
     const WCA_ACCENT_POLICY: u32 = 19;
@@ -260,7 +283,14 @@ pub fn apply_acrylic_backdrop_dock(window: &WebviewWindow, enabled: bool, is_lig
     };
 
     unsafe {
-        let _ = SetWindowCompositionAttribute(hwnd, &mut data);
+        let hmod = GetModuleHandleA(b"user32.dll\0".as_ptr());
+        if !hmod.is_null() {
+            let proc = GetProcAddress(hmod, b"SetWindowCompositionAttribute\0".as_ptr());
+            if !proc.is_null() {
+                let func: FnSetWca = std::mem::transmute(proc);
+                let _ = func(hwnd, &mut data);
+            }
+        }
     }
 }
 
