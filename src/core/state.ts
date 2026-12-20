@@ -594,6 +594,9 @@ export function migrateSettings(raw?: Partial<DockSettings> | null): DockSetting
   merged.rowHeight = Math.max(68, Math.min(150, Number(merged.rowHeight) || 92));
   if (!Array.isArray(merged.appFolders)) merged.appFolders = [];
   if (typeof merged.customCss !== "string") merged.customCss = "";
+  if (!merged.githubRepo || merged.githubRepo.trim().toLowerCase() === "antisky-stack/antisky-dock") {
+    merged.githubRepo = "antisky-stack/AntiSky-Dock-Pro-v2";
+  }
   merged.widgetLayout = normalizeWidgetLayout(raw?.widgetLayout);
   merged.verticalLayout = normalizeVerticalLayout(raw?.verticalLayout);
   return merged;

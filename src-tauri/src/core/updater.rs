@@ -9,7 +9,7 @@ use std::os::windows::process::CommandExt;
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-pub const DEFAULT_GITHUB_REPO: &str = "antisky-stack/AntiSky-dock";
+pub const DEFAULT_GITHUB_REPO: &str = "antisky-stack/AntiSky-Dock-Pro-v2";
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -63,7 +63,7 @@ fn parse_semver(v: &str) -> (u32, u32, u32) {
 pub fn check_github_update(repo_opt: Option<&str>) -> Result<UpdateCheckResult, String> {
     let raw_repo = repo_opt
         .map(str::trim)
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("antisky-stack/antisky-dock"))
         .unwrap_or(DEFAULT_GITHUB_REPO);
     let repo = sanitize_repo(raw_repo)?;
     let current = env!("CARGO_PKG_VERSION").to_string();
@@ -335,6 +335,10 @@ pub fn install_github_update(
         for ($try = 0; $try -lt 15; $try++) {{\r\n\
           try {{\r\n\
             Copy-Item -Path '{payload_dir_ps}\\*' -Destination '{install_dir_ps}' -Recurse -Force -ErrorAction Stop\r\n\
+            $newExe = Get-ChildItem -Path '{payload_dir_ps}' -Filter '*.exe' | Select-Object -First 1\r\n\
+            if ($newExe -and ($newExe.Name -ne '{exe_name}')) {{\r\n\
+              Copy-Item -Path $newExe.FullName -Destination '{exe_path_ps}' -Force -ErrorAction Stop\r\n\
+            }}\r\n\
             break\r\n\
           }} catch {{\r\n\
             Start-Sleep -Milliseconds 250\r\n\
