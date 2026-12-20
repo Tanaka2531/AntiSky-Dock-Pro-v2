@@ -212,7 +212,8 @@ pub fn spawn_all_workers(app: AppHandle) {
     // Start OS-level Win32 SetWinEventHook (event-driven window tracking, ~0% idle CPU!)
     win::win_event_hook::start_win_event_hook_once();
 
-    // 1. Event-driven Apps watcher (wakes instantly on SetWinEventHook, 15s fallback safety poll)
+    // 1. Event-driven Apps & Instant Maximized-State watcher (wakes in <16ms on SetWinEventHook!)
+    static LAST_MAXIMIZED_STATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     {
         let app = app.clone();
         let mut last_sig = String::new();
@@ -225,6 +226,19 @@ pub fn spawn_all_workers(app: AppHandle) {
                     Duration::from_millis(4000),
                 );
                 return Duration::from_millis(50);
+            }
+
+            // Instant maximized-state check on every WinEvent (zero 500ms lag!)
+            if let Some(dock) = app.get_webview_window("dock") {
+                let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+                let m = get_monitor_metrics_by_index(&app, mon_idx);
+                let dock_hwnd = dock.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+                let maximized = win::fullscreen::is_any_window_maximized_on_monitor(
+                    m.x, m.y, m.w, m.h, dock_hwnd,
+                );
+                if LAST_MAXIMIZED_STATE.swap(maximized, Ordering::SeqCst) != maximized {
+                    let _ = app.emit("dock:maximized-state", maximized);
+                }
             }
 
             let apps = merge_running_and_pinned();
@@ -443,12 +457,12 @@ pub fn spawn_all_workers(app: AppHandle) {
                     let maximized = win::fullscreen::is_any_window_maximized_on_monitor(
                         m.x, m.y, m.w, m.h, dock_hwnd,
                     );
-                    if maximized != last_maximized {
+                    if LAST_MAXIMIZED_STATE.swap(maximized, Ordering::SeqCst) != maximized {
                         last_maximized = maximized;
                         let _ = app.emit("dock:maximized-state", maximized);
                     }
                 }
-            } else if last_maximized {
+            } else if LAST_MAXIMIZED_STATE.swap(false, Ordering::SeqCst) || last_maximized {
                 last_maximized = false;
                 let _ = app.emit("dock:maximized-state", false);
             }

@@ -26,7 +26,12 @@
   user-select: none;
   background: transparent;
   border-top: 1px solid transparent;
-  transition: background 0.16s ease, border-color 0.16s ease;
+  will-change: transform, border-radius, background;
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    background 0.2s ease,
+    border-color 0.2s ease;
 }
 
 .dock-shell.pro2-active > .pro2-bar {
@@ -365,7 +370,10 @@
   justify-content: space-between;
   padding: 0 12px;
   pointer-events: auto;
-  transition: background 0.16s ease;
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    background 0.2s ease;
 }
 
 .dock-shell.pro2-active.pro2-maximized .pro2-center-wrap {

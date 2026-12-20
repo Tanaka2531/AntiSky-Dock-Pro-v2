@@ -1,5 +1,5 @@
 import { type DockSettings, type MediaState } from "../../core/state";
-import { getDesktopLuminance, safeEmit, safeListen } from "../../core/tauri-bridge";
+import { getDesktopLuminance, safeEmit, safeListen, syncDesktopWidget } from "../../core/tauri-bridge";
 
 interface SysStatsPayload {
   cpu: number;
@@ -62,6 +62,7 @@ let showMusic = true;
 let showSys = false;
 let gameFullscreen = false;
 let hasMaximizedWindow = false;
+let syncedVisibleOnce = false;
 let clockColorMode: "auto" | "light" | "dark" = "auto";
 let lastContrast: "light-ink" | "dark-ink" = "light-ink";
 let lastCssColorAt = 0;
@@ -354,6 +355,12 @@ void safeListen<DockSettings>("settings:sync", (s) => {
   trackEl.classList.toggle("hidden", !showMusic);
   sysHudEl.classList.toggle("on", showSys);
   applyTheme(valid, Boolean(s.desktopWidgetThemeBg), s.desktopWidgetOpacity ?? 100);
+  if (s.desktopWidget && !s.off && !syncedVisibleOnce) {
+    syncedVisibleOnce = true;
+    void syncDesktopWidget(true, s.desktopWidgetPos || "center", false);
+  } else if (!s.desktopWidget || s.off) {
+    syncedVisibleOnce = false;
+  }
   if (clockColorMode === "light") {
     lastContrast = "light-ink";
     root.dataset.contrast = "light-ink";

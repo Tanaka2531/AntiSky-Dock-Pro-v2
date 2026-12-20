@@ -12,6 +12,7 @@ import {
   type InstalledAppEntry,
   type MediaState,
   type QuickTogglesState,
+  type TabItem,
   type WeatherForecastPayload,
 } from "../../core/state";
 import {
@@ -553,11 +554,14 @@ function renderMediaPopup(): void {
     ? `<img class="p2-mc-art" src="${esc(m.coverDataUrl)}" alt="" />`
     : `<div class="p2-mc-art">🎵</div>`;
 
+  const activeYtId = resolveActiveYoutubeId(m);
+  const effectiveYtId = savedYtId || activeYtId;
+  const startSec = Math.max(0, Math.floor(m.position || 0));
   const videoStageHtml = savedVideoUrl
     ? `<video id="p2-inline-vid" class="p2-mc-videl" src="${esc(savedVideoUrl)}" autoplay loop playsinline controls preload="auto"></video>`
-    : savedYtId
-      ? `<iframe id="p2-inline-yt" class="p2-mc-videl" src="https://www.youtube.com/embed/${savedYtId}?autoplay=1&playsinline=1&rel=0&modestbranding=1" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`
-      : `<div class="p2-mc-vidempty">Bấm <b>File</b> chọn video trên máy hoặc <b>YT</b> dán link YouTube</div>`;
+    : effectiveYtId
+      ? `<iframe id="p2-inline-yt" class="p2-mc-videl" src="https://www.youtube.com/embed/${effectiveYtId}?autoplay=1&mute=${ytMuted ? 1 : 0}&enablejsapi=1&playsinline=1&rel=0&modestbranding=1&start=${startSec}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`
+      : `<div class="p2-mc-vidempty">Mở tab YouTube (Extension) để tự đồng bộ, hoặc bấm <b>File</b> / <b>YouTube</b></div>`;
 
   ctx.innerHTML =
     `<div class="p2-mc-viewport">` +
@@ -594,7 +598,10 @@ function renderMediaPopup(): void {
     `<div class="p2-mc-vidctl">` +
     `<button type="button" data-mc-slide="music" title="Quay lại Trình phát nhạc">← Nhạc</button>` +
     `<button type="button" data-mc-pickfile="1" title="Chọn file video trên máy (.mp4, .webm)">File</button>` +
-    `<button type="button" class="${showYtInput ? "on" : ""}" data-mc-ytbar="1" title="Dán link YouTube">YouTube</button>` +
+    `<button type="button" class="${showYtInput ? "on" : ""}" data-mc-ytbar="1" title="Dán link YouTube">YT</button>` +
+    (effectiveYtId && !savedVideoUrl
+      ? `<button type="button" class="${ytMuted ? "" : "on"}" data-mc-ytmute="1" title="Bật/tắt tiếng video (tránh vọng 2 tiếng với trình duyệt)">${ytMuted ? "🔇" : "🔊"}</button>`
+      : "") +
     `<button type="button" class="${mediaPinned ? "on" : ""}" data-mc-pin="1" title="Ghim nổi khung video">${mediaPinned ? "Đã ghim" : "Ghim"}</button>` +
     `</div>` +
     `<input type="file" id="p2-mc-fileinp" accept="video/*" style="display:none" />` +
@@ -1079,6 +1086,23 @@ ctx.addEventListener("click", (e) => {
     return;
   }
 
+  if (target.closest("[data-mc-ytmute]")) {
+    ytMuted = !ytMuted;
+    const ytFrame = document.querySelector<HTMLIFrameElement>("#p2-inline-yt");
+    if (ytFrame) {
+      ytFrame.contentWindow?.postMessage(
+        JSON.stringify({ event: "command", func: ytMuted ? "mute" : "unMute", args: [] }),
+        "*"
+      );
+    }
+    const btn = target.closest<HTMLElement>("[data-mc-ytmute]");
+    if (btn) {
+      btn.textContent = ytMuted ? "🔇" : "🔊";
+      btn.classList.toggle("on", !ytMuted);
+    }
+    return;
+  }
+
   if (target.closest("[data-mc-pin]")) {
     mediaPinned = !mediaPinned;
     renderMediaPopup();
@@ -1407,6 +1431,8 @@ void safeListen<MediaState & { openVideo?: boolean }>("ctxmenu:media", (m) => {
 });
 
 void safeListen<MediaState>("media:sync", (m) => {
+  const prevPlaying = mediaData?.playing;
+  const prevTitle = mediaData?.title;
   mediaData = m;
   if (popupMode === "media") {
     // Update progress in-place so active <video> or YouTube <iframe> NEVER stutters or resets!
@@ -1417,10 +1443,60 @@ void safeListen<MediaState>("media:sync", (m) => {
       const pct = m.duration > 0 ? Math.min(100, (m.position / dur) * 100) : 0;
       pg.style.width = `${pct.toFixed(1)}%`;
       posEl.textContent = fmtSec(m.position);
-    } else if (!mediaVideoSlide) {
+    }
+    // Sync Play/Pause with embedded YouTube iframe via postMessage without reloading
+    const ytFrame = document.querySelector<HTMLIFrameElement>("#p2-inline-yt");
+    if (ytFrame && prevPlaying !== undefined && prevPlaying !== m.playing) {
+      ytFrame.contentWindow?.postMessage(
+        JSON.stringify({ event: "command", func: m.playing ? "playVideo" : "pauseVideo", args: [] }),
+        "*"
+      );
+    }
+    // If song title changed while auto-synced to YouTube extension, refresh to the new video
+    if (mediaVideoSlide && !savedVideoUrl && !savedYtId && prevTitle && m.title && prevTitle !== m.title) {
+      renderMediaPopup();
+    } else if (!pg && !mediaVideoSlide) {
       renderMediaPopup();
     }
   }
+});
+
+let browserYtTabs: Array<{ id: string; title: string; active?: boolean }> = [];
+let ytMuted = true;
+
+function extractYtIdFromUrl(url: string): string | null {
+  return (url.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/) || [])[1] ?? null;
+}
+
+function updateYtTabsFromList(list: TabItem[]): void {
+  browserYtTabs = list
+    .map((t) => ({ id: extractYtIdFromUrl(t.url || "") || "", title: t.title || "", active: t.active }))
+    .filter((x) => Boolean(x.id));
+  if (popupMode === "media" && mediaVideoSlide && !savedVideoUrl && !savedYtId) {
+    const existing = document.querySelector<HTMLIFrameElement>("#p2-inline-yt");
+    const nextId = resolveActiveYoutubeId(mediaData);
+    if (nextId && (!existing || !existing.src.includes(`/embed/${nextId}`))) {
+      renderMediaPopup();
+    }
+  }
+}
+
+function resolveActiveYoutubeId(m: MediaState | null): string | null {
+  if (!browserYtTabs.length) return null;
+  const tl = (m?.title || "").toLowerCase().trim();
+  if (tl) {
+    const hit = browserYtTabs.find((x) => x.title.toLowerCase().includes(tl.slice(0, 18)));
+    if (hit) return hit.id;
+  }
+  return (browserYtTabs.find((x) => x.active) || browserYtTabs[0])?.id || null;
+}
+
+void safeListen<TabItem[]>("tabs:sync", (list) => {
+  if (Array.isArray(list)) updateYtTabsFromList(list);
+});
+
+void safeListen<{ tabs?: TabItem[] }>("browser:tabs", (p) => {
+  if (Array.isArray(p?.tabs)) updateYtTabsFromList(p.tabs);
 });
 
 void safeListen("ctxmenu:close", () => {
