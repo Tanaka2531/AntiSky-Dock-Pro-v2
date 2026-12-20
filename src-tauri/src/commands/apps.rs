@@ -47,7 +47,17 @@ pub async fn pin_app(app: AppHandle, name: String, path: String) -> Result<Vec<D
 pub async fn unpin_app(app: AppHandle, id: String) -> Result<Vec<DockAppEntry>, String> {
     let merged = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<DockAppEntry>, String> {
         let mut pinned = load_pinned_apps();
-        pinned.retain(|p| !p.id.eq_ignore_ascii_case(&id) && !p.path.eq_ignore_ascii_case(&id));
+        pinned.retain(|p| {
+            if p.id.eq_ignore_ascii_case(&id) || p.path.eq_ignore_ascii_case(&id) {
+                return false;
+            }
+            if let Some(tgt) = win::windows_tracker::resolve_shortcut_target_path(&p.path) {
+                if tgt.eq_ignore_ascii_case(&id) {
+                    return false;
+                }
+            }
+            true
+        });
         save_pinned_apps(&pinned)?;
         Ok(merge_running_and_pinned())
     })

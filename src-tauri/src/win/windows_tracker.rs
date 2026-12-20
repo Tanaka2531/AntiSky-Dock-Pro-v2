@@ -979,6 +979,65 @@ fn collect_desktop_items(dir: &Path, seen: &mut HashMap<String, InstalledAppEntr
     }
 }
 
+/// Resolves a `.lnk` shortcut to its underlying target `.exe` path (cached in memory).
+#[cfg(target_os = "windows")]
+pub fn resolve_shortcut_target_path(path: &str) -> Option<String> {
+    static LNK_CACHE: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();
+    let lower = path.to_ascii_lowercase();
+    if !lower.ends_with(".lnk") {
+        return None;
+    }
+    let cache = LNK_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(hit) = guard.get(&lower) {
+            return hit.clone();
+        }
+    }
+
+    let resolved = (|| -> Option<String> {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::{Interface, PCWSTR};
+        use windows::Win32::System::Com::{
+            CoCreateInstance, CoInitializeEx, IPersistFile, CLSCTX_INPROC_SERVER,
+            COINIT_APARTMENTTHREADED, STGM,
+        };
+        use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+            let persist: IPersistFile = link.cast().ok()?;
+            let wide: Vec<u16> = OsStr::new(path).encode_wide().chain(Some(0)).collect();
+            persist.Load(PCWSTR(wide.as_ptr()), STGM(0)).ok()?;
+            let mut tgt_buf = [0u16; 1024];
+            if link.GetPath(&mut tgt_buf, std::ptr::null_mut(), 0).is_ok() {
+                let len = tgt_buf.iter().position(|&c| c == 0).unwrap_or(0);
+                if len > 0 {
+                    let s = String::from_utf16_lossy(&tgt_buf[..len]).trim().to_string();
+                    if !s.is_empty() {
+                        return Some(s);
+                    }
+                }
+            }
+            None
+        }
+    })();
+
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() >= 256 {
+            guard.clear();
+        }
+        guard.insert(lower, resolved.clone());
+    }
+    resolved
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn resolve_shortcut_target_path(_path: &str) -> Option<String> {
+    None
+}
+
 fn collect_lnk_recursive(dir: &Path, depth: usize, seen: &mut HashMap<String, InstalledAppEntry>) {
     if depth > 3 {
         return;
@@ -989,6 +1048,24 @@ fn collect_lnk_recursive(dir: &Path, depth: usize, seen: &mut HashMap<String, In
     for entry in entries.flatten() {
         let path = entry.path();
         if path.is_dir() {
+            if let Some(dname) = path.file_name().and_then(|s| s.to_str()) {
+                let dl = dname.to_ascii_lowercase();
+                if matches!(
+                    dl.as_str(),
+                    "administrative tools"
+                        | "windows administrative tools"
+                        | "windows tools"
+                        | "windows accessories"
+                        | "windows system"
+                        | "windows powershell"
+                        | "accessibility"
+                        | "windows ease of access"
+                        | "maintenance"
+                        | "system tools"
+                ) {
+                    continue;
+                }
+            }
             collect_lnk_recursive(&path, depth + 1, seen);
             continue;
         }
@@ -1009,6 +1086,37 @@ fn collect_lnk_recursive(dir: &Path, depth: usize, seen: &mut HashMap<String, In
             || lower.contains("help")
             || lower.contains("website")
             || lower.contains("documentation")
+            || lower.contains("administrative tools")
+            || lower.contains("character map")
+            || lower.contains("component services")
+            || lower.contains("computer management")
+            || lower.contains("configure display language")
+            || lower.contains("defragment")
+            || lower.contains("disk cleanup")
+            || lower.contains("event viewer")
+            || lower.contains("iscsi")
+            || lower.contains("local security")
+            || lower.contains("odbc")
+            || lower.contains("performance monitor")
+            || lower.contains("print management")
+            || lower.contains("recovery drive")
+            || lower.contains("registry editor")
+            || lower.contains("resource monitor")
+            || lower == "services"
+            || lower.contains("steps recorder")
+            || lower.contains("system configuration")
+            || lower.contains("system information")
+            || lower.contains("task scheduler")
+            || lower.contains("windows defender firewall")
+            || lower.contains("windows memory diagnostic")
+            || lower.contains("narrator")
+            || lower.contains("magnifier")
+            || lower.contains("on-screen keyboard")
+            || lower.contains("speech recognition")
+            || lower.contains("quick assist")
+            || lower.contains("powershell ise")
+            || lower.contains("live captions")
+            || lower.contains("voice access")
         {
             continue;
         }

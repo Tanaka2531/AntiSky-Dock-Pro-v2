@@ -606,3 +606,24 @@ export interface DockHitRect {
 export function setDockHitRegions(rects: DockHitRect[]): Promise<void> {
   return safeInvoke("set_dock_hit_regions", { rects });
 }
+
+export interface DesktopRegionColor {
+  r: number;
+  g: number;
+  b: number;
+  lum: number;
+}
+
+export function getDesktopRegionColor(
+  rx?: number,
+  ry?: number,
+  rw?: number,
+  rh?: number
+): Promise<DesktopRegionColor> {
+  return safeInvoke<DesktopRegionColor>("get_desktop_region_color", {
+    rx: rx ?? null,
+    ry: ry ?? null,
+    rw: rw ?? null,
+    rh: rh ?? null,
+  }).then((v) => v ?? { r: 18, g: 22, b: 32, lum: 22 });
+}

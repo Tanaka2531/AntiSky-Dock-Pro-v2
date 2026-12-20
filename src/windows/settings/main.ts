@@ -1,6 +1,7 @@
 import "../../styles/tokens.css";
 import "../../styles/popups.css";
 import "../../styles/widgets-responsive.css";
+import "../../styles/settings-pro.css";
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -277,233 +278,310 @@ function renderAppPickerList(): void {
       .join("") || '<div class="em">Không tìm thấy ứng dụng phù hợp</div>';
 }
 
+const TAB_COLORS: Record<SettingsTab, string> = {
+  pro2: "#4cc2ff",
+  widget: "#b794ff",
+  horiz: "#2dd4bf",
+  vert: "#2dd4bf",
+  system: "#ffb454",
+  widgets: "#60a5fa",
+  shortcuts: "#ff7ab6",
+  apps: "#4ade80",
+};
+
+const spRow = (icon: string, color: string, title: string, sub: string, right: string) =>
+  `<div class="sp-row"><span class="sp-ic" style="--c:${color}">${icon}</span><div class="sp-rt"><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</div>${right}</div>`;
+
+const spTg = (k: keyof DockSettings, icon: string, color: string, title: string, sub = "") =>
+  spRow(
+    icon,
+    color,
+    title,
+    sub,
+    `<button type="button" class="tgl${S[k] ? " on" : ""}" data-t="${k}" role="switch" aria-checked="${Boolean(S[k])}" aria-label="${esc(title)}"><i></i></button>`
+  );
+
 function renderTabBody(): string {
   if (activeTab === "pro2") {
     return (
-      `<h3>Kiểu thanh Dock</h3><div class="set-card">` +
-      `<div class="rw"><span class="rw-lbl">✨ Chế độ <b>antiSky dock pro 2</b> (3 Floating Pills Liquid Glass)</span><button type="button" class="tgl${S.pro2Bar !== false ? " on" : ""}" data-t="pro2Bar" role="switch" aria-checked="${S.pro2Bar !== false}"><i></i></button></div>` +
+      `<div class="sp-ph"><span class="sp-ic" style="--c:#4cc2ff">🎨</span><div><h1>Giao diện</h1><p>Chủ đề, kính mờ, Dynamic Island và tùy biến CSS</p></div></div>` +
+      `<div class="sp-wp"><div class="sp-isl"><i></i>Đang phát · antiSky Dock Pro 2<em></em></div>` +
+      `<div class="sp-dock-pv">` +
+      `<span class="sp-ai" style="--a:#ffd166;--b:#ef476f">🌐</span>` +
+      `<span class="sp-ai" style="--a:#4cc2ff;--b:#1b6fd6">💻</span>` +
+      `<span class="sp-ai" style="--a:#ff7ab6;--b:#d6246e">🎵</span>` +
+      `<span class="sp-ai" style="--a:#ff5a5f;--b:#b3121f">🎮</span>` +
+      `<span class="sp-ai" style="--a:#2dd4bf;--b:#0e7c86">📁</span>` +
+      `</div></div>` +
+      `<div class="sp-g2"><div class="sp-col">` +
+      `<section class="sp-card"><h3>Kiểu thanh Dock</h3>` +
+      spRow(
+        "✨",
+        "#4cc2ff",
+        "Chế độ antiSky Dock Pro 2",
+        "3 Floating Pills · Liquid Glass",
+        `<button type="button" class="tgl${S.pro2Bar !== false ? " on" : ""}" data-t="pro2Bar" role="switch" aria-checked="${S.pro2Bar !== false}"><i></i></button>`
+      ) +
       (S.pro2Bar !== false
-        ? tg("pro2UnifiedBar", "🧩 Gom 3 cụm ngoài Desktop thành 1 thanh liền mạch (cân đối 2 bên)")
+        ? spTg("pro2UnifiedBar", "🧩", "#b794ff", "Gom 3 cụm thành 1 thanh liền mạch", "Cân đối hai bên ngoài Desktop")
         : "") +
-      `</div>` +
-      `<h3>Chủ đề (Theme)</h3><div class="set-card pad"><div class="g-th">` +
+      `</section>` +
+      `<section class="sp-card"><h3>Chủ đề (Theme)</h3><div class="sp-tiles">` +
       TH.map(
         (t) =>
-          `<div class="tc${S.th === t[0] ? " on" : ""}" data-th="${t[0]}"><s style="background:${t[2]}"></s><span>${t[1]}</span></div>`
+          `<button type="button" class="sp-tile${S.th === t[0] ? " on" : ""}" data-th="${t[0]}"><em style="background:${t[2]}"><b></b></em>${t[1]}</button>`
       ).join("") +
-      `</div></div>` +
-      `<h3>Kính, Hiệu ứng & Liquid Glass</h3><div class="set-card">` +
-      tg("lg", "Liquid glass (kính mờ viền sáng + ánh sáng theo chuột)") +
-      tg("dynamicWallpaperAccent", "🎨 Màu nhấn động tự trích xuất từ hình nền Windows") +
-      tg("adaptiveGlass", "💎 Adaptive Glass (trong khi ở Desktop, mờ đục khi mở cửa sổ phóng to)") +
-      tg("audioVisualizer", "🎵 Sóng nhạc WASAPI thật theo âm thanh hệ thống") +
-      tg("hideShortcutArrow", "🚫 Ẩn mũi tên shortcut (↗) trên icon ứng dụng / game") +
-      `<div class="rw"><span class="rw-lbl">🎨 Màu nền thanh Dock</span><span class="rw-acts" style="gap:5px">` +
-      `<input type="color" id="dock-bg-col" value="${esc(S.dockBgColor || "#181b21")}" style="width:28px;height:24px;border:1px solid var(--ov2);border-radius:6px;background:transparent;cursor:pointer;padding:0" />` +
-      `<button class="sb${S.dockBgColor === "#161a21" ? " on" : ""}" data-dock-col="#161a21" style="padding:3px 7px">Đen khói</button>` +
-      `<button class="sb${S.dockBgColor === "#0f172a" ? " on" : ""}" data-dock-col="#0f172a" style="padding:3px 7px">Xanh đêm</button>` +
-      `<button class="sb${S.dockBgColor === "#1f1630" ? " on" : ""}" data-dock-col="#1f1630" style="padding:3px 7px">Tím sâu</button>` +
-      `<button class="sb${!S.dockBgColor ? " on" : ""}" data-dock-col="" style="padding:3px 7px">Mặc định</button>` +
-      `</span></div>` +
-      `<div class="rw"><span class="rw-lbl">💧 Độ trong suốt nền Dock <b class="val-pill" id="l14">${S.dockOpacity ?? 56}%</b></span><input type="range" min="15" max="95" step="2" value="${S.dockOpacity ?? 56}" data-r="dockOpacity"></div>` +
-      `<div class="rw"><span class="rw-lbl">🌫️ Độ mờ kính (Blur) <b class="val-pill" id="l3">${S.blur}px</b></span><input type="range" min="0" max="40" value="${S.blur}" data-r="blur"></div>` +
-      tg("dynamicIsland", "✨ Dynamic Island (đảo động trên đỉnh màn hình)") +
+      `</div></section>` +
+      `<section class="sp-card"><h3>Kính & hiệu ứng</h3>` +
+      spTg("lg", "💧", "#2dd4bf", "Liquid glass", "Mờ viền sáng, ánh sáng theo chuột") +
+      spTg("dynamicWallpaperAccent", "🎨", "#ff7ab6", "Màu nhấn theo hình nền Windows") +
+      spTg("adaptiveGlass", "💎", "#4cc2ff", "Adaptive Glass", "Mờ đục khi mở cửa sổ phóng to") +
+      spTg("audioVisualizer", "🎵", "#b794ff", "Sóng nhạc WASAPI thật", "Theo âm thanh hệ thống") +
+      spTg("hideShortcutArrow", "🚫", "#ffb454", "Ẩn mũi tên shortcut (↗) trên icon", "Tự lấy icon gốc sắc nét cho app/game") +
+      `</section></div><div class="sp-col">` +
+      `<section class="sp-card"><h3>Nền thanh Dock</h3>` +
+      spRow(
+        "🎨",
+        "#ff7ab6",
+        "Màu nền",
+        "Chọn màu sẵn hoặc tùy chỉnh",
+        `<div class="sp-sws">` +
+          `<input type="color" id="dock-bg-col" value="${esc(S.dockBgColor || "#181b21")}" style="width:26px;height:26px;border:1px solid rgba(255,255,255,.2);border-radius:50%;background:transparent;cursor:pointer;padding:0" />` +
+          `<button type="button" class="sp-sw${S.dockBgColor === "#161a21" ? " on" : ""}" data-dock-col="#161a21" style="background:#161a21" title="Đen khói"></button>` +
+          `<button type="button" class="sp-sw${S.dockBgColor === "#0f172a" ? " on" : ""}" data-dock-col="#0f172a" style="background:#0f172a" title="Xanh đêm"></button>` +
+          `<button type="button" class="sp-sw${S.dockBgColor === "#1f1630" ? " on" : ""}" data-dock-col="#1f1630" style="background:#1f1630" title="Tím sâu"></button>` +
+          `<button type="button" class="sp-sw${!S.dockBgColor ? " on" : ""}" data-dock-col="" style="background:linear-gradient(135deg,#2a3142,#161922)" title="Mặc định"></button>` +
+          `</div>`
+      ) +
+      spRow(
+        "☀️",
+        "#ffb454",
+        "Độ trong suốt nền",
+        "",
+        `<div class="sp-rg"><b class="val-pill" id="l14">${S.dockOpacity ?? 56}%</b><input type="range" min="15" max="95" step="2" value="${S.dockOpacity ?? 56}" data-r="dockOpacity"></div>`
+      ) +
+      spRow(
+        "🌫️",
+        "#2dd4bf",
+        "Độ mờ kính (Blur)",
+        "",
+        `<div class="sp-rg"><b class="val-pill" id="l3">${S.blur}px</b><input type="range" min="0" max="40" value="${S.blur}" data-r="blur"></div>`
+      ) +
+      `</section>` +
+      `<section class="sp-card"><h3>Dynamic Island</h3>` +
+      spTg("dynamicIsland", "✨", "#b794ff", "Đảo động trên đỉnh màn hình") +
       (S.dynamicIsland
-        ? tg("dynamicIslandAutoHide", "👻 Tự ẩn Dynamic Island (chỉ hiện khi có nhạc/thông báo)") +
-          tg("dynamicIslandReportsOnly", "⏰ Chỉ hiện khi có nhắc giờ báo cáo") +
-          tg("nasaniReportAlerts", "📋 Nhận lịch & nhắc giờ báo cáo NASANI (cổng 21346)") +
-          `<div class="rw"><span class="rw-lbl">Kiểm tra nhắc giờ báo cáo</span><button class="sb" data-isl-test="1">🔔 Báo thử</button></div>`
+        ? spTg("dynamicIslandAutoHide", "👻", "#4cc2ff", "Tự ẩn Dynamic Island", "Chỉ hiện khi có nhạc hoặc thông báo") +
+          spTg("dynamicIslandReportsOnly", "⏰", "#ffb454", "Chỉ hiện khi có nhắc giờ báo cáo") +
+          spTg("nasaniReportAlerts", "📋", "#4ade80", "Nhận lịch nhắc NASANI", "Cổng 21346") +
+          spRow("🔔", "#ff7ab6", "Kiểm tra nhắc giờ báo cáo", "", `<button class="sb" data-isl-test="1">🔔 Báo thử</button>`)
         : "") +
-      `</div>` +
-      `<h3>Custom CSS & Gói Theme (.json)</h3><div class="set-card pad">` +
-      `<textarea id="custom-css-inp" rows="3" placeholder="/* Dán CSS tùy chỉnh cho Dock */" style="width:100%;resize:vertical;border-radius:8px;padding:7px 9px;background:var(--ov);color:var(--sf);border:1px solid var(--ov2);font:11.5px/1.4 ui-monospace,Consolas,monospace">${esc(S.customCss || "")}</textarea>` +
-      `<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px;margin-top:8px">` +
+      `</section>` +
+      `<section class="sp-card"><h3>Tùy biến nâng cao (Custom CSS & Theme)</h3>` +
+      `<textarea id="custom-css-inp" class="sp-in sp-ta" rows="3" placeholder="/* Dán CSS tùy chỉnh cho Dock */" style="font:11.5px/1.4 ui-monospace,Consolas,monospace">${esc(S.customCss || "")}</textarea>` +
+      `<div class="sp-acts">` +
       `<button class="sb on" data-css-save="1">💾 Áp dụng CSS</button>` +
       `<button class="sb" data-th-exp="1">📤 Xuất Theme</button>` +
       `<button class="sb" data-th-imp="1">📥 Nhập Theme</button>` +
-      `</div>` +
-      `</div>`
+      `</div></section></div></div>`
     );
   }
 
   if (activeTab === "widget") {
+    const curDw = S.desktopWidgetTheme || "aurora";
     return (
-      `<h3>🖼️ Wallpaper Đồng hồ & Sóng nhạc (6 Bố cục)</h3><div class="set-card">` +
-      tg("desktopWidget", "Bật lớp Đồng hồ & Sóng nhạc toàn màn hình (nằm dưới mọi cửa sổ)") +
+      `<div class="sp-ph"><span class="sp-ic" style="--c:#b794ff">🕒</span><div><h1>Widget Desktop</h1><p>Đồng hồ & sóng nhạc tương thích màu nền ngay trên màn hình chính</p></div></div>` +
+      `<section class="sp-card"><h3>Wallpaper đồng hồ & sóng nhạc</h3>` +
+      spTg("desktopWidget", "🕒", "#b794ff", "Bật lớp Đồng hồ & Sóng nhạc toàn màn hình", "Nằm dưới mọi cửa sổ, xuyên chuột 100%") +
+      `</section>` +
       (S.desktopWidget
-        ? `<div class="rw" style="flex-direction:column;align-items:stretch;gap:8px"><span class="rw-lbl">Chọn 6 bố cục (Aurora · Vòng sáng · Góc sáng · Xếp dọc · Dải lụa · Cạnh dọc)</span><span class="rw-acts" style="flex-wrap:wrap;justify-content:flex-start">` +
-          `<button class="sb${(S.desktopWidgetTheme || "aurora") === "aurora" ? " on" : ""}" data-dw-th="aurora">🌌 Aurora</button>` +
-          `<button class="sb${S.desktopWidgetTheme === "ring" ? " on" : ""}" data-dw-th="ring">⭕ Vòng sáng</button>` +
-          `<button class="sb${S.desktopWidgetTheme === "corner" ? " on" : ""}" data-dw-th="corner">📐 Góc sáng</button>` +
-          `<button class="sb${S.desktopWidgetTheme === "stack" ? " on" : ""}" data-dw-th="stack">📊 Xếp dọc</button>` +
-          `<button class="sb${S.desktopWidgetTheme === "ribbon" ? " on" : ""}" data-dw-th="ribbon">🎀 Dải lụa</button>` +
-          `<button class="sb${S.desktopWidgetTheme === "edge" ? " on" : ""}" data-dw-th="edge">┃ Cạnh dọc</button>` +
-          `</span></div>` +
-          `<div class="rw"><span class="rw-lbl">Màu chữ Đồng hồ & Tên bài</span><span class="rw-acts">` +
-          `<button class="sb${(S.desktopWidgetClockColor || "auto") === "auto" ? " on" : ""}" data-dw-col="auto">✨ Tự động</button>` +
-          `<button class="sb${S.desktopWidgetClockColor === "light" ? " on" : ""}" data-dw-col="light">☀️ Chữ sáng</button>` +
-          `<button class="sb${S.desktopWidgetClockColor === "dark" ? " on" : ""}" data-dw-col="dark">🌙 Chữ tối</button>` +
-          `</span></div>` +
-          tg("desktopWidgetThemeBg", "🎨 Hiện nền màu gradient của theme (tắt để trong suốt xuyên hình nền Windows)") +
-          `<div class="rw"><span class="rw-lbl">Độ rõ (Opacity) <b class="val-pill" id="l13">${S.desktopWidgetOpacity ?? 100}%</b></span><input type="range" min="40" max="100" step="5" value="${S.desktopWidgetOpacity ?? 100}" data-r="desktopWidgetOpacity"></div>` +
-          tg("desktopWidgetShowMusic", "🎵 Hiện tên bài hát & thanh tiến độ nhạc đang phát") +
-          tg("desktopWidgetShowSys", "📊 Hiện thông số CPU · RAM · GPU góc trên")
-        : `<div class="rw"><span class="th">Bật công tắc phía trên để cấu hình 6 bố cục đồng hồ & sóng nhạc theo màu YouTube.</span></div>`) +
-      `</div>`
+        ? `<h3 class="sp-sec">Chọn bố cục (6 mẫu)</h3><div class="sp-lps">` +
+          `<button type="button" class="sp-lp${curDw === "aurora" ? " on" : ""}" data-dw-th="aurora"><div class="sp-pv aurora"><b>10:24</b></div>Aurora</button>` +
+          `<button type="button" class="sp-lp${curDw === "ring" ? " on" : ""}" data-dw-th="ring"><div class="sp-pv ring"><b>10:24</b></div>Vòng sáng</button>` +
+          `<button type="button" class="sp-lp${curDw === "corner" ? " on" : ""}" data-dw-th="corner"><div class="sp-pv corner"><b>10:24</b></div>Góc sáng</button>` +
+          `<button type="button" class="sp-lp${curDw === "stack" ? " on" : ""}" data-dw-th="stack"><div class="sp-pv stack"><b>10\n24</b></div>Xếp dọc</button>` +
+          `<button type="button" class="sp-lp${curDw === "ribbon" ? " on" : ""}" data-dw-th="ribbon"><div class="sp-pv ribbon"><b>10:24</b></div>Dải lụa</button>` +
+          `<button type="button" class="sp-lp${curDw === "edge" ? " on" : ""}" data-dw-th="edge"><div class="sp-pv edge"><b>10:24</b></div>Cạnh dọc</button>` +
+          `</div>` +
+          `<h3 class="sp-sec">Hiển thị & màu sắc</h3><section class="sp-card"><h3>Tùy chọn hiển thị</h3>` +
+          spRow(
+            "🔤",
+            "#ffb454",
+            "Màu chữ Đồng hồ & Tên bài",
+            "Tự động phối bảng màu hài hòa theo tông hình nền (Material You + WCAG)",
+            `<div class="sp-seg">` +
+              `<button class="sb${(S.desktopWidgetClockColor || "auto") === "auto" ? " on" : ""}" data-dw-col="auto">✨ Tự động</button>` +
+              `<button class="sb${S.desktopWidgetClockColor === "light" ? " on" : ""}" data-dw-col="light">☀️ Chữ sáng</button>` +
+              `<button class="sb${S.desktopWidgetClockColor === "dark" ? " on" : ""}" data-dw-col="dark">🌙 Chữ tối</button>` +
+              `</div>`
+          ) +
+          spRow(
+            "☀️",
+            "#2dd4bf",
+            "Độ rõ (Opacity)",
+            "",
+            `<div class="sp-rg"><b class="val-pill" id="l13">${S.desktopWidgetOpacity ?? 100}%</b><input type="range" min="40" max="100" step="5" value="${S.desktopWidgetOpacity ?? 100}" data-r="desktopWidgetOpacity"></div>`
+          ) +
+          spTg("desktopWidgetThemeBg", "🖼️", "#ff7ab6", "Nền gradient của theme", "Tắt để trong suốt, xuyên hình nền Windows") +
+          spTg("desktopWidgetShowMusic", "🎵", "#4ade80", "Hiện tên bài hát & thanh tiến độ") +
+          spTg("desktopWidgetShowSys", "📊", "#ff7070", "Hiện CPU · RAM · GPU góc trên") +
+          `</section>`
+        : `<section class="sp-card"><div class="sp-row"><span class="th">Bật công tắc phía trên để cấu hình 6 bố cục đồng hồ & sóng nhạc theo màu YouTube.</span></div></section>`)
     );
   }
 
   if (activeTab === "horiz") {
     const isPro2 = S.pro2Bar !== false;
     return (
-      `<h3>Vị trí Dock Ngang (Trên / Dưới)</h3><div class="set-card">` +
-      `<div class="rw"><span class="rw-lbl">Đặt Dock ngang ở cạnh</span><span class="rw-acts">` +
-      `<button class="sb${S.pos === "bottom" ? " on" : ""}" data-pos="bottom">Dưới màn hình</button>` +
-      `<button class="sb${S.pos === "top" ? " on" : ""}" data-pos="top">Trên màn hình</button>` +
-      `</span></div>` +
+      `<div class="sp-ph"><span class="sp-ic" style="--c:#2dd4bf">🧭</span><div><h1>Dock Ngang</h1><p>Vị trí, kích thước icon, khoảng đệm và hiệu ứng rê chuột</p></div></div>` +
+      `<div class="sp-wp big"><div class="sp-dock-pv">` +
+      `<span class="sp-ai" style="--a:#ffd166;--b:#ef476f">🌐</span>` +
+      `<span class="sp-ai" style="--a:#4cc2ff;--b:#1b6fd6">💻</span>` +
+      `<span class="sp-ai" style="--a:#ff7ab6;--b:#d6246e">🎵</span>` +
+      `<span class="sp-ai" style="--a:#ff5a5f;--b:#b3121f">🎮</span>` +
+      `<span class="sp-ai" style="--a:#ffb454;--b:#f06a1a">☁️</span>` +
+      `<span class="sp-ai" style="--a:#2dd4bf;--b:#0e7c86">📁</span>` +
+      `</div></div>` +
+      `<section class="sp-card"><h3>Vị trí</h3>` +
+      spRow(
+        "🧭",
+        "#2dd4bf",
+        "Đặt Dock ngang ở cạnh",
+        "Trên hoặc dưới màn hình",
+        `<div class="sp-seg"><button class="sb${S.pos === "bottom" ? " on" : ""}" data-pos="bottom">Dưới màn hình</button><button class="sb${S.pos === "top" ? " on" : ""}" data-pos="top">Trên màn hình</button></div>`
+      ) +
       (!isPro2
-        ? `<div class="rw"><span class="rw-lbl">Độ dài thanh Dock</span><span class="rw-acts"><button class="sb${S.widthMode === "compact" ? " on" : ""}" data-wm="compact">Chuẩn</button><button class="sb${S.widthMode === "wide" ? " on" : ""}" data-wm="wide">Rộng 88%</button><button class="sb${S.widthMode === "full" ? " on" : ""}" data-wm="full">Full</button></span></div>` +
-          `<div class="rw"><span class="rw-lbl">Chiều cao mỗi hàng (Bento) <b class="val-pill" id="l8">${S.rowHeight || 92}px</b></span><input type="range" min="68" max="140" step="4" value="${S.rowHeight || 92}" data-r="rowHeight"></div>` +
-          `<div class="rw"><span class="rw-lbl">Tùy chỉnh lưới trực tiếp</span><span class="rw-acts"><button class="sb on" data-ed-go="1">✎ Sửa bố cục</button><button class="sb" data-ed-rst="1">↺ Đặt lại</button></span></div>`
+        ? spRow("↔️", "#4cc2ff", "Độ dài thanh Dock", "", `<div class="sp-seg"><button class="sb${S.widthMode === "compact" ? " on" : ""}" data-wm="compact">Chuẩn</button><button class="sb${S.widthMode === "wide" ? " on" : ""}" data-wm="wide">Rộng 88%</button><button class="sb${S.widthMode === "full" ? " on" : ""}" data-wm="full">Full</button></div>`) +
+          spRow("↕️", "#b794ff", "Chiều cao mỗi hàng (Bento)", "", `<div class="sp-rg"><b class="val-pill" id="l8">${S.rowHeight || 92}px</b><input type="range" min="68" max="140" step="4" value="${S.rowHeight || 92}" data-r="rowHeight"></div>`) +
+          spRow("✎", "#ffb454", "Tùy chỉnh lưới trực tiếp", "", `<div class="rw-acts"><button class="sb on" data-ed-go="1">✎ Sửa bố cục</button><button class="sb" data-ed-rst="1">↺ Đặt lại</button></div>`)
         : "") +
-      `</div>` +
-      `<h3>Biểu tượng & Hiệu ứng Hover</h3><div class="set-card">` +
-      `<div class="rw"><span class="rw-lbl">Kích thước icon <b class="val-pill" id="l1">${S.size}px</b></span><input type="range" min="32" max="60" value="${S.size}" data-r="size"></div>` +
-      `<div class="rw"><span class="rw-lbl">Khoảng trống viền Dock <b class="val-pill" id="l10">${S.dockPad ?? 10}px</b></span><input type="range" min="4" max="20" value="${S.dockPad ?? 10}" data-r="dockPad"></div>` +
-      `<div class="rw"><span class="rw-lbl">Độ cao so với mép màn hình <b class="val-pill" id="l11">${S.dockOffset ?? 10}px</b></span><input type="range" min="0" max="36" value="${S.dockOffset ?? 10}" data-r="dockOffset"></div>` +
-      `<div class="rw"><span class="rw-lbl">Độ bo góc khung icon <b class="val-pill" id="l9">${S.iconRadius ?? 22}%</b></span><input type="range" min="0" max="50" value="${S.iconRadius ?? 22}" data-r="iconRadius"></div>` +
-      `<div class="rw"><span class="rw-lbl">Độ phóng to khi rê chuột <b class="val-pill" id="l2">${S.mag.toFixed(2)}x</b></span><input type="range" min="1" max="2" step="0.05" value="${S.mag}" data-r="mag"></div>` +
-      (!isPro2 ? tg("centerApps", "Căn giữa danh sách ứng dụng") : "") +
-      `</div>` +
+      `</section>` +
+      `<section class="sp-card sp-two"><h3>Biểu tượng & hiệu ứng hover</h3>` +
+      spRow("🔳", "#4cc2ff", "Kích thước icon", "", `<div class="sp-rg"><b class="val-pill" id="l1">${S.size}px</b><input type="range" min="32" max="60" value="${S.size}" data-r="size"></div>`) +
+      spRow("⭕", "#ff7ab6", "Độ bo góc khung icon", "", `<div class="sp-rg"><b class="val-pill" id="l9">${S.iconRadius ?? 22}%</b><input type="range" min="0" max="50" value="${S.iconRadius ?? 22}" data-r="iconRadius"></div>`) +
+      spRow("↔️", "#b794ff", "Khoảng trống viền Dock", "", `<div class="sp-rg"><b class="val-pill" id="l10">${S.dockPad ?? 10}px</b><input type="range" min="4" max="20" value="${S.dockPad ?? 10}" data-r="dockPad"></div>`) +
+      spRow("⬆️", "#ffb454", "Độ cao so với mép màn hình", "", `<div class="sp-rg"><b class="val-pill" id="l11">${S.dockOffset ?? 10}px</b><input type="range" min="0" max="36" value="${S.dockOffset ?? 10}" data-r="dockOffset"></div>`) +
+      spRow("🔍", "#4ade80", "Độ phóng to khi rê chuột", "", `<div class="sp-rg"><b class="val-pill" id="l2">${S.mag.toFixed(2)}x</b><input type="range" min="1" max="2" step="0.05" value="${S.mag}" data-r="mag"></div>`) +
+      (!isPro2 ? spTg("centerApps", "↔️", "#2dd4bf", "Căn giữa danh sách ứng dụng") : "") +
+      `</section>` +
       (!isPro2
-        ? `<h3>Bố cục Bento & Tự động thu gọn</h3><div class="set-card pad"><div class="g2">` +
+        ? `<section class="sp-card"><h3>Bố cục Bento & Tự động thu gọn</h3><div style="padding:8px 18px 12px"><div class="g2">` +
           LY.map(
             (l) =>
               `<div class="lc${S.layout === l[0] ? " on" : ""}" data-l="${l[0]}"><div class="wf" style="grid-template-columns:${WF[l[0]][0]}">${"<i></i>".repeat(WF[l[0]][1])}</div><b>${l[1]}</b><span>${l[2]}</span></div>`
           ).join("") +
           `</div></div>` +
-          `<div class="set-card">` +
-          `<div class="rw"><span class="rw-lbl">Tự động thu gọn</span><span class="rw-acts">` +
-          `<button class="sb${S.autoHideMode === "off" ? " on" : ""}" data-ah="off">Tắt</button>` +
-          `<button class="sb${S.autoHideMode === "mini" ? " on" : ""}" data-ah="mini">Mini</button>` +
-          `<button class="sb${S.autoHideMode === "line" ? " on" : ""}" data-ah="line">Line</button>` +
-          `<button class="sb${S.autoHideMode === "intellihide" ? " on" : ""}" data-ah="intellihide">Thông minh</button>` +
-          `</span></div>` +
+          spRow("👻", "#4cc2ff", "Tự động thu gọn", "", `<div class="sp-seg"><button class="sb${S.autoHideMode === "off" ? " on" : ""}" data-ah="off">Tắt</button><button class="sb${S.autoHideMode === "mini" ? " on" : ""}" data-ah="mini">Mini</button><button class="sb${S.autoHideMode === "line" ? " on" : ""}" data-ah="line">Line</button><button class="sb${S.autoHideMode === "intellihide" ? " on" : ""}" data-ah="intellihide">Thông minh</button></div>`) +
           (S.autoHideMode === "mini" || S.autoHideMode === "line"
-            ? `<div class="rw"><span class="rw-lbl">Thời gian chờ <b class="val-pill" id="l4">${S.autoHideDelay}s</b></span><input type="range" min="2" max="20" value="${S.autoHideDelay}" data-r="autoHideDelay"></div>`
+            ? spRow("⏱️", "#ffb454", "Thời gian chờ", "", `<div class="sp-rg"><b class="val-pill" id="l4">${S.autoHideDelay}s</b><input type="range" min="2" max="20" value="${S.autoHideDelay}" data-r="autoHideDelay"></div>`)
             : "") +
-          `</div>`
+          `</section>`
         : "")
     );
   }
 
   if (activeTab === "vert") {
     return (
-      `<h3>Vị trí Dock Dọc (Trái / Phải)</h3><div class="set-card">` +
-      `<div class="rw"><span class="rw-lbl">Đặt Dock dọc ở cạnh</span><span class="rw-acts">` +
-      `<button class="sb${S.pos === "left" ? " on" : ""}" data-pos="left">Cạnh Trái</button>` +
-      `<button class="sb${S.pos === "right" ? " on" : ""}" data-pos="right">Cạnh Phải</button>` +
-      `</span></div>` +
-      `<div class="rw"><span class="rw-lbl">Chiều rộng thanh dọc <b class="val-pill" id="l7">${S.verticalWidth || 310}px</b></span><input type="range" min="220" max="560" step="10" value="${S.verticalWidth || 310}" data-r="verticalWidth"></div>` +
-      `<div class="rw"><span class="rw-lbl">Độ dài theo chiều dọc</span><span class="rw-acts"><button class="sb${S.widthMode === "compact" ? " on" : ""}" data-wm="compact">78%</button><button class="sb${S.widthMode === "wide" ? " on" : ""}" data-wm="wide">88%</button><button class="sb${S.widthMode === "full" ? " on" : ""}" data-wm="full">Full</button></span></div>` +
-      `</div>` +
-      `<h3>Tùy chỉnh hiển thị thanh dọc</h3><div class="set-card">` +
-      tg("compactControls", "Thu gọn 5 nút điều khiển thành 1 nút (⋯) ở chế độ Mini") +
-      tg("centerApps", "Căn giữa danh sách ứng dụng") +
-      `<div class="rw"><span class="rw-lbl">Kích thước icon <b class="val-pill" id="l1">${S.size}px</b></span><input type="range" min="32" max="60" value="${S.size}" data-r="size"></div>` +
-      `<div class="rw"><span class="rw-lbl">Tùy chỉnh bố cục trực tiếp</span><span class="rw-acts"><button class="sb on" data-ed-go="1">✎ Sửa bố cục</button><button class="sb" data-ed-rst="1">↺ Đặt lại</button></span></div>` +
-      `</div>`
+      `<div class="sp-ph"><span class="sp-ic" style="--c:#2dd4bf">📐</span><div><h1>Dock Dọc</h1><p>Cấu hình thanh Dock cạnh trái / phải</p></div></div>` +
+      `<section class="sp-card"><h3>Vị trí Dock Dọc</h3>` +
+      spRow("📐", "#2dd4bf", "Đặt Dock dọc ở cạnh", "", `<div class="sp-seg"><button class="sb${S.pos === "left" ? " on" : ""}" data-pos="left">Cạnh Trái</button><button class="sb${S.pos === "right" ? " on" : ""}" data-pos="right">Cạnh Phải</button></div>`) +
+      spRow("↔️", "#4cc2ff", "Chiều rộng thanh dọc", "", `<div class="sp-rg"><b class="val-pill" id="l7">${S.verticalWidth || 310}px</b><input type="range" min="220" max="560" step="10" value="${S.verticalWidth || 310}" data-r="verticalWidth"></div>`) +
+      spRow("↕️", "#b794ff", "Độ dài theo chiều dọc", "", `<div class="sp-seg"><button class="sb${S.widthMode === "compact" ? " on" : ""}" data-wm="compact">78%</button><button class="sb${S.widthMode === "wide" ? " on" : ""}" data-wm="wide">88%</button><button class="sb${S.widthMode === "full" ? " on" : ""}" data-wm="full">Full</button></div>`) +
+      spTg("compactControls", "⋯", "#ffb454", "Thu gọn 5 nút điều khiển thành 1 nút (⋯)") +
+      spTg("centerApps", "↔️", "#4ade80", "Căn giữa danh sách ứng dụng") +
+      spRow("🔳", "#4cc2ff", "Kích thước icon", "", `<div class="sp-rg"><b class="val-pill" id="l1">${S.size}px</b><input type="range" min="32" max="60" value="${S.size}" data-r="size"></div>`) +
+      spRow("✎", "#ffb454", "Tùy chỉnh bố cục trực tiếp", "", `<div class="rw-acts"><button class="sb on" data-ed-go="1">✎ Sửa bố cục</button><button class="sb" data-ed-rst="1">↺ Đặt lại</button></div>`) +
+      `</section>`
     );
   }
 
   if (activeTab === "system") {
+    const modelsList = geminiModels.length ? geminiModels : S.geminiModelsList || [];
     return (
-      `<h3>Thanh Taskbar Windows</h3><div class="set-card">` +
-      tg("pinnedBar", "📌 Ghim cố định sát cạnh màn hình (app tự chừa chỗ cho Dock)") +
-      tg("hideTaskbarOnly", "Tạm ẩn thanh Taskbar Windows gốc") +
-      tg("replaceTaskbar", "Thay thế hoàn toàn (ẩn Taskbar + giữ chỗ AppBar)") +
-      tg("autoHideFullscreen", "Tự động ẩn dock khi chơi game / xem phim toàn màn hình") +
-      (S.autoHideMode !== "off"
-        ? tg("autoHideOnSwitch", "Tự thu gọn / ẩn dock khi chuyển App, Tab hoặc Alt+Tab")
-        : `<div class="rw"><span class="rw-lbl">Tự thu gọn khi chuyển App / Alt+Tab</span><span class="th">Cần bật Tự động thu gọn</span></div>`) +
-      `<div class="rw"><span class="rw-lbl">Phím cứu hộ: <b>Ctrl+Alt+Shift+T</b></span><button class="sb" data-rtb="1">Khôi phục Taskbar</button></div>` +
-      `</div>` +
-      `<h3>⚡ Chế độ 1-Click & Tiện ích nhanh</h3><div class="set-card">` +
-      `<div class="rw"><span class="rw-lbl">Chuyển nhanh Profile (<b>Alt+G</b> · Tự động khi vào game)</span><span class="rw-acts">` +
-      `<button class="sb${(S.activeProfile || "work") === "work" ? " on" : ""}" data-prof="work">💼 Làm việc</button>` +
-      `<button class="sb${S.activeProfile === "game" ? " on" : ""}" data-prof="game">🎮 Chơi game</button>` +
-      `</span></div>` +
-      `<div class="rw"><span class="rw-lbl">🖥️ Biểu tượng ngoài Desktop (<b>Alt+D</b>)</span><button class="sb${!desktopIconsOn ? " on" : ""}" data-desk-ico="1">${desktopIconsOn ? "🙈 Ẩn icon Desktop" : "👁️ Hiện lại icon Desktop"}</button></div>` +
-      `<div class="rw"><span class="rw-lbl">📸 Chụp màn hình kiểu Lightshot (<b>Alt+S</b>)</span><button class="sb" data-snip="1">Chụp ngay</button></div>` +
-      `<div class="rw"><span class="rw-lbl">🎨 Chấm mã màu màn hình (<b>Alt+P</b>)</span><button class="sb" data-pick="1">Chấm màu</button></div>` +
-      `<div class="rw"><span class="rw-lbl">Tìm nhanh / Dịch / Chat AI (<b>Alt+Space</b>)</span><button class="sb" data-ln="1">Mở thử</button></div>` +
-      `</div>` +
-      `<h3>🤖 Gemini AI trong Alt+Space (Hỏi đáp & Dịch nhanh)</h3><div class="set-card pad">` +
-      `<div class="rw" style="padding:0 0 8px"><span class="rw-lbl">Gemini API Key</span><span class="rw-acts" style="gap:6px">` +
-      `<input id="gem-key" type="${showGeminiKey ? "text" : "password"}" placeholder="Dán API Key (AIzaSy…)" value="${esc(geminiKeyDraft ?? S.geminiApiKey ?? "")}" style="width:195px;padding:5px 8px;border-radius:7px;background:var(--ov);color:var(--sf);border:1px solid var(--ov2);font:12px monospace" />` +
-      `<button class="sb" data-gem-eye="1" title="Hiện/Ẩn Key">${showGeminiKey ? "🙈" : "👁️"}</button>` +
-      `<button class="sb" data-gem-fetch="1"${geminiLoadingModels ? " disabled" : ""} title="Lấy danh sách model khả dụng từ Google">${geminiLoadingModels ? "⏳" : "🔄 Tải model"}</button>` +
-      `</span></div>` +
-      `<div style="margin-bottom:8px">` +
-      `<div style="display:flex;align-items:center;justify-content:space-between;font-size:11.5px;opacity:.82;margin-bottom:6px"><span>Model đang chọn: <b>${esc(S.geminiModel || "Chưa chọn")}</b></span><span class="th">${(geminiModels.length || S.geminiModelsList?.length || 0) > 0 ? `${geminiModels.length || S.geminiModelsList?.length} model khả dụng` : "Dán Key rồi bấm 🔄 Tải model"}</span></div>` +
-      `<div style="display:flex;flex-wrap:wrap;gap:5px;max-height:94px;overflow:auto;padding:2px 0">` +
-      ((geminiModels.length ? geminiModels : S.geminiModelsList || []).length > 0
-        ? (geminiModels.length ? geminiModels : S.geminiModelsList || [])
+      `<div class="sp-ph"><span class="sp-ic" style="--c:#ffb454">🖥️</span><div><h1>Game & Hệ thống</h1><p>Taskbar, tiện ích nhanh, Gemini AI, khởi động, cập nhật & sao lưu</p></div></div>` +
+      `<div class="sp-g2"><section class="sp-card"><h3>Thanh Taskbar Windows</h3>` +
+      spTg("pinnedBar", "📌", "#ffb454", "Ghim cố định sát cạnh", "App tự chừa chỗ cho Dock") +
+      spTg("hideTaskbarOnly", "🙈", "#b794ff", "Tạm ẩn Taskbar gốc") +
+      spTg("replaceTaskbar", "🖥️", "#4cc2ff", "Thay thế hoàn toàn", "Ẩn Taskbar + giữ chỗ AppBar") +
+      spTg("autoHideFullscreen", "🎮", "#4ade80", "Tự ẩn dock khi chơi game / xem phim") +
+      spRow("🛡️", "#ff7070", "Phím cứu hộ", `<kbd>Ctrl+Alt+Shift+T</kbd>`, `<button class="sb" data-rtb="1">↻ Khôi phục Taskbar</button>`) +
+      `</section>` +
+      `<section class="sp-card"><h3>1-Click & tiện ích nhanh</h3><div class="sp-qts">` +
+      `<div class="sp-qt w"><div class="sp-qh"><span class="sp-ic" style="--c:#ffb454">⚡</span><kbd>Alt+G</kbd></div><b>Chuyển nhanh Profile</b><small>Tự động đổi khi vào game</small><div class="sp-qb"><div class="sp-seg"><button class="sb${(S.activeProfile || "work") === "work" ? " on" : ""}" data-prof="work">💼 Làm việc</button><button class="sb${S.activeProfile === "game" ? " on" : ""}" data-prof="game">🎮 Chơi game</button></div></div></div>` +
+      `<div class="sp-qt"><div class="sp-qh"><span class="sp-ic" style="--c:#4cc2ff">🖥️</span><kbd>Alt+D</kbd></div><b>Icon ngoài Desktop</b><div class="sp-qb"><button class="sb${!desktopIconsOn ? " on" : ""}" data-desk-ico="1">${desktopIconsOn ? "🙈 Ẩn icon" : "👁️ Hiện lại"}</button></div></div>` +
+      `<div class="sp-qt"><div class="sp-qh"><span class="sp-ic" style="--c:#2dd4bf">📸</span><kbd>Alt+S</kbd></div><b>Chụp màn hình</b><small>Kiểu Lightshot</small><div class="sp-qb"><button class="sb" data-snip="1">Chụp ngay</button></div></div>` +
+      `<div class="sp-qt"><div class="sp-qh"><span class="sp-ic" style="--c:#ff7ab6">🎨</span><kbd>Alt+P</kbd></div><b>Chấm mã màu</b><small>Lấy màu bất kỳ</small><div class="sp-qb"><button class="sb" data-pick="1">Chấm màu</button></div></div>` +
+      `<div class="sp-qt"><div class="sp-qh"><span class="sp-ic" style="--c:#b794ff">🔍</span><kbd>Alt+Space</kbd></div><b>Tìm / Dịch / Chat AI</b><div class="sp-qb"><button class="sb" data-ln="1">Mở thử</button></div></div>` +
+      `</div></section></div>` +
+      `<section class="sp-card"><h3>🤖 Gemini AI trong Alt+Space (Hỏi đáp & Dịch nhanh)</h3>` +
+      spRow(
+        "🔑",
+        "#ffb454",
+        "Gemini API Key",
+        "Dùng cho hỏi đáp và dịch nhanh",
+        `<div class="rw-acts" style="gap:6px">` +
+          `<input id="gem-key" class="sp-in" style="width:210px;font-family:monospace" type="${showGeminiKey ? "text" : "password"}" placeholder="Dán API Key (AIzaSy…)" value="${esc(geminiKeyDraft ?? S.geminiApiKey ?? "")}" />` +
+          `<button class="sb" data-gem-eye="1" title="Hiện/Ẩn Key">${showGeminiKey ? "🙈" : "👁️"}</button>` +
+          `<button class="sb" data-gem-fetch="1"${geminiLoadingModels ? " disabled" : ""}>${geminiLoadingModels ? "⏳" : "🔄 Tải model"}</button>` +
+          `</div>`
+      ) +
+      `<div style="display:flex;justify-content:space-between;padding:4px 18px 0;font-size:12px;color:#8b95a7"><span>Model đang chọn: <b style="color:#8fd8ff">${esc(S.geminiModel || "Chưa chọn")}</b></span><span>${modelsList.length > 0 ? `${modelsList.length} model khả dụng` : "Dán Key rồi bấm 🔄 Tải model"}</span></div>` +
+      `<div class="sp-chipbox">` +
+      (modelsList.length > 0
+        ? modelsList
             .map(
               (m) =>
-                `<button type="button" class="sb${S.geminiModel === m ? " on" : ""}" data-gem-mdl="${esc(m)}" style="font-size:11px;padding:4px 9px">${esc(m)}</button>`
+                `<button type="button" class="sb${S.geminiModel === m ? " on" : ""}" data-gem-mdl="${esc(m)}" style="font-size:11.5px;padding:4px 10px">${esc(m)}</button>`
             )
             .join("")
-        : `<span class="th" style="font-size:11px">Chưa tải danh sách model — dán API Key vào ô trên để tự động quét các model tài khoản bạn dùng được.</span>`) +
-      `</div></div>` +
-      `<div style="font-size:11.5px;opacity:.78;margin-bottom:5px">Ràng buộc hệ thống (ép trả lời tiếng Việt):</div>` +
-      `<textarea id="gem-sys" rows="2" style="width:100%;resize:vertical;border-radius:8px;padding:6px 8px;background:var(--ov);color:var(--sf);border:1px solid var(--ov2);font:11.5px/1.4 inherit">${esc(geminiSysDraft ?? S.geminiSystemPrompt ?? "Bạn là trợ lý AI trong antiSky Dock. LUÔN trả lời bằng tiếng Việt tự nhiên, ngắn gọn, súc tích và đi thẳng vào trọng tâm.")}</textarea>` +
-      `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:8px"><span class="th">Gõ <b>? câu hỏi</b> hoặc bấm nút <b>🤖 Chat AI</b> trong Alt+Space</span><span class="rw-acts"><button class="sb" data-gem-test="1"${geminiTesting ? " disabled" : ""}>${geminiTesting ? "⏳ Đang test…" : "🔌 Kiểm tra API"}</button><button class="sb on" data-gem-save="1">💾 Lưu Gemini</button></span></div>` +
+        : `<span class="th" style="font-size:11.5px">Chưa tải danh sách model — dán API Key để tự động quét model dùng được.</span>`) +
+      `</div>` +
+      `<div style="padding:2px 18px 0;font-size:12px;color:#8b95a7">Ràng buộc hệ thống (ép trả lời tiếng Việt)</div>` +
+      `<textarea id="gem-sys" class="sp-in sp-ta" rows="2">${esc(geminiSysDraft ?? S.geminiSystemPrompt ?? "Bạn là trợ lý AI trong antiSky Dock. LUÔN trả lời bằng tiếng Việt tự nhiên, ngắn gọn, súc tích và đi thẳng vào trọng tâm.")}</textarea>` +
+      `<div class="sp-acts" style="justify-content:space-between;align-items:center"><span class="th" style="font-size:11.5px">Gõ <b>? câu hỏi</b> hoặc bấm <b>🤖 Chat AI</b> trong Alt+Space</span><div class="rw-acts"><button class="sb" data-gem-test="1"${geminiTesting ? " disabled" : ""}>${geminiTesting ? "⏳ Đang test…" : "🔌 Kiểm tra API"}</button><button class="sb on" data-gem-save="1">💾 Lưu Gemini</button></div></div>` +
       (geminiTestMsg
-        ? `<div style="margin-top:8px;padding:7px 10px;border-radius:8px;font-size:11.5px;line-height:1.45;background:${geminiTestOk ? "rgba(34,197,94,0.14)" : "rgba(239,68,68,0.14)"};border:1px solid ${geminiTestOk ? "rgba(34,197,94,0.35)" : "rgba(239,68,68,0.35)"};color:${geminiTestOk ? "#86efac" : "#fca5a5"}">${esc(geminiTestMsg)}</div>`
+        ? `<div style="margin:0 18px 12px;padding:8px 12px;border-radius:10px;font-size:12px;background:${geminiTestOk ? "rgba(34,197,94,0.14)" : "rgba(239,68,68,0.14)"};border:1px solid ${geminiTestOk ? "rgba(34,197,94,0.35)" : "rgba(239,68,68,0.35)"};color:${geminiTestOk ? "#86efac" : "#fca5a5"}">${esc(geminiTestMsg)}</div>`
         : "") +
-      `</div>` +
-      `<h3>Màn hình & Khởi động</h3><div class="set-card">` +
-      (monitors.length > 0
-        ? `<div class="rw"><span class="rw-lbl">Màn hình hiển thị</span><span class="rw-acts">${monitors
-            .map(
-              (m) =>
-                `<button class="sb${S.monitorIndex === m.index ? " on" : ""}" data-mon="${m.index}">${m.isPrimary ? `Màn ${m.index + 1} (Chính)` : `Màn ${m.index + 1}`}</button>`
-            )
-            .join("")}</span></div>`
-        : `<div class="rw"><span class="rw-lbl">Màn hình hiển thị</span><span class="th">Màn chính</span></div>`) +
-      `<div class="rw"><span class="rw-lbl">Khởi động cùng Windows</span><button type="button" class="tgl${autostartOn ? " on" : ""}" data-as="1" role="switch" aria-checked="${autostartOn}"><i></i></button></div>` +
-      `<div class="rw"><span class="rw-lbl">🛡️ Chạy với quyền Quản trị viên (Admin) ${runningAsAdmin ? '<b class="val-pill">Đang chạy Admin</b>' : '<b class="val-pill">Quyền thường</b>'}</span>` +
-      (runningAsAdmin
-        ? `<span class="th">Đã có quyền Admin</span>`
-        : `<button class="sb on" data-admin="1">Khởi động lại quyền Admin</button>`) +
-      `</div>` +
-      tg("ecoMode", "🍃 Chế độ Hiệu năng / Tập trung (giảm tần suất quét nền)") +
-      `<div class="rw"><span class="rw-lbl">⚡ Chế độ Tối ưu Máy Yếu (tắt sóng WASAPI, hạ FPS hiệu ứng, tiết kiệm RAM/GPU)</span><button type="button" class="tgl${S.lowEndMode ? " on" : ""}" data-lowend="1" role="switch" aria-checked="${Boolean(S.lowEndMode)}"><i></i></button></div>` +
-      `</div>` +
-      `<h3>Cập nhật phần mềm (GitHub Releases)</h3><div class="set-card">` +
-      tg("autoCheckUpdate", "Tự động kiểm tra bản mới khi mở Dock") +
-      `<div class="rw"><span class="rw-lbl">Phiên bản: <b>v${esc(updateResult?.currentVersion || "2.0.2")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-Dock-Pro-v2")}</span></span>` +
-      `<span class="rw-acts"><button class="sb${updateChecking ? "" : " on"}" data-upd-chk="1"${updateChecking ? " disabled" : ""}>${updateChecking ? "⏳ Đang kiểm tra…" : "🔍 Kiểm tra"}</button></span></div>` +
-      (updateError
-        ? `<div class="rw"><span style="color:#ff8f8f">${esc(updateError)}</span></div>`
+      `</section>` +
+      `<section class="sp-card sp-two"><h3>Màn hình & Khởi động</h3>` +
+      spRow(
+        "🖥️",
+        "#4cc2ff",
+        "Màn hình hiển thị",
+        "",
+        monitors.length > 0
+          ? `<div class="sp-seg">${monitors.map((m) => `<button class="sb${S.monitorIndex === m.index ? " on" : ""}" data-mon="${m.index}">${m.isPrimary ? `Màn ${m.index + 1} (Chính)` : `Màn ${m.index + 1}`}</button>`).join("")}</div>`
+          : `<span class="th">Màn chính</span>`
+      ) +
+      spRow("⚡", "#4ade80", "Khởi động cùng Windows", "", `<button type="button" class="tgl${autostartOn ? " on" : ""}" data-as="1" role="switch" aria-checked="${autostartOn}"><i></i></button>`) +
+      spRow(
+        "🛡️",
+        "#ffb454",
+        "Chạy với quyền Quản trị (Admin)",
+        runningAsAdmin ? "Đang chạy quyền Admin" : "Hiện đang chạy quyền thường",
+        runningAsAdmin ? `<span class="val-pill">Admin</span>` : `<button class="sb wn" data-admin="1">Khởi động lại Admin</button>`
+      ) +
+      spTg("ecoMode", "🍃", "#ff7ab6", "Chế độ Hiệu năng / Tập trung", "Giảm tần suất quét nền") +
+      spRow(
+        "⚡",
+        "#ff7070",
+        "Chế độ Tối ưu máy yếu",
+        "Tắt WASAPI, hạ FPS hiệu ứng, tiết kiệm RAM/GPU",
+        `<button type="button" class="tgl${S.lowEndMode ? " on" : ""}" data-lowend="1" role="switch" aria-checked="${Boolean(S.lowEndMode)}"><i></i></button>`
+      ) +
+      `</section>` +
+      `<h3 class="sp-sec">Cập nhật, sao lưu & chẩn đoán</h3><div class="sp-acds">` +
+      `<div class="sp-acd"><span class="sp-ic" style="--c:#2dd4bf">🔄</span><div><b>Cập nhật phần mềm</b><small>v${esc(updateResult?.currentVersion || "2.0.3")} · ${esc(S.githubRepo || "antisky-stack/AntiSky-Dock-Pro-v2")}</small></div>` +
+      (updateError ? `<small style="color:#ff8f8f">${esc(updateError)}</small>` : "") +
+      (updateResult ? `<small style="color:#8fd8ff">${updateResult.hasUpdate ? "🎉 " : "✅ "}${esc(updateResult.message)}</small>` : "") +
+      `<div class="sp-ab"><button class="sb${updateChecking ? "" : " on"}" data-upd-chk="1"${updateChecking ? " disabled" : ""}>${updateChecking ? "⏳ Đang kiểm tra…" : "🔍 Kiểm tra"}</button>` +
+      (updateResult?.hasUpdate && updateResult.downloadUrl && updateResult.assetName
+        ? `<button class="sb on" data-upd-go="1"${updateInstalling ? " disabled" : ""}>${updateInstalling ? esc(updateProgressText) : "⬇️ Cập nhật"}</button>`
         : "") +
-      (updateResult
-        ? `<div class="rw"><span class="rw-lbl">${updateResult.hasUpdate ? "🎉 " : "✅ "}<b>${esc(updateResult.message)}</b></span>` +
-          `<span class="rw-acts">` +
-          (updateResult.hasUpdate && updateResult.downloadUrl && updateResult.assetName
-            ? `<button class="sb on" data-upd-go="1"${updateInstalling ? " disabled" : ""}>${updateInstalling ? esc(updateProgressText) : "⬇️ Cập nhật"}</button>`
-            : "") +
-          `<button class="sb" data-upd-open="1">🌐 Release</button></span></div>` +
-          (updateResult.hasUpdate && updateResult.notes
-            ? `<div class="rw" style="white-space:pre-wrap;font-size:11px;opacity:.82;line-height:1.45">${esc(updateResult.notes)}</div>`
-            : "")
-        : "") +
-      `</div>` +
-      `<h3>Sao lưu, Chẩn đoán & Thông báo</h3><div class="set-card">` +
-      `<div class="rw"><span class="rw-lbl">Sao lưu & khôi phục cấu hình (JSON)</span><span class="rw-acts"><button class="sb" data-exp="1">Xuất file</button><button class="sb" data-imp="1">Nhập file</button></span></div>` +
-      `<div class="rw"><span class="rw-lbl">Nhật ký lỗi & đặt lại an toàn</span><span class="rw-acts"><button class="sb" data-logs="1">📂 Log</button><button class="sb" data-sreset="1">🛡️ Reset</button></span></div>` +
-      `<div class="rw"><span class="rw-lbl">Kiểm tra hệ thống thông báo</span><button class="sb" data-nt="1">Gửi thử</button></div>` +
+      `<button class="sb" data-upd-open="1">🌐 Release</button></div></div>` +
+      `<div class="sp-acd"><span class="sp-ic" style="--c:#b794ff">💾</span><div><b>Sao lưu cấu hình</b><small>Xuất / nhập toàn bộ cài đặt (JSON)</small></div><div class="sp-ab"><button class="sb" data-exp="1">📤 Xuất file</button><button class="sb" data-imp="1">📥 Nhập file</button></div></div>` +
+      `<div class="sp-acd"><span class="sp-ic" style="--c:#ffb454">📂</span><div><b>Nhật ký & đặt lại</b><small>Xem log lỗi hoặc đặt lại an toàn</small></div><div class="sp-ab"><button class="sb" data-logs="1">📂 Log</button><button class="sb" data-sreset="1">🛡️ Reset</button></div></div>` +
+      `<div class="sp-acd"><span class="sp-ic" style="--c:#ff7ab6">🔔</span><div><b>Kiểm tra thông báo</b><small>Gửi thử một thông báo lên Dynamic Island</small></div><div class="sp-ab"><button class="sb" data-nt="1">🔔 Gửi thử</button></div></div>` +
       `</div>`
     );
   }
@@ -572,31 +650,26 @@ function renderTabBody(): string {
 
   if (activeTab === "shortcuts") {
     return (
-      `<h3>Thêm phím Macro mới</h3>` +
-      `<div class="sc-form">` +
-      `<input id="m-name" placeholder="Tên nút (vd: Máy tính, GitHub…)" />` +
-      `<input id="m-key" placeholder="Phím tắt (vd: Alt+1, để trống nếu chỉ bấm)" />` +
-      `<div class="mtype-group full">` +
+      `<div class="sp-ph"><span class="sp-ic" style="--c:#ff7ab6">⌨️</span><div><h1>Phím tắt</h1><p>Phím tắt toàn cục và macro gắn lên Dock</p></div></div>` +
+      `<section class="sp-card"><h3>Thêm phím Macro mới</h3>` +
+      `<div class="sp-frm"><input id="m-name" class="sp-in" placeholder="Tên nút (vd: Máy tính, GitHub…)" /><input id="m-key" class="sp-in" placeholder="Phím tắt (vd: Alt+1)" /></div>` +
+      `<div class="sp-frm"><div class="sp-seg">` +
       `<button type="button" class="sb${macroTypeSelected === "app" ? " on" : ""}" data-mtype="app">Mở App / Lệnh</button>` +
       `<button type="button" class="sb${macroTypeSelected === "url" ? " on" : ""}" data-mtype="url">Mở Web URL</button>` +
       `<button type="button" class="sb${macroTypeSelected === "keys" ? " on" : ""}" data-mtype="keys">Tổ hợp phím</button>` +
-      `</div>` +
-      `<input id="m-val" class="full" placeholder="Giá trị (vd: calc.exe / https://… / Win+D)" />` +
-      `<button class="sb on full" data-add-macro="1">+ Thêm phím Macro lên Dock</button>` +
-      `</div>` +
-      `<h3>Danh sách phím tắt & Macro</h3>` +
-      `<div class="sc-list">` +
+      `</div><input id="m-val" class="sp-in" placeholder="Giá trị (vd: calc.exe / https://… / Win+D)" /><button class="sb on" data-add-macro="1">＋ Thêm</button></div>` +
+      `</section>` +
+      `<h3 class="sp-sec">Danh sách phím tắt & Macro</h3><div class="sp-mcs">` +
       SC_LIST.map((s, i) => {
         const sub = s.macroType
-          ? `Macro (${s.macroType}): ${s.macroValue || ""} · ${s.combo || "—"}`
-          : `Phím tắt: ${s.combo || "—"}`;
+          ? `${s.macroValue || ""} ${s.combo ? `· <kbd>${esc(s.combo)}</kbd>` : ""}`
+          : `<kbd>${esc(s.combo || "—")}</kbd>`;
         return (
-          `<div class="sc-row">` +
-          `<div class="sc-meta"><b>${esc(s.label)}</b><span>${esc(sub)}</span></div>` +
-          `<div class="sc-acts">` +
+          `<div class="sp-mc">` +
+          `<div class="sp-rt"><b>${esc(s.label)}</b><small>${sub}</small></div>` +
           `<button class="sb${!s.hidden ? " on" : ""}" data-sc-vis="${i}">${!s.hidden ? "Hiện" : "Ẩn"}</button>` +
           `<button class="sb" data-sc-del="${i}" title="Xóa phím tắt">×</button>` +
-          `</div></div>`
+          `</div>`
         );
       }).join("") +
       `</div>`
@@ -605,43 +678,46 @@ function renderTabBody(): string {
 
   const folders = S.appFolders || [];
   return (
-    `<h3>📁 Thư mục ứng dụng (App Stacks) trên Dock</h3>` +
-    `<div class="set-card pad">` +
-    `<div class="fld-create-row">` +
-    `<input type="text" class="fld-name-input" id="fld-name" placeholder="Tên thư mục mới (vd: Dev, Office, Game…)" value="${esc(folderDraftName)}" autocomplete="off" spellcheck="false" />` +
-    `<label class="sb" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap;flex:none;padding:5px 8px" title="Bật để hiện tên app trong nhóm (tắt cho nhóm Game chỉ hiện icon)"><input type="checkbox" id="fld-new-names" checked style="accent-color:var(--ac);margin:0" />Hiện tên</label>` +
-    `<button type="button" class="sb on" id="btn-fld-add" data-fld-add="1" style="flex:none;white-space:nowrap">＋ Tạo thư mục</button>` +
+    `<div class="sp-ph"><span class="sp-ic" style="--c:#4ade80">📦</span><div><h1>Ứng dụng</h1><p>Ghim ứng dụng, game, thư mục Desktop và gom nhóm App Stacks lên Dock</p></div></div>` +
+    `<div class="sp-g2">` +
+    `<section class="sp-card"><h3>📁 Thư mục ứng dụng (App Stacks)</h3>` +
+    `<div class="sp-frm">` +
+    `<input type="text" class="sp-in" id="fld-name" placeholder="Tên thư mục mới (vd: Dev, Office, Game…)" value="${esc(folderDraftName)}" autocomplete="off" spellcheck="false" />` +
+    `<button type="button" class="sb on" id="btn-fld-add" data-fld-add="1">＋ Tạo nhóm</button>` +
     `</div>` +
     (folders.length > 0
-      ? `<div class="sn" style="gap:6px;flex-wrap:wrap;display:flex">` +
-        folders
-          .map(
-            (f) =>
-              `<button class="sb${activeFolderId === f.id ? " on" : ""}" data-fld-sel="${esc(f.id)}">📁 ${esc(f.name)} (${f.apps.length})</button>` +
-              `<button class="sb${f.showNames !== false ? " on" : ""}" data-fld-names="${esc(f.id)}" title="Bật/tắt hiển thị tên ứng dụng trong nhóm này">${f.showNames !== false ? "🏷️ Tên" : "🙈 Ẩn tên"}</button>` +
-              `<button class="sb" data-fld-del="${esc(f.id)}" title="Xóa thư mục">×</button>`
-          )
-          .join("") +
-        `</div>` +
-        (activeFolderId
-          ? `<div class="th" style="margin-top:6px">Đang chọn thư mục — bấm vào bất kỳ ứng dụng nào bên dưới để <b>thêm vào thư mục</b> (bấm lại tên thư mục để bỏ chọn).</div>`
-          : "")
-      : `<div class="th">Tạo thư mục để gom nhiều app vào 1 icon lưới 2×2 gọn gàng trên Dock.</div>`) +
+      ? folders
+          .map((f) => {
+            const thumbs = f.apps
+              .slice(0, 4)
+              .map((a) => (a.iconDataUrl ? `<img src="${a.iconDataUrl}" alt="" />` : `<span>📦</span>`))
+              .join("");
+            return (
+              `<div class="sp-stk${activeFolderId === f.id ? " sel" : ""}">` +
+              `<div class="sp-fold" data-fld-sel="${esc(f.id)}" title="Bấm để chọn thư mục này rồi thêm app bên dưới">${thumbs || "📁"}</div>` +
+              `<div class="sp-rt" data-fld-sel="${esc(f.id)}" style="cursor:pointer"><b>${esc(f.name)}</b><small>${f.apps.length} ứng dụng${activeFolderId === f.id ? " · Đang chọn để thêm app" : ""}</small></div>` +
+              `<button type="button" class="sb${f.showNames !== false ? " on" : ""}" data-fld-names="${esc(f.id)}" title="Bật/tắt hiển thị tên app trong nhóm này">${f.showNames !== false ? "🏷️ Hiện tên" : "🙈 Ẩn tên"}</button>` +
+              `<button type="button" class="sb" data-fld-del="${esc(f.id)}" title="Xóa thư mục">×</button>` +
+              `</div>`
+            );
+          })
+          .join("")
+      : `<div class="sp-row"><span class="th">Tạo thư mục để gom nhiều game / app vào 1 icon lưới 2×2 gọn gàng trên Dock.</span></div>`) +
+    `</section>` +
+    `<section class="sp-card"><h3>${activeFolderId ? "➕ Thêm ứng dụng / game vào nhóm đang chọn" : "📌 Ghim ứng dụng, game & thư mục"}</h3>` +
+    `<div class="sp-frm">` +
+    `<input id="custom-path-inp" class="sp-in" placeholder="Dán đường dẫn .exe / game / thư mục bất kỳ…" />` +
+    `<button type="button" class="sb on" data-add-custom-path="1">${activeFolderId ? "➕ Thêm" : "📌 Ghim"}</button>` +
     `</div>` +
-    `<h3>${activeFolderId ? "Chọn ứng dụng / game / thư mục Desktop thêm vào nhóm" : "Ghim ứng dụng, Game & Thư mục Desktop"}</h3>` +
-    `<div class="set-card pad">` +
-    `<div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap">` +
-    `<input id="custom-path-inp" placeholder="Dán đường dẫn .exe / game / thư mục bất kỳ (vd: D:\\Games\\Game.exe)…" style="flex:1;min-width:180px;padding:6px 9px;border-radius:8px;background:var(--ov);color:var(--sf);border:1px solid var(--ov2);font:12px inherit" />` +
-    `<button type="button" class="sb on" data-add-custom-path="1">${activeFolderId ? "➕ Thêm vào nhóm" : "📌 Ghim lên Dock"}</button>` +
+    `<div class="sp-frm">` +
+    `<input class="sp-in" id="ap-q" placeholder="Tìm ứng dụng, game hoặc thư mục Desktop… (Ctrl+F)" value="${esc(appQuery)}" autocomplete="off" />` +
     `<button type="button" class="sb" data-apps-rescan="1" title="Quét lại Start Menu & Desktop">🔄 Quét lại</button>` +
+    `<span class="val-pill" id="ap-cnt"></span>` +
+    `<button type="button" class="sb" id="ap-clr" data-ap-clr="1" title="Xóa từ khóa" style="display:${appQuery ? "inline-flex" : "none"}">×</button>` +
+    `</div></section>` +
     `</div>` +
-    `<div class="ap-search-wrap">` +
-    `<input class="ap-search" id="ap-q" placeholder="Tìm ứng dụng, game hoặc thư mục Desktop… (Ctrl+F)" value="${esc(appQuery)}" autocomplete="off" />` +
-    `<span class="ap-count" id="ap-cnt"></span>` +
-    `<button type="button" class="ap-clr" id="ap-clr" data-ap-clr="1" title="Xóa từ khóa" style="display:${appQuery ? "grid" : "none"}">×</button>` +
-    `</div>` +
-    `<div class="ap-grid" id="ap-grid" style="max-height: 330px"></div>` +
-    `</div>`
+    `<h3 class="sp-sec">${activeFolderId ? "Bấm vào ứng dụng bên dưới để thêm vào nhóm đang chọn" : "Ứng dụng & Game đã quét (đã ẩn công cụ hệ thống thừa)"}</h3>` +
+    `<div class="ap-grid" id="ap-grid"></div>`
   );
 }
 
@@ -656,16 +732,20 @@ function drawS(resetScroll = false): void {
   const prevScroll = resetScroll ? 0 : (cd.querySelector<HTMLElement>(".set-body")?.scrollTop ?? 0);
   cd.innerHTML =
     `<div class="set-head" id="drag-head">` +
-    `<div class="set-title"><i></i><span>Cài đặt antiSky Dock</span></div>` +
+    `<span class="sp-logo"><svg viewBox="0 0 24 24"><path d="M3 15h18v4H3zM7 9h10v3H7z"/></svg></span>` +
+    `<strong>Cài đặt antiSky Dock</strong><span class="sp-bdg">PRO</span>` +
+    `<span class="sp-ver">v${esc(updateResult?.currentVersion || "2.0.3")}</span>` +
     `<button class="set-x" data-x="1" title="Đóng"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` +
     `</div>` +
     `<div class="set-main">` +
     `<aside class="set-nav">` +
-    visibleTabs.map(
-      ([id, ico, label]) =>
-        `<button class="set-tab${activeTab === id ? " on" : ""}" data-tab="${id}">${ico}<span>${label}</span></button>`
-    ).join("") +
-    `<div class="set-ver">v${esc(updateResult?.currentVersion || "2.0.2")}</div>` +
+    visibleTabs
+      .map(
+        ([id, ico, label]) =>
+          `<button class="set-tab${activeTab === id ? " on" : ""}" data-tab="${id}"><span class="sp-ic" style="--c:${TAB_COLORS[id]}">${ico}</span><span>${label}</span></button>`
+      )
+      .join("") +
+    `<div class="sp-ft">ⓘ Thay đổi được lưu tự động</div>` +
     `</aside>` +
     `<div class="set-body">${renderTabBody()}</div>` +
     `</div>`;

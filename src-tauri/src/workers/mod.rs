@@ -59,18 +59,55 @@ pub fn merge_running_and_pinned() -> Vec<DockAppEntry> {
     let mut consumed_running = HashSet::<String>::new();
 
     // 1. Pinned apps ALWAYS stay in their exact pinned order (running or not).
-    //    Switching focus to a pinned app highlights it in-place without moving it!
+    //    Resolve `.lnk` targets AND normalize names so pinned shortcuts (e.g. Microsoft Edge.lnk,
+    //    Discord.lnk) ALWAYS merge cleanly with their running `.exe` instead of duplicating!
     for p in &pinned {
         let key = p.id.to_ascii_lowercase();
+        let resolved_target = win::windows_tracker::resolve_shortcut_target_path(&p.path);
+        let target_exe_name = resolved_target
+            .as_deref()
+            .or(Some(p.path.as_str()))
+            .and_then(|s| std::path::Path::new(s).file_name().and_then(|f| f.to_str()))
+            .map(|s| s.to_ascii_lowercase())
+            .filter(|s| s.ends_with(".exe") && s != "update.exe" && s != "launcher.exe");
+        let p_name_norm = p.name.trim().to_ascii_lowercase();
+
         let matched_key = if run_by_id.contains_key(&key) {
             Some(key.clone())
         } else {
             run_by_id
                 .iter()
                 .find(|(rk, r)| {
-                    !consumed_running.contains(*rk)
-                        && (r.path.eq_ignore_ascii_case(&p.path)
-                            || r.name.eq_ignore_ascii_case(&p.name))
+                    if consumed_running.contains(*rk) {
+                        return false;
+                    }
+                    if r.path.eq_ignore_ascii_case(&p.path) {
+                        return true;
+                    }
+                    if let Some(ref tgt) = resolved_target {
+                        if r.path.eq_ignore_ascii_case(tgt) {
+                            return true;
+                        }
+                    }
+                    if let Some(ref want_exe) = target_exe_name {
+                        let r_exe = std::path::Path::new(&r.path)
+                            .file_name()
+                            .and_then(|f| f.to_str())
+                            .map(|s| s.to_ascii_lowercase());
+                        if r_exe.as_deref() == Some(want_exe.as_str()) {
+                            return true;
+                        }
+                    }
+                    let r_name_norm = r.name.trim().to_ascii_lowercase();
+                    if !p_name_norm.is_empty() && !r_name_norm.is_empty() {
+                        if r_name_norm == p_name_norm
+                            || p_name_norm.ends_with(&format!(" {r_name_norm}"))
+                            || r_name_norm.ends_with(&format!(" {p_name_norm}"))
+                        {
+                            return true;
+                        }
+                    }
+                    false
                 })
                 .map(|(rk, _)| rk.clone())
         };

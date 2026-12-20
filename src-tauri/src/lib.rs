@@ -392,6 +392,7 @@ pub fn run() {
             commands::windows::get_latest_video_payload,
             commands::windows::toggle_tiktok_window,
             commands::windows::get_desktop_luminance,
+            commands::windows::get_desktop_region_color,
             commands::windows::sync_desktop_widget,
             commands::windows::copy_screenshot_rgba,
             commands::windows::save_screenshot_png,

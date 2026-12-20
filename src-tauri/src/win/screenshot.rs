@@ -88,16 +88,112 @@ pub fn sample_region_luminance(x: i32, y: i32, w: i32, h: i32) -> u8 {
         if lines <= 0 {
             return 40;
         }
+        let mut sum_r = 0.0f64;
+        let mut sum_g = 0.0f64;
+        let mut sum_b = 0.0f64;
         let mut sum = 0.0f64;
         let count = (SW * SH) as f64;
         for px in buf.chunks_exact(4) {
             let b = px[0] as f64;
             let g = px[1] as f64;
             let r = px[2] as f64;
+            sum_r += r;
+            sum_g += g;
+            sum_b += b;
             sum += 0.299 * r + 0.587 * g + 0.114 * b;
         }
+        let _ = (sum_r, sum_g, sum_b);
         (sum / count).round().clamp(0.0, 255.0) as u8
     }
+}
+
+#[cfg(target_os = "windows")]
+pub fn sample_region_color(x: i32, y: i32, w: i32, h: i32) -> (u8, u8, u8, u8) {
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits,
+        ReleaseDC, SelectObject, SetStretchBltMode, StretchBlt, BITMAPINFO, BITMAPINFOHEADER,
+        BI_RGB, DIB_RGB_COLORS, HALFTONE, HGDIOBJ, SRCCOPY,
+    };
+
+    if w <= 0 || h <= 0 {
+        return (18, 22, 32, 22);
+    }
+    const SW: i32 = 16;
+    const SH: i32 = 16;
+
+    unsafe {
+        let screen_dc = GetDC(None);
+        let mem_dc = CreateCompatibleDC(screen_dc);
+        let hbm = CreateCompatibleBitmap(screen_dc, SW, SH);
+        if hbm.0.is_null() {
+            let _ = DeleteDC(mem_dc);
+            let _ = ReleaseDC(None, screen_dc);
+            return (18, 22, 32, 22);
+        }
+        let old = SelectObject(mem_dc, HGDIOBJ(hbm.0));
+        let _ = SetStretchBltMode(mem_dc, HALFTONE);
+        let ok = StretchBlt(mem_dc, 0, 0, SW, SH, screen_dc, x, y, w, h, SRCCOPY).as_bool();
+        let _ = SelectObject(mem_dc, old);
+
+        let mut bi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: SW,
+                biHeight: -SH,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut buf = [0u8; (SW * SH * 4) as usize];
+        let lines = if ok {
+            GetDIBits(
+                mem_dc,
+                hbm,
+                0,
+                SH as u32,
+                Some(buf.as_mut_ptr() as *mut _),
+                &mut bi,
+                DIB_RGB_COLORS,
+            )
+        } else {
+            0
+        };
+        let _ = DeleteObject(HGDIOBJ(hbm.0));
+        let _ = DeleteDC(mem_dc);
+        let _ = ReleaseDC(None, screen_dc);
+
+        if lines <= 0 {
+            return (18, 22, 32, 22);
+        }
+        let mut sum_r = 0.0f64;
+        let mut sum_g = 0.0f64;
+        let mut sum_b = 0.0f64;
+        let mut sum_l = 0.0f64;
+        let count = (SW * SH) as f64;
+        for px in buf.chunks_exact(4) {
+            let b = px[0] as f64;
+            let g = px[1] as f64;
+            let r = px[2] as f64;
+            sum_r += r;
+            sum_g += g;
+            sum_b += b;
+            sum_l += 0.299 * r + 0.587 * g + 0.114 * b;
+        }
+        (
+            (sum_r / count).round().clamp(0.0, 255.0) as u8,
+            (sum_g / count).round().clamp(0.0, 255.0) as u8,
+            (sum_b / count).round().clamp(0.0, 255.0) as u8,
+            (sum_l / count).round().clamp(0.0, 255.0) as u8,
+        )
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn sample_region_color(_x: i32, _y: i32, _w: i32, _h: i32) -> (u8, u8, u8, u8) {
+    (18, 22, 32, 22)
 }
 
 #[cfg(not(target_os = "windows"))]

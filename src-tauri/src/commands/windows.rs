@@ -109,7 +109,7 @@ pub fn toggle_settings_window(app: AppHandle, open: Option<bool>) -> Result<(), 
     std::thread::spawn(move || {
         if let Ok(_win) = WebviewWindowBuilder::new(&app_c, "settings", WebviewUrl::App("settings.html".into()))
             .title("Cài đặt dock")
-            .inner_size(620.0, 640.0)
+            .inner_size(1120.0, 750.0)
             .center()
             .decorations(false)
             .transparent(true)
@@ -239,7 +239,7 @@ pub fn toggle_calendar_window(
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(&app, mon_idx);
     let pw = (560.0 * m.scale).round() as u32;
-    let ph = (336.0 * m.scale).round() as u32;
+    let ph = (410.0 * m.scale).round() as u32;
     let cal_size = PhysicalSize::new(pw, ph);
     let _ = cal.set_size(cal_size);
     win::vibrancy::apply_rounded_rgn_win10(&cal, pw, ph, (8.0 * m.scale).round() as i32);
@@ -1145,6 +1145,36 @@ pub fn toggle_tiktok_window(_app: AppHandle, open: Option<bool>) -> Result<(), S
     Ok(())
 }
 
+#[derive(Clone, Serialize)]
+pub struct DesktopRegionColor {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+    pub lum: u8,
+}
+
+#[tauri::command]
+pub fn get_desktop_region_color(
+    app: AppHandle,
+    rx: Option<f64>,
+    ry: Option<f64>,
+    rw: Option<f64>,
+    rh: Option<f64>,
+) -> DesktopRegionColor {
+    let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+    let m = get_monitor_metrics_by_index(&app, mon_idx);
+    let fx = rx.unwrap_or(0.2).clamp(0.0, 0.95);
+    let fy = ry.unwrap_or(0.15).clamp(0.0, 0.95);
+    let fw = rw.unwrap_or(0.6).clamp(0.05, 1.0 - fx);
+    let fh = rh.unwrap_or(0.6).clamp(0.05, 1.0 - fy);
+    let sx = m.x + (m.w as f64 * fx) as i32;
+    let sy = m.y + (m.h as f64 * fy) as i32;
+    let sw = ((m.w as f64 * fw) as i32).max(16);
+    let sh = ((m.h as f64 * fh) as i32).max(16);
+    let (r, g, b, lum) = win::screenshot::sample_region_color(sx, sy, sw, sh);
+    DesktopRegionColor { r, g, b, lum }
+}
+
 #[tauri::command]
 pub fn get_desktop_luminance(
     app: AppHandle,
@@ -1254,8 +1284,8 @@ pub fn apply_blur_effect(app: AppHandle, enabled: bool, theme: String) -> Result
     ] {
         if let Some(w) = app.get_webview_window(lbl) {
             win::vibrancy::apply_dwm_theme(&w, is_light);
-            // Apply real Win10/11 Acrylic backdrop to popup windows (never to full-width dock so gaps stay transparent)
-            if matches!(lbl, "calendar" | "contextmenu" | "preview" | "settings" | "launcher" | "notifications") {
+            // Apply real Win10/11 Acrylic backdrop to popup windows (never to full-width dock or solid-dark settings)
+            if matches!(lbl, "calendar" | "contextmenu" | "preview" | "launcher") {
                 win::vibrancy::apply_acrylic_backdrop(&w, enabled, is_light);
             } else if lbl == "dock" {
                 // Never apply full-HWND Acrylic to dock because Win11 DWM ignores SetWindowRgn for Acrylic

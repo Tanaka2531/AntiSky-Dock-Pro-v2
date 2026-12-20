@@ -1860,7 +1860,8 @@
 .p2-cal-split {
   display: grid;
   grid-template-columns: 182px 1fr;
-  min-height: 318px;
+  height: 100%;
+  min-height: 0;
 }
 
 .p2-cal-left {
@@ -1933,6 +1934,14 @@
   padding: 16px 18px 14px;
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.p2-cal-right::-webkit-scrollbar {
+  display: none;
 }
 
 .p2-cal-hdr {

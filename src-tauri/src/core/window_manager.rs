@@ -863,8 +863,8 @@ pub fn position_and_show_settings(app: &AppHandle, open: Option<bool>) -> Result
     }
 
     let pad_outer = (16.0 * m.scale).round() as i32;
-    let desired_w = (620.0 * m.scale).round() as i32;
-    let desired_h = (640.0 * m.scale).round() as i32;
+    let desired_w = (1120.0 * m.scale).round() as i32;
+    let desired_h = (750.0 * m.scale).round() as i32;
 
     let final_w = desired_w.min((safe_w - pad_outer * 2).max((420.0 * m.scale) as i32));
     let final_h = desired_h.min((safe_h - pad_outer * 2).max((360.0 * m.scale) as i32));
