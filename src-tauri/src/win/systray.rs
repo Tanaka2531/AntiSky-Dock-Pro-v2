@@ -44,9 +44,10 @@ mod imp {
         AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DispatchMessageW, FindWindowExW,
         GetCursorPos, GetMessageW, GetWindowThreadProcessId, IsWindow, PostMessageW,
         RegisterClassW, RegisterWindowMessageW, SendMessageTimeoutW, SetForegroundWindow,
-        TranslateMessage, ASFW_ANY, HICON, HWND_BROADCAST, MSG, SMTO_ABORTIFHUNG, WINDOW_STYLE,
-        WM_CONTEXTMENU, WM_COPYDATA, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
-        WM_RBUTTONDOWN, WM_RBUTTONUP, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        SetWindowPos, TranslateMessage, ASFW_ANY, HICON, HWND_BROADCAST, HWND_TOPMOST, MSG,
+        SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WINDOW_STYLE, WM_CONTEXTMENU,
+        WM_COPYDATA, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP,
+        WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     };
 
     const SH_TRAY_SIGNATURE: u32 = 0x34753423;
@@ -236,11 +237,57 @@ mod imp {
             .unwrap_or("App")
             .to_string();
 
-        let extracted_icon = if (flags & NIF_ICON) != 0 && h_icon_raw != 0 {
-            hicon_to_png_data_url(HICON(h_icon_raw as *mut _))
-                .or_else(|| proc_path.as_deref().and_then(extract_icon_data_url))
+        // Keep real live HICON for:
+        // 1) Dynamic status tray apps (IME V/E indicators, hardware monitors)
+        // 2) Windows host processes (explorer, rundll32, svchost, securityhealthsystray, etc.)
+        //    so they NEVER get replaced by a generic Windows Explorer folder icon!
+        // For standalone third-party apps (Google Drive, Discord, Steam, Zalo, FxSound, etc.),
+        // prefer the crisp 128x128 HD .exe icon so tray icons stay razor-sharp at any DPI!
+        let proc_lower = proc_name.to_ascii_lowercase();
+        let must_use_live_hicon = matches!(
+            proc_lower.as_str(),
+            "evkey64"
+                | "evkey32"
+                | "evkey"
+                | "unikeynt"
+                | "unikey"
+                | "openkey64"
+                | "openkey"
+                | "hwinfo64"
+                | "hwinfo32"
+                | "msiafterburner"
+                | "rtss"
+                | "coretemp"
+                | "explorer"
+                | "rundll32"
+                | "svchost"
+                | "dllhost"
+                | "sihost"
+                | "shellexperiencehost"
+                | "securityhealthsystray"
+                | "applicationframehost"
+                | "taskhostw"
+                | "searchhost"
+        );
+
+        let extracted_icon = if must_use_live_hicon {
+            if (flags & NIF_ICON) != 0 && h_icon_raw != 0 {
+                hicon_to_png_data_url(HICON(h_icon_raw as *mut _))
+                    .or_else(|| proc_path.as_deref().and_then(extract_icon_data_url))
+            } else {
+                None
+            }
         } else {
-            None
+            proc_path
+                .as_deref()
+                .and_then(extract_icon_data_url)
+                .or_else(|| {
+                    if (flags & NIF_ICON) != 0 && h_icon_raw != 0 {
+                        hicon_to_png_data_url(HICON(h_icon_raw as *mut _))
+                    } else {
+                        None
+                    }
+                })
         };
 
         if let Ok(mut list) = tray_icons().lock() {
@@ -325,8 +372,12 @@ mod imp {
                 };
                 let _ = RegisterClassW(&wc);
 
+                // CRITICAL (glzr-io/zebar & ManagedShell technique):
+                // Must be WS_EX_TOPMOST + HWND_TOPMOST so FindWindowW("Shell_TrayWnd") hits our
+                // invisible 0x0 host BEFORE explorer.exe's Shell_TrayWnd (which is also TOPMOST),
+                // then we forward every WM_COPYDATA intact to explorer.exe!
                 let Ok(hwnd) = CreateWindowExW(
-                    WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                    WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                     class_name,
                     w!("antiSky Tray Host"),
                     WINDOW_STYLE(0),
@@ -344,13 +395,34 @@ mod imp {
                 if hwnd.0.is_null() {
                     return;
                 }
+                let _ = SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
 
                 // Ask running apps to announce their tray icons cleanly (standard Windows TaskbarCreated broadcast)
-                std::thread::spawn(|| {
-                    std::thread::sleep(std::time::Duration::from_millis(600));
-                    let tb_created = RegisterWindowMessageW(w!("TaskbarCreated"));
-                    if tb_created != 0 {
-                        let _ = PostMessageW(HWND_BROADCAST, tb_created, WPARAM(0), LPARAM(0));
+                let host_raw = hwnd.0 as isize;
+                std::thread::spawn(move || {
+                    for delay_ms in [500u64, 2200u64] {
+                        std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+                        let _ = SetWindowPos(
+                            HWND(host_raw as *mut _),
+                            HWND_TOPMOST,
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                        );
+                        let tb_created = RegisterWindowMessageW(w!("TaskbarCreated"));
+                        if tb_created != 0 {
+                            let _ = PostMessageW(HWND_BROADCAST, tb_created, WPARAM(0), LPARAM(0));
+                        }
                     }
                 });
 
@@ -413,13 +485,12 @@ mod imp {
                 }
             };
 
+            const NIN_SELECT: u32 = 0x0400;
             match button {
                 "right" => {
                     send_ev(WM_RBUTTONDOWN);
                     send_ev(WM_RBUTTONUP);
-                    if is_v4 {
-                        send_ev(WM_CONTEXTMENU);
-                    }
+                    send_ev(WM_CONTEXTMENU);
                 }
                 "double" => {
                     send_ev(WM_LBUTTONDBLCLK);
@@ -427,6 +498,15 @@ mod imp {
                 _ => {
                     send_ev(WM_LBUTTONDOWN);
                     send_ev(WM_LBUTTONUP);
+                    if is_v4 {
+                        send_ev(NIN_SELECT);
+                    } else {
+                        // Apps like Zalo, Steam, IDM, UniKey (v0/v3 tray icons) often require double-click
+                        // to restore their main window from tray!
+                        std::thread::sleep(std::time::Duration::from_millis(25));
+                        send_ev(WM_LBUTTONDBLCLK);
+                        send_ev(WM_LBUTTONUP);
+                    }
                 }
             }
         }

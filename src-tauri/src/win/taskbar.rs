@@ -24,7 +24,7 @@ static TASKBAR_HIDDEN: AtomicBool = AtomicBool::new(false);
 static ORIGINAL_TASKBAR_STATE: AtomicU32 = AtomicU32::new(u32::MAX);
 
 pub fn is_taskbar_hidden() -> bool {
-    TASKBAR_HIDDEN.load(Ordering::SeqCst)
+    TASKBAR_HIDDEN.load(Ordering::SeqCst) || taskbar_lock_path().exists()
 }
 
 /// Returns true if EITHER antiSky Dock hid the taskbar OR an external tool (e.g. Taskbar Eliminator.exe) hid it.

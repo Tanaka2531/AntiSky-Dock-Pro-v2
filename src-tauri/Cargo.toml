@@ -1,7 +1,7 @@
 [package]
 name = "antisky-dock"
-version = "1.11.0"
-description = "antiSky Dock - Modern Windows Taskbar Replacement"
+version = "2.0.0"
+description = "antiSky dock pro 2 - Liquid Glass Windows 10/11 Floating Dock"
 authors = ["antiSky"]
 edition = "2021"
 default-run = "antisky-dock"
@@ -39,21 +39,29 @@ tungstenite = "0.24"
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = [
   "Foundation",
+  "Foundation_Collections",
+  "Devices_Radios",
   "Media_Control",
   "Storage_Streams",
   "Win32_Foundation",
   "Win32_UI_Accessibility",
   "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Controls",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_Graphics_Dwm",
   "Win32_Graphics_Gdi",
   "Win32_UI_Shell",
   "Win32_System_Threading",
+  "Win32_Security",
   "Win32_Storage_FileSystem",
   "Win32_System_Com",
   "Win32_Media_Audio",
   "Win32_Media_Audio_Endpoints",
+  "Win32_UI_Shell_PropertiesSystem",
   "Win32_Devices_Display",
+  "Win32_UI_ColorSystem",
+  "Win32_System_Power",
+  "Win32_System_Registry",
   "Win32_System_DataExchange",
   "Win32_System_Memory",
 ] }

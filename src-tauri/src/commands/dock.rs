@@ -159,6 +159,14 @@ pub fn set_intellihide(enabled: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn set_dock_hit_regions(app: AppHandle, rects: Vec<win::vibrancy::HitRect>) -> Result<(), String> {
+    if let Some(dock) = app.get_webview_window("dock") {
+        win::vibrancy::set_window_hit_regions(&dock, &rects);
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub fn set_adaptive_glass(enabled: bool) -> Result<(), String> {
     ADAPTIVE_GLASS_ON.store(enabled, Ordering::SeqCst);
     Ok(())

@@ -1,4 +1,48 @@
+use serde::Deserialize;
 use tauri::WebviewWindow;
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HitRect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    pub r: i32,
+}
+
+#[cfg(target_os = "windows")]
+fn is_windows_11() -> bool {
+    // Check build number via RtlGetVersion (accurate, never lied to by manifest)
+    #[repr(C)]
+    struct OsVersionInfoExW {
+        dw_os_version_info_size: u32,
+        dw_major_version: u32,
+        dw_minor_version: u32,
+        dw_build_number: u32,
+        dw_platform_id: u32,
+        sz_csd_version: [u16; 128],
+        w_service_pack_major: u16,
+        w_service_pack_minor: u16,
+        w_suite_mask: u16,
+        w_product_type: u8,
+        w_reserved: u8,
+    }
+
+    #[link(name = "ntdll")]
+    extern "system" {
+        fn RtlGetVersion(lp_version_information: *mut OsVersionInfoExW) -> i32;
+    }
+
+    unsafe {
+        let mut info: OsVersionInfoExW = std::mem::zeroed();
+        info.dw_os_version_info_size = std::mem::size_of::<OsVersionInfoExW>() as u32;
+        if RtlGetVersion(&mut info) == 0 {
+            return info.dw_major_version >= 10 && info.dw_build_number >= 22000;
+        }
+    }
+    false
+}
 
 #[cfg(target_os = "windows")]
 pub fn configure_overlay_window(window: &WebviewWindow, no_activate: bool) {
@@ -69,3 +113,231 @@ pub fn apply_dwm_theme(window: &WebviewWindow, is_light: bool) {
 
 #[cfg(not(target_os = "windows"))]
 pub fn apply_dwm_theme(_window: &WebviewWindow, _is_light: bool) {}
+
+/// Applies genuine Windows 10 (1803+) & Windows 11 Acrylic glass blur behind popup windows
+/// using `SetWindowCompositionAttribute(ACCENT_ENABLE_ACRYLICBLURBEHIND)` + Win11 `DWMWCP_ROUND`.
+/// Intentionally avoids `DwmExtendFrameIntoClientArea(-1)` / `DWMWA_SYSTEMBACKDROP_TYPE` so
+/// Windows 11 24H2 NEVER draws ghost native `— □ ×` caption buttons over frameless popups!
+#[cfg(target_os = "windows")]
+pub fn apply_acrylic_backdrop(window: &WebviewWindow, enabled: bool, is_light: bool) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWCP_ROUND, DWMWA_WINDOW_CORNER_PREFERENCE,
+    };
+
+    #[repr(C)]
+    struct AccentPolicy {
+        accent_state: u32,
+        accent_flags: u32,
+        gradient_color: u32,
+        animation_id: u32,
+    }
+
+    #[repr(C)]
+    struct WindowCompositionAttribData {
+        attrib: u32,
+        pv_data: *mut core::ffi::c_void,
+        cb_data: usize,
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetWindowCompositionAttribute(
+            hwnd: HWND,
+            data: *mut WindowCompositionAttribData,
+        ) -> i32;
+    }
+
+    const WCA_ACCENT_POLICY: u32 = 19;
+    const ACCENT_DISABLED: u32 = 0;
+    const ACCENT_ENABLE_ACRYLICBLURBEHIND: u32 = 4;
+
+    let Ok(raw_hwnd) = window.hwnd() else {
+        return;
+    };
+    let hwnd = HWND(raw_hwnd.0);
+
+    // Light translucent tint (0x26 = ~15% opacity) so live blurred desktop wallpaper shines clearly
+    let tint_abgr: u32 = if is_light { 0x38_F4_F7_FC } else { 0x26_12_16_1E };
+    let mut policy = if enabled {
+        AccentPolicy {
+            accent_state: ACCENT_ENABLE_ACRYLICBLURBEHIND,
+            accent_flags: 2,
+            gradient_color: tint_abgr,
+            animation_id: 0,
+        }
+    } else {
+        AccentPolicy {
+            accent_state: ACCENT_DISABLED,
+            accent_flags: 0,
+            gradient_color: 0,
+            animation_id: 0,
+        }
+    };
+
+    let mut data = WindowCompositionAttribData {
+        attrib: WCA_ACCENT_POLICY,
+        pv_data: &mut policy as *mut AccentPolicy as *mut core::ffi::c_void,
+        cb_data: std::mem::size_of::<AccentPolicy>(),
+    };
+
+    unsafe {
+        let _ = SetWindowCompositionAttribute(hwnd, &mut data);
+        if enabled && is_windows_11() {
+            let corner = DWMWCP_ROUND;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                &corner as *const _ as *const _,
+                std::mem::size_of_val(&corner) as u32,
+            );
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn apply_acrylic_backdrop(_window: &WebviewWindow, _enabled: bool, _is_light: bool) {}
+
+/// Applies real Windows 10/11 OS Acrylic Blur directly behind the Dock pills (clipped cleanly
+/// to the exact rounded pills / maximized bar by `SetWindowRgn`, without setting `DWMWCP_ROUND`).
+#[cfg(target_os = "windows")]
+pub fn apply_acrylic_backdrop_dock(window: &WebviewWindow, enabled: bool, is_light: bool) {
+    use windows::Win32::Foundation::HWND;
+
+    #[repr(C)]
+    struct AccentPolicy {
+        accent_state: u32,
+        accent_flags: u32,
+        gradient_color: u32,
+        animation_id: u32,
+    }
+
+    #[repr(C)]
+    struct WindowCompositionAttribData {
+        attrib: u32,
+        pv_data: *mut core::ffi::c_void,
+        cb_data: usize,
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetWindowCompositionAttribute(
+            hwnd: HWND,
+            data: *mut WindowCompositionAttribData,
+        ) -> i32;
+    }
+
+    const WCA_ACCENT_POLICY: u32 = 19;
+    const ACCENT_DISABLED: u32 = 0;
+    const ACCENT_ENABLE_ACRYLICBLURBEHIND: u32 = 4;
+
+    let Ok(raw_hwnd) = window.hwnd() else {
+        return;
+    };
+    let hwnd = HWND(raw_hwnd.0);
+    // Ultra-light base tint (0x08 ~3% opacity) so CSS `--p2-bg-rgb` & `--p2-alpha` control exact color & transparency
+    let tint_abgr: u32 = if is_light { 0x10_F4_F7_FC } else { 0x08_12_16_1E };
+    let mut policy = if enabled {
+        AccentPolicy {
+            accent_state: ACCENT_ENABLE_ACRYLICBLURBEHIND,
+            accent_flags: 2,
+            gradient_color: tint_abgr,
+            animation_id: 0,
+        }
+    } else {
+        AccentPolicy {
+            accent_state: ACCENT_DISABLED,
+            accent_flags: 0,
+            gradient_color: 0,
+            animation_id: 0,
+        }
+    };
+
+    let mut data = WindowCompositionAttribData {
+        attrib: WCA_ACCENT_POLICY,
+        pv_data: &mut policy as *mut AccentPolicy as *mut core::ffi::c_void,
+        cb_data: std::mem::size_of::<AccentPolicy>(),
+    };
+
+    unsafe {
+        let _ = SetWindowCompositionAttribute(hwnd, &mut data);
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn apply_acrylic_backdrop_dock(_window: &WebviewWindow, _enabled: bool, _is_light: bool) {}
+
+/// On Windows 10 (which lacks `DWMWA_WINDOW_CORNER_PREFERENCE`), clips popup HWNDs to a crisp
+/// rounded rectangle so Acrylic blur never shows sharp square corner artifacts.
+/// On Windows 11, native `DWMWCP_ROUND` handles anti-aliased rounding automatically.
+#[cfg(target_os = "windows")]
+pub fn apply_rounded_rgn_win10(window: &WebviewWindow, phys_w: u32, phys_h: u32, radius_px: i32) {
+    if is_windows_11() {
+        return;
+    }
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+
+    let Ok(raw_hwnd) = window.hwnd() else {
+        return;
+    };
+    let hwnd = HWND(raw_hwnd.0);
+    unsafe {
+        let rgn = CreateRoundRectRgn(0, 0, phys_w as i32 + 1, phys_h as i32 + 1, radius_px * 2, radius_px * 2);
+        if !rgn.is_invalid() {
+            // SetWindowRgn takes ownership of rgn on success
+            let _ = SetWindowRgn(hwnd, rgn, true);
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn apply_rounded_rgn_win10(_window: &WebviewWindow, _phys_w: u32, _phys_h: u32, _radius_px: i32) {}
+
+/// Shapes the Dock HWND to the exact union of its floating pill rects using standard Win32 GDI
+/// `SetWindowRgn` + `CombineRgn(RGN_OR)`. Empty gaps between the 3 pills become 100% OS-level
+/// click-through on BOTH Windows 10 and Windows 11 — zero hooks, zero polling, Anti-Cheat safe.
+#[cfg(target_os = "windows")]
+pub fn set_window_hit_regions(window: &WebviewWindow, rects: &[HitRect]) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{
+        CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn, HRGN, RGN_OR,
+    };
+
+    let Ok(raw_hwnd) = window.hwnd() else {
+        return;
+    };
+    let hwnd = HWND(raw_hwnd.0);
+
+    unsafe {
+        if rects.is_empty() {
+            let _ = SetWindowRgn(hwnd, HRGN::default(), true);
+            return;
+        }
+        let scale = window.scale_factor().unwrap_or(1.0).max(0.5);
+        let combined = CreateRectRgn(0, 0, 0, 0);
+        if combined.is_invalid() {
+            return;
+        }
+        for rc in rects {
+            let x1 = (rc.x as f64 * scale).floor() as i32;
+            let y1 = (rc.y as f64 * scale).floor() as i32;
+            let x2 = ((rc.x + rc.w) as f64 * scale).ceil() as i32;
+            let y2 = ((rc.y + rc.h) as f64 * scale).ceil() as i32;
+            let rad = (rc.r as f64 * scale).round() as i32;
+            let part = if rad > 0 {
+                CreateRoundRectRgn(x1, y1, x2 + 1, y2 + 1, rad * 2, rad * 2)
+            } else {
+                CreateRectRgn(x1, y1, x2, y2)
+            };
+            if !part.is_invalid() {
+                let _ = CombineRgn(combined, combined, part, RGN_OR);
+                let _ = DeleteObject(part);
+            }
+        }
+        let _ = SetWindowRgn(hwnd, combined, true);
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn set_window_hit_regions(_window: &WebviewWindow, _rects: &[HitRect]) {}

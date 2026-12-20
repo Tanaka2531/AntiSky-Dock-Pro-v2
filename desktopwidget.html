@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="aurora" data-bg="transparent">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>antiSky Wallpaper Clock & Music</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@200;400&family=Space+Grotesk:wght@300;500&family=Sora:wght@200;400&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; user-select: none; }
+    html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+    body {
+      background: transparent;
+      color: var(--ink);
+      font-family: var(--f);
+      transition: color 0.5s ease, opacity 0.25s ease;
+    }
+    html[data-bg="solid"] body {
+      background: var(--bg);
+      background-image: var(--bgi);
+    }
+
+    /* ===== 6 THEME = 6 BỐ CỤC (Exact match to user's Wallpaper HTML) ===== */
+    :root, [data-theme="aurora"] {
+      --bg: #050b14;
+      --bgi: radial-gradient(50% 50% at 22% 30%, #0f766e66, transparent), radial-gradient(45% 50% at 82% 72%, #6d28d966, transparent);
+      --ink: #eafcff;
+      --mute: rgba(215, 240, 248, 0.78);
+      --a: #5eead4;
+      --b: #a78bfa;
+      --f: "Outfit", "Segoe UI Variable Display", system-ui, sans-serif;
+      --w: 200;
+    }
+    [data-theme="ring"] {
+      --bg: #07070d;
+      --bgi: radial-gradient(circle at 50% 50%, #1d1d40 0, transparent 55%);
+      --ink: #f4f1ff;
+      --mute: rgba(226, 222, 250, 0.78);
+      --a: #ff5d8f;
+      --b: #ffd166;
+      --f: "Sora", "Segoe UI Variable Display", system-ui, sans-serif;
+      --w: 200;
+    }
+    [data-theme="corner"] {
+      --bg: #e8edf3;
+      --bgi: none;
+      --ink: #ffffff;
+      --mute: rgba(236, 244, 255, 0.8);
+      --a: #38bdf8;
+      --b: #60a5fa;
+      --f: "Space Grotesk", "Segoe UI Variable Display", system-ui, sans-serif;
+      --w: 300;
+    }
+    html[data-bg="solid"][data-theme="corner"] {
+      --ink: #0d1b2a;
+      --mute: #5a6b7d;
+      --a: #1d4ed8;
+      --b: #0ea5e9;
+    }
+    [data-theme="stack"] {
+      --bg: #0b0412;
+      --bgi: linear-gradient(120deg, #0b0412 30%, #2a0b3d 75%, #3d0b2e);
+      --ink: #fbeaff;
+      --mute: rgba(238, 206, 252, 0.8);
+      --a: #f472b6;
+      --b: #c084fc;
+      --f: "Sora", "Segoe UI Variable Display", system-ui, sans-serif;
+      --w: 200;
+    }
+    [data-theme="ribbon"] {
+      --bg: #1d1026;
+      --bgi: linear-gradient(180deg, #1d1026, #6b2c5a 55%, #ff8a5c);
+      --ink: #fff3e6;
+      --mute: rgba(255, 232, 214, 0.82);
+      --a: #ffe29a;
+      --b: #ff7a7a;
+      --f: "Instrument Serif", Georgia, serif;
+      --w: 400;
+    }
+    [data-theme="edge"] {
+      --bg: #050a07;
+      --bgi: linear-gradient(270deg, #0c2a1b, #050a07 55%);
+      --ink: #e8fff0;
+      --mute: rgba(190, 238, 210, 0.78);
+      --a: #86efac;
+      --b: #22d3ee;
+      --f: "Space Grotesk", "Segoe UI Variable Display", system-ui, sans-serif;
+      --w: 300;
+    }
+
+    #viz { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .wall {
+      position: fixed;
+      inset: 0;
+      opacity: var(--dw-op, 1);
+      transition: opacity 0.25s ease;
+    }
+    html[data-bg="transparent"] .clock,
+    html[data-bg="transparent"] .track {
+      text-shadow: none;
+      transition: color 0.45s ease;
+    }
+    html[data-bg="transparent"][data-contrast="dark-ink"] {
+      --ink: #0f172a;
+      --mute: rgba(15, 23, 42, 0.72);
+    }
+    html[data-bg="transparent"][data-contrast="dark-ink"] .clock,
+    html[data-bg="transparent"][data-contrast="dark-ink"] .track {
+      text-shadow: none;
+    }
+    html[data-bg="transparent"][data-contrast="dark-ink"] .pl {
+      background: rgba(255, 255, 255, 0.36);
+    }
+
+    .clock {
+      position: absolute;
+      font-weight: var(--w);
+      line-height: 0.9;
+      font-variant-numeric: tabular-nums;
+    }
+    .tm { display: flex; align-items: center; justify-content: center; }
+    .sep { margin: 0 0.04em; opacity: 0.85; }
+    .clock small {
+      display: block;
+      margin-top: 1.15em;
+      font-size: clamp(13px, 1.25vw, 19px);
+      font-weight: 400;
+      letter-spacing: 0.04em;
+      color: var(--mute);
+      font-family: var(--f);
+      font-style: normal;
+    }
+
+    .track { position: absolute; width: min(440px, 78vw); }
+    .track.hidden { display: none; }
+    .row { display: flex; align-items: center; gap: 14px; }
+    .pl {
+      flex: none;
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 1px solid var(--mute);
+      background: rgba(0, 0, 0, 0.18);
+      color: var(--ink);
+      display: grid;
+      place-items: center;
+      font-size: 13px;
+    }
+    .meta { min-width: 0; flex: 1; }
+    .ti {
+      display: block;
+      font-size: clamp(17px, 1.65vw, 24px);
+      font-weight: 400;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ar {
+      display: block;
+      font-size: clamp(12.5px, 1.05vw, 15px);
+      color: var(--mute);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .prog {
+      height: 1px;
+      background: color-mix(in srgb, var(--mute) 42%, transparent);
+      margin-top: 14px;
+      position: relative;
+    }
+    .prog i {
+      position: absolute;
+      left: 0;
+      top: -1px;
+      height: 3px;
+      width: 0;
+      background: linear-gradient(90deg, var(--wave-a, var(--a)), var(--wave-b, var(--b)));
+      box-shadow: 0 0 8px var(--wave-a, var(--a));
+      transition: width 0.5s linear;
+    }
+    .tmr {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 7px;
+      font-size: 12px;
+      color: var(--mute);
+      font-family: "JetBrains Mono", monospace;
+    }
+
+    /* 1 aurora: đồng hồ giữa, sóng chạy ngang toàn màn hình */
+    [data-theme="aurora"] .clock { left: 50%; top: 20%; translate: -50% 0; text-align: center; font-size: clamp(84px, 19vw, 250px); }
+    [data-theme="aurora"] .track { left: 50%; top: 69%; translate: -50% 0; text-align: center; }
+    [data-theme="aurora"] .row { justify-content: center; }
+
+    /* 2 ring: đồng hồ trong vòng sóng tròn */
+    [data-theme="ring"] .clock { left: 50%; top: 48%; translate: -50% -50%; text-align: center; font-size: clamp(44px, min(11vw, 14vh), 146px); }
+    [data-theme="ring"] .track { left: 50%; bottom: 9%; translate: -50% 0; text-align: center; }
+    [data-theme="ring"] .row { justify-content: center; }
+
+    /* 3 corner: số khổng lồ góc trái, nhịp tim chạy sát đáy */
+    [data-theme="corner"] .clock { left: 4vw; top: 3.5vh; font-size: clamp(92px, 23vw, 340px); letter-spacing: -0.05em; }
+    [data-theme="corner"] .track { right: 5vw; bottom: 16%; text-align: right; }
+    [data-theme="corner"] .row { flex-direction: row-reverse; }
+
+    /* 4 stack: giờ xếp trên phút, vạch mảnh bên phải */
+    [data-theme="stack"] .clock { left: 6vw; top: 48%; translate: 0 -50%; font-size: min(29vh, 21vw); line-height: 0.82; }
+    [data-theme="stack"] .tm { flex-direction: column; align-items: flex-start; }
+    [data-theme="stack"] .sep { display: none; }
+    [data-theme="stack"] .track { left: 52vw; bottom: 11%; width: min(420px, 42vw); }
+
+    /* 5 ribbon: dải lụa giữa màn hình, đồng hồ nghiêng dưới trái */
+    [data-theme="ribbon"] .clock { left: 6vw; bottom: 10%; font-size: clamp(70px, 14.5vw, 190px); font-style: italic; }
+    [data-theme="ribbon"] .track { right: 6vw; top: 9%; text-align: right; }
+    [data-theme="ribbon"] .row { flex-direction: row-reverse; }
+
+    /* 6 edge: sóng dọc sát cạnh trái, mọi thứ dồn về phải */
+    [data-theme="edge"] .clock { right: 7vw; top: 46%; translate: 0 -50%; text-align: right; font-size: clamp(64px, 13vw, 168px); }
+    [data-theme="edge"] .track { right: 7vw; bottom: 11%; text-align: right; }
+    [data-theme="edge"] .row { flex-direction: row-reverse; }
+
+    /* Optional subtle CPU/RAM/GPU HUD pill */
+    .sys-hud {
+      position: fixed;
+      top: 18px;
+      right: 22px;
+      display: none;
+      align-items: center;
+      gap: 12px;
+      padding: 5px 14px;
+      border-radius: 999px;
+      background: rgba(10, 14, 22, 0.44);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      color: var(--ink);
+      backdrop-filter: blur(10px);
+    }
+    .sys-hud.on { display: inline-flex; }
+    .sys-hud b { color: var(--a); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <canvas id="viz" aria-hidden="true"></canvas>
+  <main class="wall" id="wall">
+    <div class="clock">
+      <div class="tm"><span id="hh">00</span><span class="sep">:</span><span id="mm">00</span></div>
+      <small id="dt"></small>
+    </div>
+    <div class="track" id="track">
+      <div class="row">
+        <div class="pl" id="pl">▶</div>
+        <div class="meta">
+          <span class="ti" id="ti">Chưa có nhạc đang phát</span>
+          <span class="ar" id="ar">Mở YouTube hoặc Spotify để sóng nhạc chuyển động</span>
+        </div>
+      </div>
+      <div class="prog"><i id="pg"></i></div>
+      <div class="tmr"><span id="cu">0:00</span><span id="tot">0:00</span></div>
+    </div>
+    <div class="sys-hud" id="sys-hud"></div>
+  </main>
+  <script type="module" src="/src/windows/desktopwidget/main.ts"></script>
+</body>
+</html>

@@ -36,6 +36,7 @@ pub static WIDGET_CLOCK_ON: AtomicBool = AtomicBool::new(true);
 pub static DOCK_IS_OFF: AtomicBool = AtomicBool::new(false);
 pub static DOCK_IS_ECO: AtomicBool = AtomicBool::new(false);
 pub static DOCK_IS_LOCKED: AtomicBool = AtomicBool::new(false);
+pub static GAME_FULLSCREEN_ACTIVE: AtomicBool = AtomicBool::new(false);
 pub static HIDE_TASKBAR_ONLY: AtomicBool = AtomicBool::new(false);
 pub static PINNED_BAR_ON: AtomicBool = AtomicBool::new(false);
 pub static DYNAMIC_ISLAND_ON: AtomicBool = AtomicBool::new(false);

@@ -111,28 +111,58 @@ function scheduleAutoHide(ms: number): void {
   }, ms);
 }
 
+let alertExpandTimer = 0;
+let alertCloseTimer = 0;
+
 function showTransientAlert(alert: IslandAlert): void {
-  if (!settings.dynamicIsland) return;
   activeAlert = alert;
-  expanded = true;
   window.clearTimeout(leaveTimer);
   window.clearTimeout(alertDismissTimer);
+  window.clearTimeout(alertExpandTimer);
+  window.clearTimeout(alertCloseTimer);
   pill.classList.remove("closing");
-  void setDynamicIsland(true, true, true);
-  render();
 
-  const durMs = Math.max(4, Math.min(45, alert.durationSec || 12)) * 1000;
+  // Stage 1 (iPhone-style): slide down as compact pill first
+  expanded = false;
+  pill.classList.add("isl-out");
+  void setDynamicIsland(true, false, true);
+  render();
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      pill.classList.remove("isl-out");
+    });
+  });
+
+  // Stage 2: after compact pill is clearly visible (500ms), smoothly morph/expand into full alert card
+  alertExpandTimer = window.setTimeout(() => {
+    if (!activeAlert || activeAlert.id !== alert.id) return;
+    expanded = true;
+    render();
+  }, 500);
+
+  // Stage 3: smoothly morph/shrink back into compact pill
+  const durMs = Math.max(3, Math.min(45, alert.durationSec || 4)) * 1000;
   alertDismissTimer = window.setTimeout(() => {
     if (isHovered) return;
-    activeAlert = null;
     expanded = false;
-    if (isIslandHiddenWhenIdle()) {
-      void setDynamicIsland(true, false, false);
-    } else {
-      void setDynamicIsland(true, false, true);
-    }
     render();
-  }, durMs);
+
+    // Stage 4: hold compact pill for 420ms, then slide up & close cleanly
+    alertCloseTimer = window.setTimeout(() => {
+      if (!settings.dynamicIsland || isIslandHiddenWhenIdle()) {
+        pill.classList.add("isl-out");
+        alertExpandTimer = window.setTimeout(() => {
+          activeAlert = null;
+          pill.classList.remove("isl-out");
+          void setDynamicIsland(Boolean(settings.dynamicIsland), false, false);
+          render();
+        }, 260);
+      } else {
+        activeAlert = null;
+        render();
+      }
+    }, 420);
+  }, durMs + 500);
 }
 
 function resolveCover(m: MediaState): { src: string | null; fallback: string } {
@@ -181,6 +211,15 @@ function render(): void {
   if (activeAlert) {
     const icon =
       activeAlert.urgency === "urgent" ? "🚨" : activeAlert.urgency === "warn" ? "⏰" : "🔔";
+    if (!expanded) {
+      // Stage 1 & Stage 3: sleek single-line compact pill (zero text overlap!)
+      pill.innerHTML =
+        `<div class="isl-compact">` +
+        `<span style="font-size:15px;flex:none">${icon}</span>` +
+        `<div class="isl-mid"><span class="isl-title-sm">${esc(activeAlert.title)}</span></div>` +
+        `</div>`;
+      return;
+    }
     pill.innerHTML =
       `<div class="isl-alert">` +
       `<div class="isl-alert-ico">${icon}</div>` +

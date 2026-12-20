@@ -3,6 +3,7 @@ dist/
 src-tauri/target/
 src-tauri/gen/
 release_v1/
+release-v2.0.0/
 *.log
 .DS_Store
 Thumbs.db

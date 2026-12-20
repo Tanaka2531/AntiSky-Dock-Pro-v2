@@ -118,7 +118,7 @@ pub fn run() {
         prev_hook(info);
     }));
 
-    log_info("boot", "Starting antiSky Dock v1.0.0");
+    log_info("boot", "Starting antiSky dock pro 2 v2.0.0");
     win::appbar::cleanup_stale_appbar_on_startup();
 
     let app = tauri::Builder::default()
@@ -197,6 +197,12 @@ pub fn run() {
             for lbl in ["settings", "launcher", "calendar", "contextmenu"] {
                 if let Some(w) = app.get_webview_window(lbl) {
                     win::vibrancy::apply_dwm_theme(&w, false);
+                    win::vibrancy::apply_acrylic_backdrop(&w, true, false);
+                }
+            }
+            for lbl in ["preview", "notifications"] {
+                if let Some(w) = app.get_webview_window(lbl) {
+                    win::vibrancy::apply_acrylic_backdrop(&w, true, false);
                 }
             }
             // Trim idle RAM of all hidden secondary WebView2 windows immediately after boot
@@ -230,7 +236,7 @@ pub fn run() {
                 true,
                 None::<&str>,
             )?;
-            let quit_i = MenuItem::with_id(app, "quit", "Thoát antiSky Dock", true, None::<&str>)?;
+            let quit_i = MenuItem::with_id(app, "quit", "Thoát antiSky dock pro 2", true, None::<&str>)?;
             let menu = Menu::with_items(
                 app,
                 &[&toggle_i, &settings_i, &reset_layout_i, &restore_tb_i, &quit_i],
@@ -238,7 +244,7 @@ pub fn run() {
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("antiSky Dock v1.11.0")
+                .tooltip("antiSky dock pro 2")
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "toggle" => {
                         let edge = get_current_edge();
@@ -301,6 +307,7 @@ pub fn run() {
             commands::dock::set_replace_taskbar,
             commands::dock::set_fullscreen_auto_hide,
             commands::dock::set_intellihide,
+            commands::dock::set_dock_hit_regions,
             commands::dock::set_adaptive_glass,
             commands::dock::set_audio_visualizer,
             commands::dock::set_active_widgets,
@@ -321,6 +328,9 @@ pub fn run() {
             commands::media::toggle_mute,
             commands::media::list_audio_sessions,
             commands::media::set_app_volume,
+            commands::media::list_audio_output_devices,
+            commands::media::set_default_audio_output,
+            commands::media::open_sound_settings,
             commands::media::get_brightness,
             commands::media::set_brightness,
             commands::media::save_media_file,
@@ -330,6 +340,10 @@ pub fn run() {
             commands::system::save_app_state,
             commands::system::browser_command,
             commands::system::execute_macro,
+            commands::system::are_desktop_icons_visible,
+            commands::system::toggle_desktop_icons,
+            commands::system::is_running_as_admin,
+            commands::system::restart_as_admin,
             commands::system::get_autostart,
             commands::system::set_autostart,
             commands::system::get_system_status,
@@ -337,6 +351,10 @@ pub fn run() {
             commands::system::switch_input_language,
             commands::system::open_wifi_settings,
             commands::system::open_task_manager,
+            commands::system::get_quick_toggles,
+            commands::system::open_quick_setting_uri,
+            commands::system::open_recycle_bin,
+            commands::system::list_systray_icons_inline,
             commands::system::open_tray_overflow,
             commands::system::set_clipboard_text,
             commands::system::export_backup,
@@ -352,6 +370,7 @@ pub fn run() {
             commands::windows::toggle_calendar_window,
             commands::windows::show_tab_preview,
             commands::windows::show_window_preview,
+            commands::windows::show_multi_window_preview,
             commands::windows::hide_tab_preview,
             commands::windows::show_app_context_popup,
             commands::windows::show_folder_popup,
@@ -361,6 +380,16 @@ pub fn run() {
             commands::windows::refresh_systray_icons,
             commands::windows::show_start_menu_popup,
             commands::windows::show_quick_settings_popup,
+            commands::windows::show_weather_popup,
+            commands::windows::show_media_popup,
+            commands::windows::start_screenshot_snip,
+            commands::windows::start_color_picker,
+            commands::windows::get_latest_screenshot,
+            commands::windows::clear_latest_screenshot,
+            commands::windows::get_desktop_luminance,
+            commands::windows::sync_desktop_widget,
+            commands::windows::copy_screenshot_rgba,
+            commands::windows::save_screenshot_png,
             commands::windows::push_notification,
             commands::windows::hide_window,
             commands::windows::apply_blur_effect,

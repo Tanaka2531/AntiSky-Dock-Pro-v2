@@ -69,7 +69,7 @@ fn icon_disk_dir() -> std::path::PathBuf {
     let base = std::env::var_os("APPDATA")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::PathBuf::from("."));
-    base.join("antiSky_dock").join("icons")
+    base.join("antiSky_dock").join("icons_hd2")
 }
 
 /// Fast FNV-1a 64-bit hash + file mtime stamp for persistent disk icon cache (`<0.2s` warm startup!).
@@ -295,12 +295,40 @@ fn extract_icon_uncached(path: &str) -> Option<String> {
     use windows::core::PCWSTR;
     use windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES;
     use windows::Win32::UI::Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON};
-    use windows::Win32::UI::WindowsAndMessaging::DestroyIcon;
+    use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, PrivateExtractIconsW, HICON};
 
     let wide: Vec<u16> = OsStr::new(path).encode_wide().chain(Some(0)).collect();
-    let mut sfi = SHFILEINFOW::default();
 
     unsafe {
+        // 1. Primary: Extract crisp 128x128 HD icon directly from .exe/.dll/.ico (fixes blurry 32px icons!)
+        let lower = path.to_ascii_lowercase();
+        if (lower.ends_with(".exe") || lower.ends_with(".dll") || lower.ends_with(".ico"))
+            && wide.len() <= 260
+        {
+            let mut path_buf = [0u16; 260];
+            path_buf[..wide.len()].copy_from_slice(&wide);
+            let mut hicon = [HICON::default(); 1];
+            let mut icon_id: u32 = 0;
+            let extracted = PrivateExtractIconsW(
+                &path_buf,
+                0,
+                128,
+                128,
+                Some(&mut hicon[..]),
+                Some(&mut icon_id as *mut u32),
+                0,
+            );
+            if extracted > 0 && !hicon[0].0.is_null() {
+                let out = hicon_to_png_data_url(hicon[0]);
+                let _ = DestroyIcon(hicon[0]);
+                if out.is_some() {
+                    return out;
+                }
+            }
+        }
+
+        // 2. Fallback: SHGetFileInfoW for .lnk shortcuts or shell items
+        let mut sfi = SHFILEINFOW::default();
         let ok = SHGetFileInfoW(
             PCWSTR(wide.as_ptr()),
             FILE_FLAGS_AND_ATTRIBUTES(0),

@@ -5,10 +5,14 @@ import {
   applyThemeTokens,
   esc,
   type AppFolder,
+  type AudioOutputDevice,
   type AudioState,
   type DockAppEntry,
   type DockSettings,
   type InstalledAppEntry,
+  type MediaState,
+  type QuickTogglesState,
+  type WeatherForecastPayload,
 } from "../../core/state";
 import {
   activateApp,
@@ -16,8 +20,14 @@ import {
   executeMacro,
   focusWindowInput,
   getDockApps,
+  getQuickToggles,
   invokeSystrayIcon,
   listInstalledApps,
+  loadAppState,
+  mediaControl,
+  mediaProtocolUrl,
+  openQuickSettingUri,
+  openSoundSettings,
   openTaskManager,
   openTrayOverflow,
   openWifiSettings,
@@ -27,7 +37,9 @@ import {
   safeEmit,
   safeInvoke,
   safeListen,
+  saveMediaFile,
   setBrightness,
+  setDefaultAudioOutput,
   setMasterVolume,
   switchInputLanguage,
   toggleMute,
@@ -36,7 +48,7 @@ import {
   type TrayIconEntry,
 } from "../../core/tauri-bridge";
 
-type PopupMode = "menu" | "folder" | "volume" | "systray" | "start" | "quick";
+type PopupMode = "menu" | "folder" | "volume" | "systray" | "start" | "quick" | "weather" | "media";
 
 const ctx = document.querySelector<HTMLElement>("#ctx")!;
 let currentPos: DockSettings["pos"] = "bottom";
@@ -44,6 +56,33 @@ let popupMode: PopupMode = "menu";
 let currentFolder: AppFolder | null = null;
 let volMode = false;
 let volState = { volume: 65, muted: false, brightness: 100 };
+let outputDevices: AudioOutputDevice[] = [];
+let quickToggles: QuickTogglesState = {
+  wifi: true,
+  bluetooth: true,
+  airplane: false,
+  batterySaver: false,
+  nightLight: false,
+  hotspot: false,
+};
+let weatherData: WeatherForecastPayload | null = null;
+let mediaData: MediaState | null = null;
+let mediaVideoSlide = false;
+let mediaPinned = false;
+let filePickerOpen = false;
+let savedVideoUrl: string | null = null;
+let savedYtId: string | null = null;
+let showYtInput = false;
+
+function extractYtId(url: string): string | null {
+  return (url.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/) || [])[1] ?? null;
+}
+
+void loadAppState().then((st) => {
+  const mf = st?.mediaFrame;
+  if (mf?.videoFile) savedVideoUrl = mediaProtocolUrl(mf.videoFile);
+  if (mf?.yt) savedYtId = extractYtId(mf.yt);
+});
 let quickState = {
   online: true,
   layout: "VIE",
@@ -51,6 +90,7 @@ let quickState = {
   dynamicIsland: false,
 };
 let trayIcons: TrayIconEntry[] = [];
+let trayPinEditMode = false;
 let startInstalled: InstalledAppEntry[] = [];
 let startPinned: DockAppEntry[] = [];
 let startQuery = "";
@@ -118,11 +158,41 @@ function renderMenu(app: DockAppEntry): void {
   ctx.innerHTML = html;
 }
 
-function renderFolderMenu(folder: AppFolder): void {
+function renderFolderMenu(folder: AppFolder & { mode?: string }): void {
   popupMode = "folder";
   volMode = false;
   currentFolder = folder;
   ctx.classList.remove("extract-ready");
+
+  // Left-click: sleek macOS-style Liquid Glass App Grid Drawer (clean title + 3-col app icons)
+  if (folder.mode === "view") {
+    const gridHtml = folder.apps.length
+      ? `<div class="p2-fld-grid">` +
+        folder.apps
+          .map(
+            (app) =>
+              `<button type="button" class="p2-fld-tile" data-new="${esc(app.path)}"${app.hwnd ? ` data-hwnd="${app.hwnd}"` : ""} title="${esc(app.name)}">` +
+              `<div class="p2-fld-ico">${
+                app.iconDataUrl
+                  ? `<img src="${app.iconDataUrl}" alt="" />`
+                  : `<span>${esc((app.name || "A").slice(0, 2).toUpperCase())}</span>`
+              }${app.running ? `<i class="p2-fld-dot${app.active ? " on" : ""}"></i>` : ""}</div>` +
+              `<span class="p2-fld-lbl">${esc(app.name)}</span>` +
+              `</button>`
+          )
+          .join("") +
+        `</div>`
+      : `<div class="st-empty">Thư mục trống</div>`;
+
+    ctx.innerHTML =
+      `<div class="p2-fld-card">` +
+      `<div class="p2-fld-hdr"><span>${esc(folder.name)}</span><span class="p2-fld-cnt">${folder.apps.length}</span></div>` +
+      gridHtml +
+      `</div>`;
+    return;
+  }
+
+  // Right-click: full management popup (rename, color, reorder, extract, delete)
   const COLORS = ["#3ddbb0", "#60a5fa", "#a78bfa", "#f472b6", "#fbbf24", "#f87171"];
   let html =
     `<div class="fld-bar">` +
@@ -165,19 +235,63 @@ function renderVolumePopup(): void {
   volMode = true;
   currentFolder = null;
   ctx.classList.remove("extract-ready");
-  const ico = volState.muted || !volState.volume ? "🔇" : volState.volume < 35 ? "🔈" : "🔊";
+  const muted = volState.muted || volState.volume === 0;
+  const volSvg = muted
+    ? `<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`
+    : `<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`;
+
+  const devsHtml = outputDevices.length
+    ? outputDevices
+        .map(
+          (dev) =>
+            `<button type="button" class="p2-dev-row${dev.isDefault ? " active" : ""}" data-dev-id="${esc(dev.id)}" title="${esc(dev.name)}">` +
+            `<i class="p2-dev-bar"></i>` +
+            `<span class="p2-dev-ico">🔊</span>` +
+            `<span class="p2-dev-name">${esc(dev.name)}</span>` +
+            `</button>`
+        )
+        .join("")
+    : `<div class="p2-dev-empty">Default Audio Output</div>`;
+
   ctx.innerHTML =
-    `<div class="ctxw-hdr"><span>🔊 Âm lượng & Độ sáng</span></div>` +
-    `<div class="ctxw-vol-row">` +
-    `<button type="button" class="ctxw-vbtn" data-vol-mute="1" title="Tắt / bật tiếng">${ico}</button>` +
-    `<input type="range" class="ctxw-range" id="ctx-vol-r" min="0" max="100" value="${volState.volume}" />` +
-    `<b id="ctx-vol-b">${volState.muted ? "Tắt" : `${volState.volume}%`}</b>` +
+    `<div class="p2-vol-card">` +
+    `<div class="p2-slider-row p2-vol-slider-row">` +
+    `<button type="button" class="p2-sico" data-vol-mute="1" title="Mute / Unmute">${volSvg}</button>` +
+    `<input type="range" class="p2-range" id="ctx-vol-r" min="0" max="100" value="${volState.volume}" style="--pct:${volState.volume}%" />` +
+    `<span class="p2-sval" id="ctx-vol-b">${muted ? "0" : volState.volume}</span>` +
     `</div>` +
-    `<div class="ctxw-vol-row">` +
-    `<span class="ctxw-vbtn">☀️</span>` +
-    `<input type="range" class="ctxw-range" id="ctx-br-r" min="20" max="100" value="${volState.brightness}" />` +
-    `<b id="ctx-br-b">${volState.brightness}%</b>` +
+    `<div class="p2-dev-lbl">Output device</div>` +
+    `<div class="p2-dev-list">${devsHtml}</div>` +
+    `<button type="button" class="p2-vol-more" data-sound-settings="1"><span>More sound settings</span><span>›</span></button>` +
     `</div>`;
+}
+
+const PINNED_TRAY_KEY = "antisky_pro2_pinned_tray_v1";
+
+function loadPinnedTrayProcs(): string[] {
+  try {
+    const raw = localStorage.getItem(PINNED_TRAY_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed.map(String);
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+function togglePinnedTrayProc(procName: string): string[] {
+  const key = procName.toLowerCase();
+  const cur = loadPinnedTrayProcs();
+  const next = cur.includes(key) ? cur.filter((x) => x !== key) : [...cur, key];
+  try {
+    localStorage.setItem(PINNED_TRAY_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  void safeEmit("systray:pins-changed", next);
+  return next;
 }
 
 function renderSystrayPopup(): void {
@@ -185,31 +299,45 @@ function renderSystrayPopup(): void {
   volMode = false;
   currentFolder = null;
   ctx.classList.remove("extract-ready");
+  const pinned = loadPinnedTrayProcs();
 
   const gridHtml = trayIcons.length
-    ? `<div class="st-grid">` +
+    ? `<div class="p2-st-grid${trayPinEditMode ? " editing" : ""}">` +
       trayIcons
-        .map(
-          (ic, i) =>
-            `<button type="button" class="st-tile" data-st-i="${i}" title="${esc(ic.tooltip || ic.processName)}" style="animation-delay:${Math.min(i, 12) * 22}ms">` +
+        .map((ic, i) => {
+          const procKey = (ic.processName || ic.id).toLowerCase();
+          const isPinned = pinned.includes(procKey);
+          return (
+            `<div class="p2-st-cell${isPinned && trayPinEditMode ? " pinned" : ""}">` +
+            `<button type="button" class="p2-st-tile" data-st-i="${i}" data-st-pin-key="${esc(procKey)}" title="${esc(ic.tooltip || ic.processName)}">` +
             (ic.iconDataUrl
               ? `<img src="${ic.iconDataUrl}" alt="" />`
               : `<span>${esc((ic.processName || "A").slice(0, 2).toUpperCase())}</span>`) +
-            `</button>`
-        )
+            `</button>` +
+            (trayPinEditMode
+              ? `<span class="p2-st-check${isPinned ? " on" : ""}">${isPinned ? "✓" : "+"}</span>`
+              : "") +
+            `</div>`
+          );
+        })
         .join("") +
       `</div>`
-    : `<div class="st-empty">Chưa nhận được icon nào.<br/>Bấm <b>↻ Quét lại</b> hoặc mở <b>Khay gốc</b>.</div>`;
+    : `<div class="st-empty">Chưa có icon nào.<br/>Bấm <b>↻</b> hoặc <b>↗ Gốc</b>.</div>`;
 
   ctx.innerHTML =
-    `<div class="lg-hdr">` +
-    `<span class="lg-title">🔼 Khay chạy nền <b class="lg-pill">${trayIcons.length}</b></span>` +
-    `<div class="lg-hdr-acts">` +
-    `<button type="button" class="lg-chip" data-st-ref="1" title="Quét lại các ứng dụng chạy nền">↻</button>` +
-    `<button type="button" class="lg-chip" data-st-native="1" title="Mở khay hệ thống gốc Windows">↗ Gốc</button>` +
+    `<div class="p2-st-card">` +
+    `<div class="p2-st-hdr">` +
+    `<span class="p2-st-title">Khay hệ thống <b class="p2-st-cnt">${trayIcons.length}</b></span>` +
+    `<div class="p2-st-acts">` +
+    `<button type="button" class="p2-st-chip${trayPinEditMode ? " on" : ""}" data-st-edit="1" title="Chọn icon ghim ra thanh Dock">${trayPinEditMode ? "✓ Xong" : "✎ Ghim"}</button>` +
+    `<button type="button" class="p2-st-chip" data-st-ref="1" title="Quét lại">↻</button>` +
+    `<button type="button" class="p2-st-chip" data-st-native="1" title="Mở khay Windows gốc">↗</button>` +
     `</div></div>` +
     gridHtml +
-    `<div class="st-foot" id="st-tip">Chuột trái để mở · Chuột phải để hiện menu ứng dụng</div>`;
+    `<div class="p2-st-foot" id="st-tip">${
+      trayPinEditMode ? "Bấm vào icon để chọn / bỏ ghim ra thanh Dock" : "Trái: mở · Phải: menu ứng dụng"
+    }</div>` +
+    `</div>`;
 }
 
 function renderStartMenuList(): void {
@@ -301,38 +429,177 @@ function renderQuickSettingsPopup(): void {
   volMode = true;
   currentFolder = null;
   ctx.classList.remove("extract-ready");
-  const ico = volState.muted || !volState.volume ? "🔇" : volState.volume < 35 ? "🔈" : "🔊";
+  const muted = volState.muted || volState.volume === 0;
+  const volSvg = muted
+    ? `<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`
+    : `<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>`;
+  const sunSvg = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`;
+
+  const tiles = [
+    {
+      key: "wifi",
+      label: "Wi-Fi",
+      on: quickToggles.wifi || quickState.online,
+      svg: `<svg viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>`,
+    },
+    {
+      key: "bluetooth",
+      label: "Bluetooth",
+      on: quickToggles.bluetooth,
+      svg: `<svg viewBox="0 0 24 24"><polyline points="6.5 6.5 17.5 17.5 12 23 12 1 17.5 6.5 6.5 17.5"/></svg>`,
+    },
+    {
+      key: "airplane",
+      label: "Airplane",
+      on: quickToggles.airplane,
+      svg: `<svg viewBox="0 0 24 24"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>`,
+    },
+    {
+      key: "battery",
+      label: "Battery saver",
+      on: quickToggles.batterySaver,
+      svg: `<svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`,
+    },
+    {
+      key: "nightlight",
+      label: "Night light",
+      on: quickToggles.nightLight,
+      svg: `<svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`,
+    },
+    {
+      key: "hotspot",
+      label: "Hotspot",
+      on: quickToggles.hotspot,
+      svg: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49M7.76 16.24a6 6 0 0 1 0-8.49M19.07 4.93a10 10 0 0 1 0 14.14M4.93 19.07a10 10 0 0 1 0-14.14"/></svg>`,
+    },
+  ];
 
   ctx.innerHTML =
-    `<div class="qs-wrap">` +
-    `<div class="lg-hdr"><span class="lg-title">🎛️ Trung tâm điều khiển</span>` +
-    `<button type="button" class="lg-chip" data-qs="win-settings" title="Mở Cài đặt Windows">⚙️ Win</button></div>` +
-    `<div class="qs-grid">` +
-    `<button type="button" class="qs-tile${quickState.online ? " on" : ""}" data-qs="wifi">` +
-    `<i>📶</i><div><b>Wi-Fi / Mạng</b><span>${quickState.online ? "Đã kết nối" : "Ngoại tuyến"}</span></div></button>` +
-    `<button type="button" class="qs-tile on" data-qs="lang">` +
-    `<i>🌐</i><div><b>Bộ gõ</b><span>${esc(quickState.layout || "VIE")}</span></div></button>` +
-    `<button type="button" class="qs-tile${quickState.ecoMode ? " on" : ""}" data-qs="eco">` +
-    `<i>🍃</i><div><b>Chế độ Eco</b><span>${quickState.ecoMode ? "Đang bật" : "Đang tắt"}</span></div></button>` +
-    `<button type="button" class="qs-tile${quickState.dynamicIsland ? " on" : ""}" data-qs="island">` +
-    `<i>✨</i><div><b>Dynamic Island</b><span>${quickState.dynamicIsland ? "Đang bật" : "Đang tắt"}</span></div></button>` +
+    `<div class="p2-qs-card">` +
+    `<div class="p2-qs-grid">` +
+    tiles
+      .map(
+        (t) =>
+          `<button type="button" class="p2-qs-tile${t.on ? " on" : ""}" data-p2-qs="${t.key}">` +
+          `<span class="p2-qs-ico">${t.svg}</span>` +
+          `<span class="p2-qs-lbl">${t.label}</span>` +
+          `</button>`
+      )
+      .join("") +
     `</div>` +
-    `<div class="qs-pills">` +
-    `<button type="button" class="qs-pill" data-qs="snip">📸 Chụp màn hình</button>` +
-    `<button type="button" class="qs-pill" data-qs="tm">📈 Task Mgr</button>` +
-    `<button type="button" class="qs-pill" data-qs="lock">🔒 Khóa máy</button>` +
+    `<div class="p2-qs-sliders">` +
+    `<div class="p2-slider-row">` +
+    `<span class="p2-sico">${sunSvg}</span>` +
+    `<input type="range" class="p2-range" id="ctx-br-r" min="10" max="100" value="${volState.brightness}" style="--pct:${volState.brightness}%" />` +
     `</div>` +
-    `<div class="qs-sliders">` +
-    `<div class="ctxw-vol-row">` +
-    `<button type="button" class="ctxw-vbtn" data-vol-mute="1" title="Tắt / bật tiếng">${ico}</button>` +
-    `<input type="range" class="ctxw-range" id="ctx-vol-r" min="0" max="100" value="${volState.volume}" />` +
-    `<b id="ctx-vol-b">${volState.muted ? "Tắt" : `${volState.volume}%`}</b>` +
+    `<div class="p2-slider-row p2-vol-slider-row">` +
+    `<button type="button" class="p2-sico" data-vol-mute="1" title="Mute / Unmute">${volSvg}</button>` +
+    `<input type="range" class="p2-range" id="ctx-vol-r" min="0" max="100" value="${volState.volume}" style="--pct:${volState.volume}%" />` +
+    `<button type="button" class="p2-sico" data-qs="win-settings" title="Dock Settings">⚙️</button>` +
     `</div>` +
-    `<div class="ctxw-vol-row">` +
-    `<span class="ctxw-vbtn">☀️</span>` +
-    `<input type="range" class="ctxw-range" id="ctx-br-r" min="20" max="100" value="${volState.brightness}" />` +
-    `<b id="ctx-br-b">${volState.brightness}%</b>` +
-    `</div></div></div>`;
+    `</div>` +
+    `</div>`;
+}
+
+function renderWeatherPopup(): void {
+  popupMode = "weather";
+  volMode = false;
+  currentFolder = null;
+  ctx.classList.remove("extract-ready");
+  if (!weatherData) return;
+  const w = weatherData;
+  ctx.innerHTML =
+    `<div class="p2-wx-card">` +
+    `<div class="p2-wx-top">` +
+    `<div><div class="p2-wx-city">${esc(w.city)}</div><div class="p2-wx-temp">${w.temp}°C</div></div>` +
+    `<div class="p2-wx-right"><div class="p2-wx-bigico">${w.icon}</div><div class="p2-wx-cond">${esc(w.condition)}</div><div class="p2-wx-hl">C:${w.high}°C  T:${w.low}°C</div></div>` +
+    `</div>` +
+    `<div class="p2-wx-sep"></div>` +
+    `<div class="p2-wx-hours">` +
+    w.hourly
+      .slice(0, 6)
+      .map(
+        (h) =>
+          `<div class="p2-wx-h"><span>${esc(h.label)}</span><b>${h.icon}</b><em>${h.temp}°C</em></div>`
+      )
+      .join("") +
+    `</div></div>`;
+}
+
+function fmtSec(s: number): string {
+  const m = Math.floor(s / 60);
+  const r = Math.floor(s % 60);
+  return `${m}:${String(r).padStart(2, "0")}`;
+}
+
+function renderMediaPopup(): void {
+  popupMode = "media";
+  volMode = false;
+  currentFolder = null;
+  ctx.classList.remove("extract-ready");
+  const m: MediaState = mediaData || {
+    hasSession: false,
+    title: "Chưa phát nhạc",
+    artist: "Mở Video hoặc phát nhạc",
+    sourceApp: "Media",
+    playing: false,
+    position: 0,
+    duration: 0,
+    coverDataUrl: null,
+  };
+  const dur = Math.max(1, m.duration || 0);
+  const pct = m.duration > 0 ? Math.min(100, (m.position / dur) * 100) : 0;
+  const art = m.coverDataUrl
+    ? `<img class="p2-mc-art" src="${esc(m.coverDataUrl)}" alt="" />`
+    : `<div class="p2-mc-art">🎵</div>`;
+
+  const videoStageHtml = savedVideoUrl
+    ? `<video id="p2-inline-vid" class="p2-mc-videl" src="${esc(savedVideoUrl)}" autoplay loop playsinline controls preload="auto"></video>`
+    : savedYtId
+      ? `<iframe id="p2-inline-yt" class="p2-mc-videl" src="https://www.youtube.com/embed/${savedYtId}?autoplay=1&playsinline=1&rel=0&modestbranding=1" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`
+      : `<div class="p2-mc-vidempty">Bấm <b>File</b> chọn video trên máy hoặc <b>YT</b> dán link YouTube</div>`;
+
+  ctx.innerHTML =
+    `<div class="p2-mc-viewport">` +
+    `<div class="p2-mc-track${mediaVideoSlide ? " slide-video" : ""}" id="p2-mc-track">` +
+    // Slide 1: Music View (exact Screenshot 2)
+    `<div class="p2-mc-pane p2-mc-card">` +
+    `<div class="p2-mc-top">` +
+    art +
+    `<div class="p2-mc-info">` +
+    `<div class="p2-mc-src">${esc(m.sourceApp || "Media")}</div>` +
+    `<div class="p2-mc-title" title="${esc(m.title)}">${esc(m.title || "Now Playing")}</div>` +
+    `<div class="p2-mc-artist">${esc(m.artist || "")}</div>` +
+    `</div></div>` +
+    `<div class="p2-mc-prog">` +
+    `<div class="p2-mc-bar" data-mc-seek="1"><i id="p2-mc-pg" style="width:${pct.toFixed(1)}%"></i></div>` +
+    `<div class="p2-mc-times"><span id="p2-mc-pos">${fmtSec(m.position)}</span><span>${m.duration > 0 ? fmtSec(m.duration) : "Live"}</span></div>` +
+    `</div>` +
+    `<div class="p2-mc-ctl">` +
+    `<button type="button" data-mc-cmd="prev" title="Bài trước"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>` +
+    `<button type="button" class="play" data-mc-cmd="toggle" title="Phát / Tạm dừng">${
+      m.playing
+        ? `<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>`
+        : `<svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg>`
+    }</button>` +
+    `<button type="button" data-mc-cmd="next" title="Bài sau"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>` +
+    `<button type="button" class="p2-mc-vid" data-mc-slide="video" title="Trượt sang khung Video (Alt+V)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="14" height="14" rx="2"/><polygon points="22 7 16 10.5 16 13.5 22 17 22 7" fill="currentColor" stroke="none"/></svg></button>` +
+    `</div></div>` +
+    // Slide 2: Video View (slides horizontally inside the exact same card!)
+    `<div class="p2-mc-pane p2-mc-vidpane">` +
+    `<div class="p2-mc-vidstage">${videoStageHtml}</div>` +
+    (showYtInput
+      ? `<div class="p2-mc-ytrow"><input id="p2-mc-ytinp" placeholder="Dán link YouTube…" autocomplete="off" /><button type="button" data-mc-ytgo="1">Phát</button></div>`
+      : "") +
+    `<div class="p2-mc-vidctl">` +
+    `<button type="button" data-mc-slide="music" title="Quay lại Trình phát nhạc">← Nhạc</button>` +
+    `<button type="button" data-mc-pickfile="1" title="Chọn file video trên máy (.mp4, .webm)">File</button>` +
+    `<button type="button" class="${showYtInput ? "on" : ""}" data-mc-ytbar="1" title="Dán link YouTube">YouTube</button>` +
+    `<button type="button" class="${mediaPinned ? "on" : ""}" data-mc-pin="1" title="Ghim nổi khung video">${mediaPinned ? "Đã ghim" : "Ghim"}</button>` +
+    `</div>` +
+    `<input type="file" id="p2-mc-fileinp" accept="video/*" style="display:none" />` +
+    `</div>` +
+    `</div></div>`;
 }
 
 ctx.addEventListener("input", (e) => {
@@ -347,14 +614,14 @@ ctx.addEventListener("input", (e) => {
   if (inp.id === "ctx-vol-r") {
     volState.volume = Number(inp.value);
     volState.muted = volState.volume === 0;
+    inp.style.setProperty("--pct", `${volState.volume}%`);
     const b = document.querySelector<HTMLElement>("#ctx-vol-b");
-    const btn = ctx.querySelector<HTMLElement>("[data-vol-mute]");
-    if (b) b.textContent = volState.muted ? "Tắt" : `${volState.volume}%`;
-    if (btn) btn.textContent = volState.muted || !volState.volume ? "🔇" : volState.volume < 35 ? "🔈" : "🔊";
+    if (b) b.textContent = volState.muted ? "0" : `${volState.volume}`;
     window.clearTimeout(volDebounce);
     volDebounce = window.setTimeout(() => void setMasterVolume(volState.volume), 35);
   } else if (inp.id === "ctx-br-r") {
     volState.brightness = Number(inp.value);
+    inp.style.setProperty("--pct", `${volState.brightness}%`);
     const b = document.querySelector<HTMLElement>("#ctx-br-b");
     if (b) b.textContent = `${volState.brightness}%`;
     window.clearTimeout(brDebounce);
@@ -366,11 +633,20 @@ ctx.addEventListener(
   "wheel",
   (e) => {
     if (!volMode) return;
+    // Only adjust volume when cursor is directly over the volume slider row (never over device list or empty area)
+    const onVolSlider = Boolean((e.target as HTMLElement | null)?.closest(".p2-vol-slider-row"));
+    if (!onVolSlider) return;
     e.preventDefault();
     const delta = e.deltaY < 0 ? 5 : -5;
     volState.volume = Math.max(0, Math.min(100, volState.volume + delta));
     volState.muted = volState.volume === 0;
-    renderVolumePopup();
+    const inp = document.querySelector<HTMLInputElement>("#ctx-vol-r");
+    const b = document.querySelector<HTMLElement>("#ctx-vol-b");
+    if (inp) {
+      inp.value = String(volState.volume);
+      inp.style.setProperty("--pct", `${volState.volume}%`);
+    }
+    if (b) b.textContent = volState.muted ? "0" : `${volState.volume}`;
     window.clearTimeout(volDebounce);
     volDebounce = window.setTimeout(() => void setMasterVolume(volState.volume), 35);
   },
@@ -527,6 +803,12 @@ ctx.addEventListener("click", (e) => {
 
   // Custom System Tray interactions
   if (popupMode === "systray") {
+    if (target.closest("[data-st-edit]")) {
+      e.stopPropagation();
+      trayPinEditMode = !trayPinEditMode;
+      renderSystrayPopup();
+      return;
+    }
     if (target.closest("[data-st-ref]")) {
       void refreshSystrayIcons();
       return;
@@ -538,6 +820,12 @@ ctx.addEventListener("click", (e) => {
     }
     const tile = target.closest<HTMLElement>("[data-st-i]");
     if (tile?.dataset.stI !== undefined) {
+      if (trayPinEditMode && tile.dataset.stPinKey) {
+        e.stopPropagation();
+        togglePinnedTrayProc(tile.dataset.stPinKey);
+        renderSystrayPopup();
+        return;
+      }
       const ic = trayIcons[Number(tile.dataset.stI)];
       if (ic) {
         closeMenu();
@@ -707,6 +995,165 @@ ctx.addEventListener("click", (e) => {
     return;
   }
 
+  // antiSky dock pro 2 — Output Device switcher, Quick Settings 6 tiles, Sound settings, Media controls
+  if (target.closest("[data-st-edit]")) {
+    e.stopPropagation();
+    trayPinEditMode = !trayPinEditMode;
+    renderSystrayPopup();
+    return;
+  }
+
+  if (popupMode === "systray" && trayPinEditMode) {
+    const stTile = target.closest<HTMLElement>("[data-st-pin-key]");
+    if (stTile?.dataset.stPinKey) {
+      e.stopPropagation();
+      togglePinnedTrayProc(stTile.dataset.stPinKey);
+      renderSystrayPopup();
+      return;
+    }
+  }
+
+  const slideBtn = target.closest<HTMLElement>("[data-mc-slide]");
+  if (slideBtn?.dataset.mcSlide) {
+    mediaVideoSlide = slideBtn.dataset.mcSlide === "video";
+    const track = document.querySelector<HTMLElement>("#p2-mc-track");
+    if (track) {
+      track.classList.toggle("slide-video", mediaVideoSlide);
+    } else {
+      renderMediaPopup();
+    }
+    return;
+  }
+
+  if (target.closest("[data-mc-pickfile]")) {
+    const fi = document.querySelector<HTMLInputElement>("#p2-mc-fileinp");
+    if (fi) {
+      filePickerOpen = true;
+      fi.onchange = async () => {
+        filePickerOpen = false;
+        const f = fi.files?.[0];
+        if (!f) return;
+        // Play immediately via ObjectURL so it NEVER fails or lags, then persist in background
+        savedYtId = null;
+        savedVideoUrl = URL.createObjectURL(f);
+        showYtInput = false;
+        mediaVideoSlide = true;
+        renderMediaPopup();
+        try {
+          const ext = (f.name.split(".").pop() || "mp4").toLowerCase();
+          const buf = new Uint8Array(await f.arrayBuffer());
+          const savedName = await saveMediaFile("video", ext, Array.from(buf));
+          if (savedName) savedVideoUrl = mediaProtocolUrl(savedName);
+        } catch {
+          // ObjectURL already playing smoothly
+        }
+      };
+      fi.click();
+      // Safety unlock if user cancels file dialog
+      window.setTimeout(() => {
+        filePickerOpen = false;
+      }, 15_000);
+    }
+    return;
+  }
+
+  if (target.closest("[data-mc-ytbar]")) {
+    showYtInput = !showYtInput;
+    renderMediaPopup();
+    if (showYtInput) {
+      window.setTimeout(() => document.querySelector<HTMLInputElement>("#p2-mc-ytinp")?.focus(), 40);
+    }
+    return;
+  }
+
+  if (target.closest("[data-mc-ytgo]")) {
+    const val = document.querySelector<HTMLInputElement>("#p2-mc-ytinp")?.value.trim() || "";
+    const id = extractYtId(val);
+    if (id) {
+      savedVideoUrl = null;
+      savedYtId = id;
+      showYtInput = false;
+      mediaVideoSlide = true;
+      renderMediaPopup();
+    }
+    return;
+  }
+
+  if (target.closest("[data-mc-pin]")) {
+    mediaPinned = !mediaPinned;
+    renderMediaPopup();
+    return;
+  }
+
+  const devRow = target.closest<HTMLElement>("[data-dev-id]");
+  if (devRow?.dataset.devId) {
+    const devId = devRow.dataset.devId;
+    outputDevices = outputDevices.map((d) => ({ ...d, isDefault: d.id === devId }));
+    renderVolumePopup();
+    void setDefaultAudioOutput(devId).then((updated) => {
+      if (updated) {
+        outputDevices = updated;
+        if (popupMode === "volume") renderVolumePopup();
+      }
+    });
+    return;
+  }
+
+  if (target.closest("[data-sound-settings]")) {
+    void openSoundSettings();
+    closeMenu();
+    return;
+  }
+
+  const p2Qs = target.closest<HTMLElement>("[data-p2-qs]");
+  if (p2Qs?.dataset.p2Qs) {
+    const key = p2Qs.dataset.p2Qs;
+    if (key === "wifi" || key === "bluetooth") {
+      // Optimistic in-place toggle + sync real WinRT Radio state (1-click without closing popup!)
+      if (key === "wifi") {
+        quickToggles.wifi = !quickToggles.wifi;
+        quickState.online = quickToggles.wifi;
+      } else {
+        quickToggles.bluetooth = !quickToggles.bluetooth;
+      }
+      renderQuickSettingsPopup();
+      void openQuickSettingUri(key).then(() =>
+        window.setTimeout(() => {
+          void getQuickToggles().then((fresh) => {
+            if (fresh && popupMode === "quick") {
+              quickToggles = fresh;
+              quickState.online = fresh.wifi;
+              renderQuickSettingsPopup();
+            }
+          });
+        }, 450)
+      );
+      return;
+    }
+    void openQuickSettingUri(key);
+    closeMenu();
+    return;
+  }
+
+  const mcCmd = target.closest<HTMLElement>("[data-mc-cmd]");
+  if (mcCmd?.dataset.mcCmd) {
+    void mediaControl(mcCmd.dataset.mcCmd as "toggle" | "next" | "prev");
+    return;
+  }
+
+  const mcSeek = target.closest<HTMLElement>("[data-mc-seek]");
+  if (mcSeek && mediaData && mediaData.duration > 0) {
+    const r = mcSeek.getBoundingClientRect();
+    const sec = Math.max(
+      0,
+      Math.min(mediaData.duration, Math.round(((e.clientX - r.left) / r.width) * mediaData.duration))
+    );
+    mediaData = { ...mediaData, position: sec };
+    renderMediaPopup();
+    void mediaControl("seek", sec);
+    return;
+  }
+
   const newWin = target.closest<HTMLElement>("[data-new]");
   if (newWin?.dataset.new) {
     const runHwnd = newWin.dataset.hwnd ? Number(newWin.dataset.hwnd) : null;
@@ -812,10 +1259,18 @@ window.addEventListener("focus", () => {
 
 window.addEventListener("blur", () => {
   window.clearTimeout(blurTimer);
-  // Ignore transient activation race while opening from Dock or while pointer-dragging an app out
-  if (folderDrag?.active || Date.now() - openedAt < 520) return;
+  // Never auto-close while picking a video file, dragging a folder, or when Media/Video card is pinned!
+  if (folderDrag?.active || filePickerOpen || (popupMode === "media" && mediaPinned) || Date.now() - openedAt < 520) {
+    return;
+  }
   blurTimer = window.setTimeout(() => {
-    if (!document.hasFocus() && !folderDrag?.active && Date.now() - openedAt >= 520) {
+    if (
+      !document.hasFocus() &&
+      !folderDrag?.active &&
+      !filePickerOpen &&
+      !(popupMode === "media" && mediaPinned) &&
+      Date.now() - openedAt >= 520
+    ) {
       closeMenu();
     }
   }, 180);
@@ -838,7 +1293,12 @@ void safeListen<AppFolder>("ctxmenu:folder", (folder) => {
   renderFolderMenu(folder);
 });
 
-void safeListen<{ volume: number; muted: boolean; brightness: number }>("ctxmenu:volume", (v) => {
+void safeListen<{
+  volume: number;
+  muted: boolean;
+  brightness: number;
+  devices?: AudioOutputDevice[];
+}>("ctxmenu:volume", (v) => {
   openedAt = Date.now();
   window.clearTimeout(blurTimer);
   volState = {
@@ -846,6 +1306,9 @@ void safeListen<{ volume: number; muted: boolean; brightness: number }>("ctxmenu
     muted: Boolean(v.muted),
     brightness: typeof v.brightness === "number" ? v.brightness : volState.brightness,
   };
+  if (Array.isArray(v.devices)) {
+    outputDevices = v.devices;
+  }
   renderVolumePopup();
 });
 
@@ -903,6 +1366,7 @@ void safeListen<{
   brightness: number;
   ecoMode: boolean;
   dynamicIsland: boolean;
+  toggles?: QuickTogglesState;
 }>("ctxmenu:quick", (q) => {
   openedAt = Date.now();
   window.clearTimeout(blurTimer);
@@ -917,15 +1381,70 @@ void safeListen<{
     muted: Boolean(q.muted),
     brightness: typeof q.brightness === "number" ? q.brightness : volState.brightness,
   };
+  if (q.toggles) {
+    quickToggles = q.toggles;
+  }
   renderQuickSettingsPopup();
+});
+
+void safeListen<WeatherForecastPayload>("ctxmenu:weather", (w) => {
+  openedAt = Date.now();
+  window.clearTimeout(blurTimer);
+  weatherData = w;
+  renderWeatherPopup();
+});
+
+void safeListen<MediaState & { openVideo?: boolean }>("ctxmenu:media", (m) => {
+  openedAt = Date.now();
+  window.clearTimeout(blurTimer);
+  if (m && typeof m.openVideo === "boolean") {
+    mediaVideoSlide = m.openVideo;
+  } else {
+    mediaVideoSlide = false;
+  }
+  if (m && m.title !== undefined) mediaData = m;
+  renderMediaPopup();
+});
+
+void safeListen<MediaState>("media:sync", (m) => {
+  mediaData = m;
+  if (popupMode === "media") {
+    // Update progress in-place so active <video> or YouTube <iframe> NEVER stutters or resets!
+    const pg = document.querySelector<HTMLElement>("#p2-mc-pg");
+    const posEl = document.querySelector<HTMLElement>("#p2-mc-pos");
+    if (pg && posEl) {
+      const dur = Math.max(1, m.duration || 0);
+      const pct = m.duration > 0 ? Math.min(100, (m.position / dur) * 100) : 0;
+      pg.style.width = `${pct.toFixed(1)}%`;
+      posEl.textContent = fmtSec(m.position);
+    } else if (!mediaVideoSlide) {
+      renderMediaPopup();
+    }
+  }
 });
 
 void safeListen("ctxmenu:close", () => {
   closeMenu();
 });
 
+void safeListen("ctxmenu:outside-click", () => {
+  if (
+    !folderDrag?.active &&
+    !filePickerOpen &&
+    !(popupMode === "media" && mediaPinned) &&
+    Date.now() - openedAt >= 260
+  ) {
+    closeMenu();
+  }
+});
+
 void safeListen("window:switched", () => {
-  if (!folderDrag?.active && Date.now() - openedAt >= 350) {
+  if (
+    !folderDrag?.active &&
+    !filePickerOpen &&
+    !(popupMode === "media" && mediaPinned) &&
+    Date.now() - openedAt >= 350
+  ) {
     closeMenu();
   }
 });

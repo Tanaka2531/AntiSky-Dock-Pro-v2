@@ -2,16 +2,17 @@ import "../../styles/tokens.css";
 import "../../styles/popups.css";
 
 import { applyThemeTokens, esc, type DockSettings } from "../../core/state";
-import { activateApp, closeAppWindow, hideTabPreview, safeListen } from "../../core/tauri-bridge";
+import { activateApp, closeAppWindow, hideTabPreview, safeEmit, safeListen } from "../../core/tauri-bridge";
 
 interface PreviewData {
-  mode?: "tab" | "window";
+  mode?: "tab" | "window" | "multi-window";
   tabId?: number | null;
   hwnd?: number | null;
   title: string;
   url: string;
   color: string;
   previewDataUrl?: string | null;
+  windows?: Array<{ hwnd: number; title: string; active: boolean }> | null;
 }
 
 const pv = document.querySelector<HTMLElement>("#pv")!;
@@ -19,6 +20,26 @@ let currentTabId: number | null = null;
 let lastData: PreviewData | null = null;
 
 function renderPreview(data: PreviewData): void {
+  if (data.mode === "multi-window" && data.windows && data.windows.length > 0) {
+    pv.classList.add("pv-multi-host");
+    pv.innerHTML =
+      `<div class="pv-multi">` +
+      data.windows
+        .map(
+          (w) =>
+            `<div class="pv-multi-card${w.active ? " active" : ""}">` +
+            `<div class="pu pv-win-hdr" data-pv-focus="${w.hwnd}">` +
+            `<span title="${esc(w.title)}">${esc(w.title)}</span>` +
+            `<button class="pv-close" data-pv-close="${w.hwnd}" title="Đóng cửa sổ">×</button>` +
+            `</div>` +
+            `<div class="pb pv-dwm-slot" data-pv-focus="${w.hwnd}"></div>` +
+            `</div>`
+        )
+        .join("") +
+      `</div>`;
+    return;
+  }
+  pv.classList.remove("pv-multi-host");
   if (data.mode === "window" && data.hwnd) {
     pv.innerHTML =
       `<div class="pu pv-win-hdr" data-pv-focus="${data.hwnd}">` +
@@ -51,8 +72,13 @@ pv.addEventListener("click", (e) => {
   }
 });
 
+pv.addEventListener("mouseenter", () => {
+  void safeEmit("preview:hovered", true);
+});
+
 pv.addEventListener("mouseleave", () => {
-  if (lastData?.mode === "window") {
+  void safeEmit("preview:hovered", false);
+  if (lastData?.mode === "window" || lastData?.mode === "multi-window") {
     void hideTabPreview();
   }
 });

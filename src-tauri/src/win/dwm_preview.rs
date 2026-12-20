@@ -1,36 +1,40 @@
 //! Live DWM Thumbnail (Aero Peek) preview composited directly onto the `preview` popup window.
-//! Zero-CPU live 60fps window preview using Win32 `DwmRegisterThumbnail`.
+//! Supports single AND side-by-side multi-window live 60fps DWM thumbnails (Win10 & Win11, Anti-Cheat safe).
 
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
-static ACTIVE_THUMBNAIL: Mutex<isize> = Mutex::new(0);
+static ACTIVE_THUMBNAILS: OnceLock<Mutex<Vec<isize>>> = OnceLock::new();
+
+fn thumbs() -> &'static Mutex<Vec<isize>> {
+    ACTIVE_THUMBNAILS.get_or_init(|| Mutex::new(Vec::new()))
+}
 
 #[cfg(target_os = "windows")]
 pub fn unregister_thumbnail() {
     use windows::Win32::Graphics::Dwm::DwmUnregisterThumbnail;
 
-    let mut guard = ACTIVE_THUMBNAIL.lock().unwrap_or_else(|e| e.into_inner());
-    if *guard != 0 {
-        unsafe {
-            let _ = DwmUnregisterThumbnail(*guard);
+    let mut guard = thumbs().lock().unwrap_or_else(|e| e.into_inner());
+    for handle in guard.drain(..) {
+        if handle != 0 {
+            unsafe {
+                let _ = DwmUnregisterThumbnail(handle);
+            }
         }
-        *guard = 0;
     }
 }
 
 #[cfg(not(target_os = "windows"))]
 pub fn unregister_thumbnail() {}
 
-/// Attaches a live DWM thumbnail of `src_hwnd_raw` into `dst_hwnd_raw` inside the given client rect.
 #[cfg(target_os = "windows")]
-pub fn attach_thumbnail(
+fn register_one(
     dst_hwnd_raw: isize,
     src_hwnd_raw: isize,
     left: i32,
     top: i32,
     right: i32,
     bottom: i32,
-) -> bool {
+) -> Option<isize> {
     use windows::Win32::Foundation::{BOOL, HWND, RECT, SIZE};
     use windows::Win32::Graphics::Dwm::{
         DwmQueryThumbnailSourceSize, DwmRegisterThumbnail, DwmUpdateThumbnailProperties,
@@ -39,20 +43,17 @@ pub fn attach_thumbnail(
     };
     use windows::Win32::UI::WindowsAndMessaging::IsWindow;
 
-    unregister_thumbnail();
-
     let dst = HWND(dst_hwnd_raw as *mut core::ffi::c_void);
     let src = HWND(src_hwnd_raw as *mut core::ffi::c_void);
 
     unsafe {
         if dst.0.is_null() || src.0.is_null() || !IsWindow(src).as_bool() {
-            return false;
+            return None;
         }
         let Ok(thumb) = DwmRegisterThumbnail(dst, src) else {
-            return false;
+            return None;
         };
 
-        // Preserve source aspect ratio cleanly inside the target box
         let box_w = (right - left).max(1) as f64;
         let box_h = (bottom - top).max(1) as f64;
         let mut dest_rect = RECT {
@@ -92,13 +93,45 @@ pub fn attach_thumbnail(
 
         if DwmUpdateThumbnailProperties(thumb, &props).is_err() {
             let _ = windows::Win32::Graphics::Dwm::DwmUnregisterThumbnail(thumb);
-            return false;
+            return None;
         }
-
-        let mut guard = ACTIVE_THUMBNAIL.lock().unwrap_or_else(|e| e.into_inner());
-        *guard = thumb;
-        true
+        Some(thumb)
     }
+}
+
+/// Attaches a single live DWM thumbnail into `dst_hwnd_raw`.
+#[cfg(target_os = "windows")]
+pub fn attach_thumbnail(
+    dst_hwnd_raw: isize,
+    src_hwnd_raw: isize,
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+) -> bool {
+    unregister_thumbnail();
+    if let Some(t) = register_one(dst_hwnd_raw, src_hwnd_raw, left, top, right, bottom) {
+        let mut guard = thumbs().lock().unwrap_or_else(|e| e.into_inner());
+        guard.push(t);
+        return true;
+    }
+    false
+}
+
+/// Attaches multiple side-by-side live DWM thumbnails simultaneously into `dst_hwnd_raw`.
+#[cfg(target_os = "windows")]
+pub fn attach_thumbnails(dst_hwnd_raw: isize, slots: &[(isize, i32, i32, i32, i32)]) -> usize {
+    unregister_thumbnail();
+    let mut created = Vec::with_capacity(slots.len());
+    for &(src, l, t, r, b) in slots {
+        if let Some(handle) = register_one(dst_hwnd_raw, src, l, t, r, b) {
+            created.push(handle);
+        }
+    }
+    let count = created.len();
+    let mut guard = thumbs().lock().unwrap_or_else(|e| e.into_inner());
+    *guard = created;
+    count
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -111,4 +144,9 @@ pub fn attach_thumbnail(
     _bottom: i32,
 ) -> bool {
     false
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn attach_thumbnails(_dst_hwnd_raw: isize, _slots: &[(isize, i32, i32, i32, i32)]) -> usize {
+    0
 }

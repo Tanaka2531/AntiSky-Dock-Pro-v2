@@ -38,6 +38,151 @@ pub async fn execute_macro(macro_type: String, value: String) -> Result<(), Stri
         .map_err(|e| e.to_string())?
 }
 
+#[cfg(target_os = "windows")]
+fn find_desktop_listview_hwnd() -> Option<windows::Win32::Foundation::HWND> {
+    use windows::core::w;
+    use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, FindWindowExW, FindWindowW};
+
+    unsafe {
+        let progman = FindWindowW(w!("Progman"), None).ok();
+        if let Some(pm) = progman {
+            if let Ok(def_view) = FindWindowExW(pm, None, w!("SHELLDLL_DefView"), None) {
+                if !def_view.0.is_null() {
+                    if let Ok(lv) = FindWindowExW(def_view, None, w!("SysListView32"), None) {
+                        if !lv.0.is_null() {
+                            return Some(lv);
+                        }
+                    }
+                }
+            }
+        }
+        // Fallback when WorkerW owns SHELLDLL_DefView (e.g. Wallpaper Engine / Win11 desktop)
+        let mut found: isize = 0;
+        unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            if let Ok(def_view) = FindWindowExW(hwnd, None, w!("SHELLDLL_DefView"), None) {
+                if !def_view.0.is_null() {
+                    if let Ok(lv) = FindWindowExW(def_view, None, w!("SysListView32"), None) {
+                        if !lv.0.is_null() {
+                            *(lparam.0 as *mut isize) = lv.0 as isize;
+                            return BOOL(0);
+                        }
+                    }
+                }
+            }
+            BOOL(1)
+        }
+        let _ = EnumWindows(Some(enum_cb), LPARAM(&mut found as *mut isize as isize));
+        if found != 0 {
+            Some(HWND(found as *mut std::ffi::c_void))
+        } else {
+            None
+        }
+    }
+}
+
+#[tauri::command]
+pub fn are_desktop_icons_visible() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
+        if let Some(lv) = find_desktop_listview_hwnd() {
+            return unsafe { IsWindowVisible(lv).as_bool() };
+        }
+    }
+    true
+}
+
+#[tauri::command]
+pub fn toggle_desktop_icons(show: Option<bool>) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{IsWindowVisible, ShowWindow, SW_HIDE, SW_SHOW};
+        if let Some(lv) = find_desktop_listview_hwnd() {
+            unsafe {
+                let cur = IsWindowVisible(lv).as_bool();
+                let next = show.unwrap_or(!cur);
+                let _ = ShowWindow(lv, if next { SW_SHOW } else { SW_HIDE });
+                return next;
+            }
+        }
+    }
+    show.unwrap_or(true)
+}
+
+#[tauri::command]
+pub fn is_running_as_admin() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows::Win32::Security::{
+            GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
+        };
+        use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+        unsafe {
+            let mut token = HANDLE::default();
+            if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
+                return false;
+            }
+            let mut elevation = TOKEN_ELEVATION::default();
+            let mut ret_len = 0u32;
+            let ok = GetTokenInformation(
+                token,
+                TokenElevation,
+                Some(&mut elevation as *mut _ as *mut _),
+                std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+                &mut ret_len,
+            )
+            .is_ok();
+            let _ = CloseHandle(token);
+            ok && elevation.TokenIsElevated != 0
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
+#[tauri::command]
+pub fn restart_as_admin(app: AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        use windows::core::PCWSTR;
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let verb: Vec<u16> = OsStr::new("runas").encode_wide().chain(Some(0)).collect();
+        let file: Vec<u16> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
+
+        let res = unsafe {
+            ShellExecuteW(
+                None,
+                PCWSTR(verb.as_ptr()),
+                PCWSTR(file.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if (res.0 as isize) <= 32 {
+            return Err("Người dùng đã hủy hoặc không thể nâng quyền Admin (UAC)".into());
+        }
+        // Cleanly exit current non-elevated instance so elevated instance takes over
+        app.exit(0);
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = app;
+        Err("Only supported on Windows".into())
+    }
+}
+
 #[tauri::command]
 pub async fn get_autostart() -> bool {
     tauri::async_runtime::spawn_blocking(win::autostart::is_autostart_enabled)
@@ -88,6 +233,41 @@ pub async fn open_task_manager() -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(win::status::open_task_manager)
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn get_quick_toggles() -> win::status::QuickTogglesState {
+    tauri::async_runtime::spawn_blocking(win::status::get_quick_toggles)
+        .await
+        .unwrap_or(win::status::QuickTogglesState {
+            wifi: true,
+            bluetooth: true,
+            airplane: false,
+            battery_saver: false,
+            night_light: false,
+            hotspot: false,
+        })
+}
+
+#[tauri::command]
+pub async fn open_quick_setting_uri(key: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || win::status::open_quick_setting_uri(&key))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn open_recycle_bin() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(win::status::open_recycle_bin)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn list_systray_icons_inline() -> Vec<win::systray::TrayIconEntry> {
+    tauri::async_runtime::spawn_blocking(win::systray::list_tray_icons)
+        .await
+        .unwrap_or_default()
 }
 
 #[tauri::command]

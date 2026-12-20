@@ -1,10 +1,14 @@
 use crate::core::logger::{log_error, log_info};
 use crate::core::state::{
     get_last_full_dock_geo, is_dock_off, is_eco_mode, reset_last_dock_geo, ACTIVE_MONITOR_IDX,
-    ADAPTIVE_GLASS_ON, DOCK_IS_LOCKED, DYNAMIC_ISLAND_ON, FULLSCREEN_AUTO_HIDE, INTELLIHIDE_ON,
-    WIDGET_CLIPBOARD_ON, WIDGET_CLOCK_ON, WIDGET_MEDIA_ON, WIDGET_SYSINFO_ON, WIDGET_VOLUME_ON,
+    DOCK_IS_LOCKED, DYNAMIC_ISLAND_ON, FULLSCREEN_AUTO_HIDE, GAME_FULLSCREEN_ACTIVE,
+    INTELLIHIDE_ON, WIDGET_CLIPBOARD_ON, WIDGET_CLOCK_ON, WIDGET_MEDIA_ON, WIDGET_SYSINFO_ON,
+    WIDGET_VOLUME_ON,
 };
-use crate::core::window_manager::{enforce_z_order, get_monitor_metrics_by_index};
+use crate::core::window_manager::{
+    enforce_z_order, get_monitor_metrics_by_index, trim_hidden_window_memory,
+    wake_webview_visibility,
+};
 use crate::storage::pinned::load_pinned_apps;
 use crate::win;
 use crate::win::windows_tracker::DockAppEntry;
@@ -274,6 +278,7 @@ pub fn spawn_all_workers(app: AppHandle) {
 
             if (is_dock_off() && !island_on)
                 || DOCK_IS_LOCKED.load(Ordering::Relaxed)
+                || GAME_FULLSCREEN_ACTIVE.load(Ordering::Relaxed)
                 || (!want_media && !want_vol)
             {
                 return Duration::from_millis(4500);
@@ -324,6 +329,7 @@ pub fn spawn_all_workers(app: AppHandle) {
             let want_clk = WIDGET_CLOCK_ON.load(Ordering::Relaxed) && !is_dock_off();
 
             if DOCK_IS_LOCKED.load(Ordering::Relaxed)
+                || GAME_FULLSCREEN_ACTIVE.load(Ordering::Relaxed)
                 || ((is_dock_off() && !island_on) || (!want_sys && !want_clk))
             {
                 return Duration::from_millis(6000);
@@ -353,6 +359,7 @@ pub fn spawn_all_workers(app: AppHandle) {
         spawn_safe_loop("clipboard", move || {
             if !WIDGET_CLIPBOARD_ON.load(Ordering::Relaxed)
                 || DOCK_IS_LOCKED.load(Ordering::Relaxed)
+                || GAME_FULLSCREEN_ACTIVE.load(Ordering::Relaxed)
                 || is_dock_off()
             {
                 return Duration::from_millis(3500);
@@ -430,7 +437,7 @@ pub fn spawn_all_workers(app: AppHandle) {
                 let _ = app.emit("dock:overlap-state", false);
             }
 
-            if !is_dock_off() && ADAPTIVE_GLASS_ON.load(Ordering::SeqCst) {
+            if !is_dock_off() {
                 if let Some(dock) = app.get_webview_window("dock") {
                     let dock_hwnd = dock.hwnd().map(|h| h.0 as isize).unwrap_or(0);
                     let maximized = win::fullscreen::is_any_window_maximized_on_monitor(
@@ -466,19 +473,26 @@ pub fn spawn_all_workers(app: AppHandle) {
             let fs = win::fullscreen::is_fullscreen_active_on_monitor(m.x, m.y, m.w, m.h, dock_hwnd);
             if fs && !hidden_for_fs {
                 hidden_for_fs = true;
+                GAME_FULLSCREEN_ACTIVE.store(true, Ordering::SeqCst);
                 win::appbar::remove_appbar();
                 let _ = dock.hide();
-                for lbl in ["calendar", "preview", "island"] {
+                trim_hidden_window_memory(&app, &dock);
+                // Hide ALL overlay windows so ZERO HWND_TOPMOST window sits over fullscreen games
+                for lbl in ["calendar", "contextmenu", "preview", "island", "notifications", "snip"] {
                     if let Some(w) = app.get_webview_window(lbl) {
                         let _ = w.hide();
+                        trim_hidden_window_memory(&app, &w);
                     }
                 }
                 let _ = app.emit("dock:fullscreen-state", true);
             } else if !fs && hidden_for_fs {
                 hidden_for_fs = false;
+                GAME_FULLSCREEN_ACTIVE.store(false, Ordering::SeqCst);
+                wake_webview_visibility(&app, &dock);
                 let _ = dock.show();
                 if DYNAMIC_ISLAND_ON.load(Ordering::SeqCst) {
                     if let Some(isl) = app.get_webview_window("island") {
+                        wake_webview_visibility(&app, &isl);
                         let _ = isl.show();
                     }
                 }
@@ -488,6 +502,23 @@ pub fn spawn_all_workers(app: AppHandle) {
             }
 
             Duration::from_millis(500)
+        });
+    }
+
+    // 7. Periodic RAM & Garbage Cleanup (every 5 minutes: trim idle hidden WebView2 memory + prune dead tray icons)
+    {
+        let app = app.clone();
+        spawn_safe_loop("ram-gc", move || {
+            for lbl in ["calendar", "contextmenu", "preview", "notifications", "settings", "launcher", "restore", "island", "snip", "desktopwidget"] {
+                if let Some(w) = app.get_webview_window(lbl) {
+                    if !w.is_visible().unwrap_or(false) {
+                        trim_hidden_window_memory(&app, &w);
+                    }
+                }
+            }
+            // Also prune tray icons belonging to exited processes
+            let _ = win::systray::list_tray_icons();
+            Duration::from_secs(300)
         });
     }
 

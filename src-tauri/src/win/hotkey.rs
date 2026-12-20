@@ -104,7 +104,15 @@ pub fn spawn_emergency_hotkey(app: AppHandle) {
 
     std::thread::spawn(move || unsafe {
         const EMERGENCY_ID: i32 = 0x5442; // 'TB'
+        const VIDEO_TOGGLE_ID: i32 = 0x5644; // 'VD'
+        const SNIP_ID: i32 = 0x534E; // 'SN'
+        const PICKER_ID: i32 = 0x504B; // 'PK'
+        const DESKTOP_ICONS_ID: i32 = 0x4449; // 'DI'
         const VK_T: u32 = 0x54;
+        const VK_V: u32 = 0x56;
+        const VK_S: u32 = 0x53;
+        const VK_P: u32 = 0x50;
+        const VK_D: u32 = 0x44;
 
         let tid = GetCurrentThreadId();
         HOTKEY_THREAD_ID.store(tid, Ordering::SeqCst);
@@ -115,6 +123,14 @@ pub fn spawn_emergency_hotkey(app: AppHandle) {
             MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
             VK_T,
         );
+        // Global Alt+V hotkey to show/hide the Video Card
+        let _ = RegisterHotKey(None, VIDEO_TOGGLE_ID, MOD_ALT | MOD_NOREPEAT, VK_V);
+        // Global Alt+S hotkey to launch Lightshot-style Screenshot Snip
+        let _ = RegisterHotKey(None, SNIP_ID, MOD_ALT | MOD_NOREPEAT, VK_S);
+        // Global Alt+P hotkey to launch Color Picker Eyedropper
+        let _ = RegisterHotKey(None, PICKER_ID, MOD_ALT | MOD_NOREPEAT, VK_P);
+        // Global Alt+D hotkey to toggle Desktop Icons visibility
+        let _ = RegisterHotKey(None, DESKTOP_ICONS_ID, MOD_ALT | MOD_NOREPEAT, VK_D);
 
         let mut registered: HashMap<i32, String> = HashMap::new();
 
@@ -153,6 +169,29 @@ pub fn spawn_emergency_hotkey(app: AppHandle) {
                     crate::win::appbar::remove_appbar();
                     crate::win::taskbar::restore_windows_taskbar();
                     let _ = app.emit("taskbar:restored", ());
+                } else if id == VIDEO_TOGGLE_ID {
+                    let _ = app.emit("dock:toggle-video-card", ());
+                } else if id == SNIP_ID {
+                    let app_c = app.clone();
+                    let _ = app.run_on_main_thread(move || {
+                        let _ = crate::commands::windows::start_screenshot_snip(app_c);
+                    });
+                } else if id == PICKER_ID {
+                    let app_c = app.clone();
+                    let _ = app.run_on_main_thread(move || {
+                        let _ = crate::commands::windows::start_color_picker(app_c);
+                    });
+                } else if id == DESKTOP_ICONS_ID {
+                    let visible = crate::commands::system::toggle_desktop_icons(None);
+                    let _ = app.emit(
+                        "island:alert",
+                        serde_json::json!({
+                            "id": format!("desk_{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)),
+                            "title": if visible { "🖥️ Đã hiện lại icon Desktop" } else { "🖥️ Đã ẩn icon Desktop" },
+                            "body": "Nhấn Alt+D lần nữa để bật/tắt nhanh",
+                            "urgency": "info"
+                        }),
+                    );
                 } else if let Some(action) = registered.get(&id) {
                     let _ = app.emit("hotkey:fired", action.clone());
                 }
@@ -163,6 +202,10 @@ pub fn spawn_emergency_hotkey(app: AppHandle) {
             let _ = UnregisterHotKey(None, id);
         }
         let _ = UnregisterHotKey(None, EMERGENCY_ID);
+        let _ = UnregisterHotKey(None, VIDEO_TOGGLE_ID);
+        let _ = UnregisterHotKey(None, SNIP_ID);
+        let _ = UnregisterHotKey(None, PICKER_ID);
+        let _ = UnregisterHotKey(None, DESKTOP_ICONS_ID);
     });
 }
 

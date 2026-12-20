@@ -576,12 +576,12 @@ pub fn sync_dock_geometry(
         let avail_logical_w = avail_w as f64 / m.scale;
 
         let target_full_w = match wm {
-            "full" => (avail_logical_w - 8.0).max(600.0),
+            "full" => avail_logical_w.max(600.0),
             "wide" => (avail_logical_w * 0.88).clamp(720.0, avail_logical_w - 16.0),
             _ => (avail_logical_w - 24.0).clamp(600.0, 1180.0),
         };
 
-        let logical_w = if is_pinned {
+        let logical_w = if is_pinned || wm == "full" {
             avail_logical_w
         } else if mini {
             width
@@ -593,32 +593,42 @@ pub fn sync_dock_geometry(
         let max_h = (screen_logical_h * 0.62).clamp(240.0, 560.0);
         let logical_h = height.clamp(72.0, max_h);
 
-        let pw = if is_pinned {
+        let pw = if is_pinned || wm == "full" {
             avail_w as u32
         } else {
             (logical_w * m.scale).round() as u32
         };
         let ph = (logical_h * m.scale).round() as u32;
 
-        let px = if is_pinned {
+        let px = if is_pinned || wm == "full" {
             avail_x
         } else {
             avail_x + ((avail_w - pw as i32) / 2)
         };
 
+        let eff_margin = if wm == "full" { 0 } else { margin };
         let py = if edge == "top" {
             if taskbar_hidden {
-                m.y + margin
+                m.y + eff_margin
             } else {
-                wy + margin
+                wy + eff_margin
             }
         } else if taskbar_hidden {
-            m.y + m.h - ph as i32 - margin
+            m.y + m.h - ph as i32 - eff_margin
         } else {
-            wy + wh - ph as i32 - margin
+            wy + wh - ph as i32 - eff_margin
         };
 
-        (px, py, pw, ph, ph as i32)
+        // For Pro 2 full-width bar (logical_h includes transparent magnification headroom),
+        // only reserve the actual 48px bar height in Windows AppBar so maximized apps sit FLUSH
+        // directly above the bar with ZERO empty wallpaper gap!
+        let appbar_h = if wm == "full" && !is_pinned {
+            (48.0 * m.scale).round() as i32
+        } else {
+            ph as i32
+        };
+
+        (px, py, pw, ph, appbar_h)
     };
 
     // Skip redundant native resize/reposition ONLY if AppBar registration state is already satisfied!
@@ -988,10 +998,17 @@ pub fn compute_anchored_popup_pos(
             (x, y)
         }
         _ => {
-            // bottom
+            // bottom: when anchor_y > 8 (e.g. Pro 2 3-pill bar with transparent magnification headroom above pills),
+            // anchor popup directly 8px above the clicked pill instead of floating above the invisible headroom!
             let ax = dock_pos.x + (anchor_x * m.scale).round() as i32;
-            let x = if center_on_anchor { ax - pw / 2 } else { ax };
-            let y = dock_pos.y - ph - gap;
+            let x = if center_on_anchor { ax - pw / 2 } else { ax - pw };
+            let pill_top_y = if anchor_y > 8.0 {
+                dock_pos.y + (anchor_y * m.scale).round() as i32
+            } else {
+                dock_pos.y
+            };
+            let pro_gap = (8.0 * m.scale).round() as i32;
+            let y = pill_top_y - ph - pro_gap.max(gap);
             (x, y)
         }
     };
@@ -1030,11 +1047,11 @@ pub fn position_dynamic_island(
 
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(app, mon_idx);
-    let (lw, lh) = if expanded {
-        (368.0, 112.0)
-    } else {
-        (210.0, 40.0)
-    };
+    // Keep a fixed transparent top-center stage (380x116) so CSS morphs the pill
+    // smoothly at 60fps (compact -> expand -> shrink -> close) with ZERO Win32 resize snapping!
+    let _ = expanded;
+    let lw = 380.0;
+    let lh = 116.0;
     let pw = (lw * m.scale).round() as u32;
     let ph = (lh * m.scale).round() as u32;
     let px = m.x + ((m.w - pw as i32) / 2);

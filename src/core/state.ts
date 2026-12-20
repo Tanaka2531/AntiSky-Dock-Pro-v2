@@ -71,6 +71,8 @@ export interface DockSettings {
   mcWidth: number;
   npWidth: number;
   size: number;
+  dockPad?: number;
+  dockOffset?: number;
   iconRadius: number;
   mag: number;
   col: boolean;
@@ -103,6 +105,25 @@ export interface DockSettings {
   autoHideOnSwitch: boolean;
   autoCheckUpdate: boolean;
   compactControls: boolean;
+  pro2Bar?: boolean;
+  pro2UnifiedBar?: boolean;
+  dockBgColor?: string;
+  dockOpacity?: number;
+  desktopWidget?: boolean;
+  desktopWidgetTheme?: "aurora" | "ring" | "corner" | "stack" | "ribbon" | "edge";
+  desktopWidgetThemeBg?: boolean;
+  desktopWidgetClockColor?: "auto" | "light" | "dark";
+  desktopWidgetPos?: "center" | "top-center" | "top-left" | "top-right";
+  desktopWidgetScale?: number;
+  desktopWidgetOpacity?: number;
+  desktopWidgetShowMusic?: boolean;
+  desktopWidgetShowLunar?: boolean;
+  desktopWidgetShowSys?: boolean;
+  activeProfile?: "work" | "game";
+  geminiApiKey?: string;
+  geminiModel?: string;
+  geminiModelsList?: string[];
+  geminiSystemPrompt?: string;
   centerApps: boolean;
   miniWidgets: WidgetId[];
   dynamicIsland: boolean;
@@ -176,10 +197,38 @@ export interface MediaState {
   hasSession: boolean;
   title: string;
   artist: string;
+  sourceApp?: string;
   playing: boolean;
   position: number;
   duration: number;
   coverDataUrl: string | null;
+}
+
+export interface AudioOutputDevice {
+  id: string;
+  name: string;
+  isDefault: boolean;
+}
+
+export interface QuickTogglesState {
+  wifi: boolean;
+  bluetooth: boolean;
+  airplane: boolean;
+  batterySaver: boolean;
+  nightLight: boolean;
+  hotspot: boolean;
+}
+
+export interface WeatherForecastPayload {
+  city: string;
+  temp: number;
+  condition: string;
+  icon: string;
+  high: number;
+  low: number;
+  humidity: number;
+  wind: number;
+  hourly: Array<{ label: string; icon: string; temp: number }>;
 }
 
 export interface AudioState {
@@ -469,7 +518,7 @@ export const DEFAULT_SETTINGS: DockSettings = {
   dynamicIslandReportsOnly: false,
   nasaniReportAlerts: true,
   ecoMode: false,
-  githubRepo: "antisky-stack/AntiSky-dock",
+  githubRepo: "antisky-stack/AntiSky-Dock-Pro-v2",
   monitorIndex: 0,
   mcSide: "left",
   widgetLayout: cloneDefaultWidgetLayout(),
@@ -689,6 +738,18 @@ export function applyThemeTokens(s: DockSettings): void {
   root.classList.toggle("lg", s.lg);
   root.classList.toggle("adaptive-glass", Boolean(s.adaptiveGlass));
   root.style.setProperty("--lb", `${s.blur}px`);
+  root.style.setProperty("--p2-blur", `${Math.max(0, Math.min(40, s.blur ?? 28))}px`);
+  const alpha = Math.max(0.15, Math.min(0.96, (s.dockOpacity ?? 56) / 100));
+  root.style.setProperty("--p2-alpha", String(alpha));
+  root.style.setProperty("--p2-alpha-top", String(Math.max(0.1, alpha - 0.1)));
+  if (s.dockBgColor && /^#[0-9a-f]{6}$/i.test(s.dockBgColor)) {
+    const r = parseInt(s.dockBgColor.slice(1, 3), 16);
+    const g = parseInt(s.dockBgColor.slice(3, 5), 16);
+    const b = parseInt(s.dockBgColor.slice(5, 7), 16);
+    root.style.setProperty("--p2-bg-rgb", `${r}, ${g}, ${b}`);
+  } else {
+    root.style.removeProperty("--p2-bg-rgb");
+  }
 
   // Dynamic Wallpaper Accent override
   if (s.dynamicWallpaperAccent && s.wallpaperAccentHex && /^#[0-9a-f]{6}$/i.test(s.wallpaperAccentHex)) {

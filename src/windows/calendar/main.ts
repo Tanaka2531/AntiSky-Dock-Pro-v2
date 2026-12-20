@@ -1,6 +1,7 @@
 import "../../styles/tokens.css";
 import "../../styles/popups.css";
 
+import { daysUntilLunarNewYear, solarToLunar } from "../../core/lunar";
 import {
   applyThemeTokens,
   esc,
@@ -32,34 +33,96 @@ cal.addEventListener("click", (e) => {
     }
   }
 });
+
 let state: CalendarState = { notes: {}, rem: [] };
 let cm = new Date();
 cm.setDate(1);
 let sel = ymd(new Date());
+let notesDrawerOpen = false;
 
-const nt5 = () => {
-  const d = new Date(Date.now() + 300_000);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-};
+const MONTHS_EN = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+const WEEKDAYS_EN = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
 
 function drawCal(): void {
   const y = cm.getFullYear();
   const m = cm.getMonth();
-  const first = (new Date(y, m, 1).getDay() + 6) % 7;
+  const firstDow = (new Date(y, m, 1).getDay() + 6) % 7; // Mon=0..Sun=6
   const dim = new Date(y, m + 1, 0).getDate();
-  const today = ymd(new Date());
+  const prevDim = new Date(y, m, 0).getDate();
+  const todayKey = ymd(new Date());
 
-  let g = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"].map((x) => `<b>${x}</b>`).join("");
-  for (let i = 0; i < first; i++) g += "<i></i>";
-  for (let d = 1; d <= dim; d++) {
-    const k = `${y}-${pad(m + 1)}-${pad(d)}`;
+  const [sy, sm, sd] = sel.split("-").map(Number);
+  const selDate = new Date(sy, sm - 1, sd);
+  const selLunar = solarToLunar(sd, sm, sy);
+  const daysToTet = daysUntilLunarNewYear(selDate);
+
+  // Build 42-cell (6 rows x 7 cols) grid with solar + lunar sub-numbers
+  const headers = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    .map((h, idx) => `<b class="${idx === 6 ? "sun" : ""}">${h}</b>`)
+    .join("");
+
+  let cells = "";
+  const totalCells = firstDow + dim <= 35 ? 35 : 42;
+  for (let i = 0; i < totalCells; i++) {
+    let cy = y;
+    let cm0 = m;
+    let cd = 0;
+    let muted = false;
+
+    if (i < firstDow) {
+      cd = prevDim - firstDow + i + 1;
+      cm0 = m - 1;
+      if (cm0 < 0) {
+        cm0 = 11;
+        cy = y - 1;
+      }
+      muted = true;
+    } else if (i >= firstDow + dim) {
+      cd = i - (firstDow + dim) + 1;
+      cm0 = m + 1;
+      if (cm0 > 11) {
+        cm0 = 0;
+        cy = y + 1;
+      }
+      muted = true;
+    } else {
+      cd = i - firstDow + 1;
+    }
+
+    const k = `${cy}-${pad(cm0 + 1)}-${pad(cd)}`;
+    const lunar = solarToLunar(cd, cm0 + 1, cy);
+    const lunarLbl = lunar.day === 1 ? `${lunar.day}/${lunar.month}` : String(lunar.day);
+    const isSun = i % 7 === 6;
+    const isToday = k === todayKey;
+    const isSel = k === sel;
     const has = (state.notes[k] && state.notes[k].length > 0) || state.rem.some((r) => r.date === k);
-    g += `<button class="cd2${k === today ? " td" : ""}${k === sel ? " sl" : ""}${has ? " hs" : ""}" data-d="${k}">${d}</button>`;
+
+    cells +=
+      `<button type="button" class="p2-cal-cell${muted ? " muted" : ""}${isSun ? " sun" : ""}${isToday ? " today" : ""}${isSel ? " sel" : ""}${has ? " has" : ""}" data-d="${k}">` +
+      `<span class="p2-c-sol">${cd}</span>` +
+      `<span class="p2-c-lun">${lunarLbl}</span>` +
+      `</button>`;
   }
 
-  const p = sel.split("-");
-  const dn = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
-  const items =
+  const tetText =
+    daysToTet === 0
+      ? "Happy Lunar New Year!"
+      : `${daysToTet} days until Lunar New Year`;
+
+  const noteItems =
     (state.notes[sel] || [])
       .map((t, i) => `<div class="it"><span>📝 ${esc(t)}</span><u data-dn="${i}">×</u></div>`)
       .join("") +
@@ -72,13 +135,40 @@ function drawCal(): void {
       )
       .join("");
 
+  const noteCount = (state.notes[sel]?.length || 0) + state.rem.filter((r) => r.date === sel).length;
+
+  cal.className = "cal-card p2-cal-card";
   cal.innerHTML =
-    `<div class="ch2"><button data-n="-1">‹</button><b>Tháng ${m + 1}, ${y}</b><button data-n="1">›</button><button data-n="0">Hôm nay</button></div>` +
-    `<div class="cg">${g}</div>` +
-    `<div class="sd">${dn.toLocaleDateString("vi-VN", { weekday: "long", day: "numeric", month: "long" })}</div>` +
-    `<div class="il">${items || '<div class="em">Chưa có ghi chú hay nhắc nhở</div>'}</div>` +
-    `<div class="fm"><input id="ci" placeholder="Nội dung…"><input id="ct" type="time" value="${nt5()}"></div>` +
-    `<div class="fb"><button data-a="note">+ Ghi chú</button><button data-a="rem">+ Nhắc nhở</button></div>`;
+    `<div class="p2-cal-split">` +
+    `<div class="p2-cal-left">` +
+    `<div class="p2-cal-dow">${WEEKDAYS_EN[selDate.getDay()]}</div>` +
+    `<div class="p2-cal-bigday">${sd}</div>` +
+    `<div class="p2-cal-my">${MONTHS_EN[sm - 1]} ${sy}</div>` +
+    `<div class="p2-cal-lunar">Lunar ${selLunar.day}/${selLunar.month}${selLunar.leap ? " (Leap)" : ""}</div>` +
+    `<div class="p2-cal-zodiac">Year of the ${selLunar.zodiacEn}</div>` +
+    `<div class="p2-cal-tet">${tetText}</div>` +
+    `<button type="button" class="p2-cal-notes-btn" data-toggle-notes="1">` +
+    `${notesDrawerOpen ? "Hide notes" : noteCount > 0 ? `Notes (${noteCount})` : "+ Quick note"}` +
+    `</button>` +
+    `</div>` +
+    `<div class="p2-cal-right">` +
+    `<div class="p2-cal-hdr">` +
+    `<b>${MONTHS_EN[m]} ${y}</b>` +
+    `<div class="p2-cal-nav">` +
+    `<button type="button" data-n="-1" title="Previous month">‹</button>` +
+    `<button type="button" data-n="0" title="Today">•</button>` +
+    `<button type="button" data-n="1" title="Next month">›</button>` +
+    `</div>` +
+    `</div>` +
+    `<div class="p2-cal-grid">${headers}${cells}</div>` +
+    (notesDrawerOpen
+      ? `<div class="p2-cal-drawer">` +
+        `<div class="il">${noteItems || '<div class="em">No notes for this day</div>'}</div>` +
+        `<div class="fm"><input id="ci" placeholder="Add a quick note…"><button type="button" data-a="note">+</button></div>` +
+        `</div>`
+      : "") +
+    `</div>` +
+    `</div>`;
 }
 
 function pushState(): void {
@@ -97,7 +187,9 @@ cal.addEventListener("click", (e) => {
   const d = t.dataset;
   let mutated = false;
 
-  if (d.n !== undefined) {
+  if (d.toggleNotes) {
+    notesDrawerOpen = !notesDrawerOpen;
+  } else if (d.n !== undefined) {
     if (d.n === "0") {
       cm = new Date();
       cm.setDate(1);
@@ -107,6 +199,8 @@ cal.addEventListener("click", (e) => {
     }
   } else if (d.d) {
     sel = d.d;
+    const [sy, sm] = sel.split("-").map(Number);
+    cm = new Date(sy, sm - 1, 1);
   } else if (d.dn !== undefined) {
     state.notes[sel]?.splice(Number(d.dn), 1);
     mutated = true;
@@ -116,32 +210,20 @@ cal.addEventListener("click", (e) => {
       state.rem.splice(idx, 1);
       mutated = true;
     }
-  } else if (d.a) {
-    const ci = document.querySelector<HTMLInputElement>("#ci")!;
-    const v = ci.value.trim();
+  } else if (d.a === "note") {
+    const ci = document.querySelector<HTMLInputElement>("#ci");
+    const v = ci?.value.trim() || "";
     if (!v) {
-      ci.focus();
+      ci?.focus();
       return;
     }
-    if (d.a === "note") {
-      (state.notes[sel] = state.notes[sel] || []).push(v);
-      mutated = true;
-    } else {
-      const ct = document.querySelector<HTMLInputElement>("#ct")!;
-      const tm = ct.value;
-      if (!tm) {
-        ct.focus();
-        return;
-      }
-      const nextId = state.rem.reduce((m, r) => Math.max(m, r.id), 0) + 1;
-      state.rem.push({ id: nextId, date: sel, time: tm, text: v, fired: false });
-      mutated = true;
-    }
+    (state.notes[sel] = state.notes[sel] || []).push(v);
+    mutated = true;
   }
 
   drawCal();
   if (mutated) pushState();
-  if (d.a) document.querySelector<HTMLInputElement>("#ci")?.focus();
+  if (d.a === "note") document.querySelector<HTMLInputElement>("#ci")?.focus();
 });
 
 document.addEventListener("keydown", (e) => {
@@ -156,7 +238,6 @@ window.addEventListener("focus", () => {
 
 window.addEventListener("blur", () => {
   window.clearTimeout(blurTimer);
-  // Ignore transient activation race while opening from Dock
   if (Date.now() - openedAt < 520) return;
   blurTimer = window.setTimeout(() => {
     if (!document.hasFocus() && Date.now() - openedAt >= 520) {

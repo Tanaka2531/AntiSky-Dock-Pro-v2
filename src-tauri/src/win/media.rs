@@ -7,6 +7,7 @@ pub struct MediaState {
     pub has_session: bool,
     pub title: String,
     pub artist: String,
+    pub source_app: String,
     pub playing: bool,
     pub position: u64,
     pub duration: u64,
@@ -19,6 +20,7 @@ impl Default for MediaState {
             has_session: false,
             title: String::new(),
             artist: String::new(),
+            source_app: String::new(),
             playing: false,
             position: 0,
             duration: 0,
@@ -159,10 +161,44 @@ pub fn get_media_state() -> MediaState {
         }
     };
 
+    let source_raw = session
+        .SourceAppUserModelId()
+        .map(|s| s.to_string())
+        .unwrap_or_default();
+    let lower_src = source_raw.to_ascii_lowercase();
+    let source_app = if lower_src.contains("msedge") || lower_src.contains("edge") {
+        "Edge".to_string()
+    } else if lower_src.contains("chrome") {
+        "Chrome".to_string()
+    } else if lower_src.contains("spotify") {
+        "Spotify".to_string()
+    } else if lower_src.contains("firefox") {
+        "Firefox".to_string()
+    } else if lower_src.contains("brave") {
+        "Brave".to_string()
+    } else if lower_src.contains("coccoc") {
+        "Cốc Cốc".to_string()
+    } else if lower_src.contains("vlc") {
+        "VLC".to_string()
+    } else if lower_src.contains("foobar") {
+        "foobar2000".to_string()
+    } else {
+        source_raw
+            .rsplit('\\')
+            .next()
+            .unwrap_or(&source_raw)
+            .split('!')
+            .next()
+            .unwrap_or("")
+            .trim_end_matches(".exe")
+            .to_string()
+    };
+
     MediaState {
         has_session: true,
         title,
         artist,
+        source_app,
         playing,
         position,
         duration,

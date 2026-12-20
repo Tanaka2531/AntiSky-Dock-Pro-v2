@@ -1,7 +1,7 @@
 use crate::core::window_manager::enforce_z_order;
 use crate::storage;
 use crate::win;
-use crate::win::audio::{AppAudioSession, AudioState};
+use crate::win::audio::{AppAudioSession, AudioOutputDevice, AudioState};
 use crate::win::media::MediaState;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -70,6 +70,37 @@ pub async fn set_app_volume(
     muted: Option<bool>,
 ) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || win::audio::set_app_volume(&app_name, volume, muted))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn list_audio_output_devices() -> Vec<AudioOutputDevice> {
+    tauri::async_runtime::spawn_blocking(win::audio::list_audio_output_devices)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub async fn set_default_audio_output(app: AppHandle, device_id: String) -> Result<Vec<AudioOutputDevice>, String> {
+    let devices = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<AudioOutputDevice>, String> {
+        win::audio::set_default_audio_output(&device_id)?;
+        Ok(win::audio::list_audio_output_devices())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let st = tauri::async_runtime::spawn_blocking(win::audio::get_audio_state)
+        .await
+        .ok();
+    if let Some(audio) = st {
+        let _ = app.emit("audio:sync", &audio);
+    }
+    Ok(devices)
+}
+
+#[tauri::command]
+pub async fn open_sound_settings() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(win::audio::open_sound_settings)
         .await
         .map_err(|e| e.to_string())?
 }

@@ -16,6 +16,7 @@ import {
   type ShortcutItem,
 } from "../../core/state";
 import {
+  areDesktopIconsVisible,
   checkGithubUpdate,
   executeMacro,
   exportBackup,
@@ -23,22 +24,27 @@ import {
   getAutostart,
   importBackup,
   installGithubUpdate,
+  isRunningAsAdmin,
   isTauri,
   listInstalledApps,
   listMonitors,
   openLogsFolder,
   pinApp,
   pushNotification,
+  restartAsAdmin,
   restoreSystemTaskbar,
   safeEmit,
   safeListen,
   setAutostart,
+  startColorPicker,
+  startScreenshotSnip,
+  toggleDesktopIcons,
   toggleLauncherWindow,
   toggleSettingsWindow,
   type UpdateCheckResult,
 } from "../../core/tauri-bridge";
 
-type SettingsTab = "ui" | "system" | "widgets" | "shortcuts" | "apps";
+type SettingsTab = "pro2" | "widget" | "horiz" | "vert" | "system" | "widgets" | "shortcuts" | "apps";
 
 const cd = document.querySelector<HTMLElement>("#cd")!;
 let S: DockSettings = { ...DEFAULT_SETTINGS };
@@ -48,9 +54,89 @@ let sci = -1;
 let monitors: MonitorInfo[] = [];
 let installedApps: InstalledAppEntry[] = [];
 let appQuery = "";
-let activeTab: SettingsTab = "ui";
+let activeTab: SettingsTab = "pro2";
 let autostartOn = false;
+let runningAsAdmin = false;
+let desktopIconsOn = true;
+let showGeminiKey = false;
+let geminiKeyDraft: string | null = null;
+let geminiSysDraft: string | null = null;
+let geminiModels: string[] = [];
+let geminiLoadingModels = false;
+let geminiTesting = false;
+let geminiTestMsg = "";
+let geminiTestOk: boolean | null = null;
 let macroTypeSelected: MacroType = "app";
+
+async function fetchGeminiModels(apiKey: string, silent = false): Promise<string[]> {
+  const key = apiKey.trim();
+  if (!key) return [];
+  geminiLoadingModels = true;
+  if (!silent) {
+    geminiTestOk = null;
+    geminiTestMsg = "⏳ Đang lấy danh sách model khả dụng từ Google Gemini…";
+  }
+  drawS();
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data?.error?.message || `HTTP ${res.status}`);
+    }
+    const rawList: Array<{ name?: string; supportedGenerationMethods?: string[] }> = Array.isArray(data?.models)
+      ? data.models
+      : [];
+    const usable = rawList
+      .filter(
+        (m) =>
+          typeof m.name === "string" &&
+          Array.isArray(m.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes("generateContent") &&
+          m.name.toLowerCase().includes("gemini")
+      )
+      .map((m) => m.name!.replace(/^models\//, ""))
+      .filter((id) => !id.includes("embedding") && !id.includes("aqa") && !id.includes("imagen"))
+      .sort((a, b) => b.localeCompare(a));
+
+    geminiModels = usable;
+    geminiLoadingModels = false;
+    if (usable.length) {
+      if (!S.geminiModel || !usable.includes(S.geminiModel)) {
+        const preferred =
+          usable.find((id) => id.includes("flash-lite")) ||
+          usable.find((id) => id.includes("flash")) ||
+          usable[0];
+        S.geminiModel = preferred;
+      }
+      S.geminiModelsList = usable;
+      S.geminiApiKey = key;
+      void safeEmit("settings:update", {
+        geminiApiKey: key,
+        geminiModel: S.geminiModel,
+        geminiModelsList: usable,
+      });
+      if (!silent) {
+        geminiTestOk = true;
+        geminiTestMsg = `✅ Tìm thấy ${usable.length} model sử dụng được! Đã chọn: ${S.geminiModel}`;
+      }
+    } else if (!silent) {
+      geminiTestOk = false;
+      geminiTestMsg = "⚠️ API Key hợp lệ nhưng không tìm thấy model Gemini hỗ trợ chat.";
+    }
+    drawS();
+    return usable;
+  } catch (err) {
+    geminiLoadingModels = false;
+    if (!silent) {
+      geminiTestOk = false;
+      geminiTestMsg = `❌ Không lấy được danh sách model: ${err instanceof Error ? err.message : String(err)}`;
+    }
+    drawS();
+    return [];
+  }
+}
 let isInteractingInput = false;
 let updateChecking = false;
 let updateInstalling = false;
@@ -61,23 +147,42 @@ let activeFolderId = "";
 let folderDraftName = "";
 
 async function refreshAutostart(): Promise<void> {
-  const val = await getAutostart();
-  if (typeof val === "boolean") {
-    autostartOn = val;
-    if (activeTab === "system") drawS();
-  }
+  const [val, adm, deskVis] = await Promise.all([
+    getAutostart(),
+    isRunningAsAdmin(),
+    areDesktopIconsVisible(),
+  ]);
+  if (typeof val === "boolean") autostartOn = val;
+  runningAsAdmin = Boolean(adm);
+  desktopIconsOn = deskVis !== false;
+  if (activeTab === "system") drawS();
 }
 
 const NAV_TABS: Array<[SettingsTab, string, string]> = [
   [
-    "ui",
+    "pro2",
     '<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10c0-1.1-.9-2-2-2h-1.5a1.5 1.5 0 0 1 0-3H20a2 2 0 0 0 0-4"/><circle cx="7.5" cy="10.5" r="1"/><circle cx="12" cy="7.5" r="1"/><circle cx="16.5" cy="10.5" r="1"/></svg>',
     "Giao diện",
   ],
   [
+    "widget",
+    '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="2.5"/><path d="M8 20h8M12 8v4l2.5 1.5"/></svg>',
+    "Widget Desktop",
+  ],
+  [
+    "horiz",
+    '<svg viewBox="0 0 24 24"><rect x="2" y="14" width="20" height="6" rx="2"/><path d="M6 10h12M9 6h6"/></svg>',
+    "Dock Ngang",
+  ],
+  [
+    "vert",
+    '<svg viewBox="0 0 24 24"><rect x="3" y="2" width="6" height="20" rx="2"/><path d="M13 6v12M17 9v6"/></svg>',
+    "Dock Dọc",
+  ],
+  [
     "system",
     '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>',
-    "Hệ thống",
+    "Game & Hệ thống",
   ],
   [
     "widgets",
@@ -173,14 +278,14 @@ function renderAppPickerList(): void {
 }
 
 function renderTabBody(): string {
-  if (activeTab === "ui") {
+  if (activeTab === "pro2") {
     return (
-      `<h3>Bố cục</h3><div class="set-card pad"><div class="g2">` +
-      LY.map(
-        (l) =>
-          `<div class="lc${S.layout === l[0] ? " on" : ""}" data-l="${l[0]}"><div class="wf" style="grid-template-columns:${WF[l[0]][0]}">${"<i></i>".repeat(WF[l[0]][1])}</div><b>${l[1]}</b><span>${l[2]}</span></div>`
-      ).join("") +
-      `</div></div>` +
+      `<h3>Kiểu thanh Dock</h3><div class="set-card">` +
+      `<div class="rw"><span class="rw-lbl">✨ Chế độ <b>antiSky dock pro 2</b> (3 Floating Pills Liquid Glass)</span><button type="button" class="tgl${S.pro2Bar !== false ? " on" : ""}" data-t="pro2Bar" role="switch" aria-checked="${S.pro2Bar !== false}"><i></i></button></div>` +
+      (S.pro2Bar !== false
+        ? tg("pro2UnifiedBar", "🧩 Gom 3 cụm ngoài Desktop thành 1 thanh liền mạch (cân đối 2 bên)")
+        : "") +
+      `</div>` +
       `<h3>Chủ đề (Theme)</h3><div class="set-card pad"><div class="g-th">` +
       TH.map(
         (t) =>
@@ -192,53 +297,120 @@ function renderTabBody(): string {
       tg("dynamicWallpaperAccent", "🎨 Màu nhấn động tự trích xuất từ hình nền Windows") +
       tg("adaptiveGlass", "💎 Adaptive Glass (trong khi ở Desktop, mờ đục khi mở cửa sổ phóng to)") +
       tg("audioVisualizer", "🎵 Sóng nhạc WASAPI thật theo âm thanh hệ thống") +
-      `<div class="rw"><span class="rw-lbl">Độ mờ kính <b class="val-pill" id="l3">${S.blur}px</b></span><input type="range" min="8" max="40" value="${S.blur}" data-r="blur"></div>` +
-      tg("dynamicIsland", "✨ Dynamic Island (đảo động trên đỉnh màn hình: icon mặt cười động & sóng nhạc)") +
+      `<div class="rw"><span class="rw-lbl">🎨 Màu nền thanh Dock</span><span class="rw-acts" style="gap:5px">` +
+      `<input type="color" id="dock-bg-col" value="${esc(S.dockBgColor || "#181b21")}" style="width:28px;height:24px;border:1px solid var(--ov2);border-radius:6px;background:transparent;cursor:pointer;padding:0" />` +
+      `<button class="sb${S.dockBgColor === "#161a21" ? " on" : ""}" data-dock-col="#161a21" style="padding:3px 7px">Đen khói</button>` +
+      `<button class="sb${S.dockBgColor === "#0f172a" ? " on" : ""}" data-dock-col="#0f172a" style="padding:3px 7px">Xanh đêm</button>` +
+      `<button class="sb${S.dockBgColor === "#1f1630" ? " on" : ""}" data-dock-col="#1f1630" style="padding:3px 7px">Tím sâu</button>` +
+      `<button class="sb${!S.dockBgColor ? " on" : ""}" data-dock-col="" style="padding:3px 7px">Mặc định</button>` +
+      `</span></div>` +
+      `<div class="rw"><span class="rw-lbl">💧 Độ trong suốt nền Dock <b class="val-pill" id="l14">${S.dockOpacity ?? 56}%</b></span><input type="range" min="15" max="95" step="2" value="${S.dockOpacity ?? 56}" data-r="dockOpacity"></div>` +
+      `<div class="rw"><span class="rw-lbl">🌫️ Độ mờ kính (Blur) <b class="val-pill" id="l3">${S.blur}px</b></span><input type="range" min="0" max="40" value="${S.blur}" data-r="blur"></div>` +
+      tg("dynamicIsland", "✨ Dynamic Island (đảo động trên đỉnh màn hình)") +
       (S.dynamicIsland
-        ? tg("dynamicIslandAutoHide", "👻 Tự ẩn Dynamic Island (chỉ hiện khi chuyển bài hát, có thông báo hoặc nhắc báo cáo)") +
-          tg("dynamicIslandReportsOnly", "⏰ Chỉ hiện Dynamic Island khi có nhắc giờ báo cáo (dành cho máy không cài AntiSky 4)") +
-          tg("nasaniReportAlerts", "📋 Nhận lịch & nhắc giờ báo cáo NASANI trên Dynamic Island (cổng 21346)") +
-          `<div class="rw"><span class="rw-lbl">Kiểm tra nhắc giờ báo cáo trên Dynamic Island</span><button class="sb" data-isl-test="1">🔔 Báo thử</button></div>`
+        ? tg("dynamicIslandAutoHide", "👻 Tự ẩn Dynamic Island (chỉ hiện khi có nhạc/thông báo)") +
+          tg("dynamicIslandReportsOnly", "⏰ Chỉ hiện khi có nhắc giờ báo cáo") +
+          tg("nasaniReportAlerts", "📋 Nhận lịch & nhắc giờ báo cáo NASANI (cổng 21346)") +
+          `<div class="rw"><span class="rw-lbl">Kiểm tra nhắc giờ báo cáo</span><button class="sb" data-isl-test="1">🔔 Báo thử</button></div>`
         : "") +
       `</div>` +
       `<h3>Custom CSS & Gói Theme (.json)</h3><div class="set-card pad">` +
-      `<textarea id="custom-css-inp" rows="3" placeholder="/* Dán CSS tùy chỉnh cho Dock, ví dụ: .dock { border-radius: 28px; } */" style="width:100%;resize:vertical;border-radius:8px;padding:7px 9px;background:var(--ov);color:var(--sf);border:1px solid var(--ov2);font:11.5px/1.4 ui-monospace,Consolas,monospace">${esc(S.customCss || "")}</textarea>` +
+      `<textarea id="custom-css-inp" rows="3" placeholder="/* Dán CSS tùy chỉnh cho Dock */" style="width:100%;resize:vertical;border-radius:8px;padding:7px 9px;background:var(--ov);color:var(--sf);border:1px solid var(--ov2);font:11.5px/1.4 ui-monospace,Consolas,monospace">${esc(S.customCss || "")}</textarea>` +
       `<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:6px;margin-top:8px">` +
       `<button class="sb on" data-css-save="1">💾 Áp dụng CSS</button>` +
       `<button class="sb" data-th-exp="1">📤 Xuất Theme</button>` +
       `<button class="sb" data-th-imp="1">📥 Nhập Theme</button>` +
       `</div>` +
-      `</div>` +
-      `<h3>Tự động thu gọn khi không sử dụng</h3><div class="set-card">` +
-      `<div class="rw"><span class="rw-lbl">Chế độ tự động</span><span class="rw-acts">` +
-      `<button class="sb${S.autoHideMode === "off" ? " on" : ""}" data-ah="off">Tắt</button>` +
-      `<button class="sb${S.autoHideMode === "mini" ? " on" : ""}" data-ah="mini">Mini</button>` +
-      `<button class="sb${S.autoHideMode === "line" ? " on" : ""}" data-ah="line">Thanh line</button>` +
-      `<button class="sb${S.autoHideMode === "intellihide" ? " on" : ""}" data-ah="intellihide" title="Chỉ tự thu gọn khi có cửa sổ chồng lên vùng Dock">Thông minh</button>` +
+      `</div>`
+    );
+  }
+
+  if (activeTab === "widget") {
+    return (
+      `<h3>🖼️ Wallpaper Đồng hồ & Sóng nhạc (6 Bố cục)</h3><div class="set-card">` +
+      tg("desktopWidget", "Bật lớp Đồng hồ & Sóng nhạc toàn màn hình (nằm dưới mọi cửa sổ)") +
+      (S.desktopWidget
+        ? `<div class="rw" style="flex-direction:column;align-items:stretch;gap:8px"><span class="rw-lbl">Chọn 6 bố cục (Aurora · Vòng sáng · Góc sáng · Xếp dọc · Dải lụa · Cạnh dọc)</span><span class="rw-acts" style="flex-wrap:wrap;justify-content:flex-start">` +
+          `<button class="sb${(S.desktopWidgetTheme || "aurora") === "aurora" ? " on" : ""}" data-dw-th="aurora">🌌 Aurora</button>` +
+          `<button class="sb${S.desktopWidgetTheme === "ring" ? " on" : ""}" data-dw-th="ring">⭕ Vòng sáng</button>` +
+          `<button class="sb${S.desktopWidgetTheme === "corner" ? " on" : ""}" data-dw-th="corner">📐 Góc sáng</button>` +
+          `<button class="sb${S.desktopWidgetTheme === "stack" ? " on" : ""}" data-dw-th="stack">📊 Xếp dọc</button>` +
+          `<button class="sb${S.desktopWidgetTheme === "ribbon" ? " on" : ""}" data-dw-th="ribbon">🎀 Dải lụa</button>` +
+          `<button class="sb${S.desktopWidgetTheme === "edge" ? " on" : ""}" data-dw-th="edge">┃ Cạnh dọc</button>` +
+          `</span></div>` +
+          `<div class="rw"><span class="rw-lbl">Màu chữ Đồng hồ & Tên bài</span><span class="rw-acts">` +
+          `<button class="sb${(S.desktopWidgetClockColor || "auto") === "auto" ? " on" : ""}" data-dw-col="auto">✨ Tự động</button>` +
+          `<button class="sb${S.desktopWidgetClockColor === "light" ? " on" : ""}" data-dw-col="light">☀️ Chữ sáng</button>` +
+          `<button class="sb${S.desktopWidgetClockColor === "dark" ? " on" : ""}" data-dw-col="dark">🌙 Chữ tối</button>` +
+          `</span></div>` +
+          tg("desktopWidgetThemeBg", "🎨 Hiện nền màu gradient của theme (tắt để trong suốt xuyên hình nền Windows)") +
+          `<div class="rw"><span class="rw-lbl">Độ rõ (Opacity) <b class="val-pill" id="l13">${S.desktopWidgetOpacity ?? 100}%</b></span><input type="range" min="40" max="100" step="5" value="${S.desktopWidgetOpacity ?? 100}" data-r="desktopWidgetOpacity"></div>` +
+          tg("desktopWidgetShowMusic", "🎵 Hiện tên bài hát & thanh tiến độ nhạc đang phát") +
+          tg("desktopWidgetShowSys", "📊 Hiện thông số CPU · RAM · GPU góc trên")
+        : `<div class="rw"><span class="th">Bật công tắc phía trên để cấu hình 6 bố cục đồng hồ & sóng nhạc theo màu YouTube.</span></div>`) +
+      `</div>`
+    );
+  }
+
+  if (activeTab === "horiz") {
+    const isPro2 = S.pro2Bar !== false;
+    return (
+      `<h3>Vị trí Dock Ngang (Trên / Dưới)</h3><div class="set-card">` +
+      `<div class="rw"><span class="rw-lbl">Đặt Dock ngang ở cạnh</span><span class="rw-acts">` +
+      `<button class="sb${S.pos === "bottom" ? " on" : ""}" data-pos="bottom">Dưới màn hình</button>` +
+      `<button class="sb${S.pos === "top" ? " on" : ""}" data-pos="top">Trên màn hình</button>` +
       `</span></div>` +
-      (S.autoHideMode === "mini" || S.autoHideMode === "line"
-        ? `<div class="rw"><span class="rw-lbl">Thời gian chờ <b class="val-pill" id="l4">${S.autoHideDelay}s</b></span><input type="range" min="2" max="20" value="${S.autoHideDelay}" data-r="autoHideDelay"></div>`
-        : S.autoHideMode === "intellihide"
-          ? `<div class="rw"><span class="th" style="white-space:normal;line-height:1.45">💡 <b>Thông minh (Intellihide):</b> Tự thu gọn sang Mini chỉ khi có cửa sổ app khác chồng đè lên vùng Dock; tự mở rộng lại khi ở Desktop trống.</span></div>`
-          : "") +
+      (!isPro2
+        ? `<div class="rw"><span class="rw-lbl">Độ dài thanh Dock</span><span class="rw-acts"><button class="sb${S.widthMode === "compact" ? " on" : ""}" data-wm="compact">Chuẩn</button><button class="sb${S.widthMode === "wide" ? " on" : ""}" data-wm="wide">Rộng 88%</button><button class="sb${S.widthMode === "full" ? " on" : ""}" data-wm="full">Full</button></span></div>` +
+          `<div class="rw"><span class="rw-lbl">Chiều cao mỗi hàng (Bento) <b class="val-pill" id="l8">${S.rowHeight || 92}px</b></span><input type="range" min="68" max="140" step="4" value="${S.rowHeight || 92}" data-r="rowHeight"></div>` +
+          `<div class="rw"><span class="rw-lbl">Tùy chỉnh lưới trực tiếp</span><span class="rw-acts"><button class="sb on" data-ed-go="1">✎ Sửa bố cục</button><button class="sb" data-ed-rst="1">↺ Đặt lại</button></span></div>`
+        : "") +
       `</div>` +
-      `<h3>Vị trí & Kích thước Dock</h3><div class="set-card">` +
-      `<div class="rw"><span class="rw-lbl">Vị trí cạnh màn hình</span><span class="rw-acts">` +
-      `<button class="sb${S.pos === "bottom" ? " on" : ""}" data-pos="bottom">Dưới</button>` +
-      `<button class="sb${S.pos === "top" ? " on" : ""}" data-pos="top">Trên</button>` +
-      `<button class="sb${S.pos === "left" ? " on" : ""}" data-pos="left">Trái</button>` +
-      `<button class="sb${S.pos === "right" ? " on" : ""}" data-pos="right">Phải</button>` +
-      `</span></div>` +
-      `<div class="rw"><span class="rw-lbl">Tùy chỉnh bố cục trực tiếp</span><span class="rw-acts"><button class="sb on" data-ed-go="1">✎ Sửa bố cục</button><button class="sb" data-ed-rst="1">↺ Đặt lại</button></span></div>` +
-      tg("compactControls", "Thu gọn 5 nút điều khiển thành 1 nút (⋯) ở chế độ Mini") +
-      tg("centerApps", "Căn giữa danh sách ứng dụng (cả chế độ dọc & ngang)") +
-      `<div class="rw"><span class="rw-lbl">Độ dài Dock</span><span class="rw-acts"><button class="sb${S.widthMode === "compact" ? " on" : ""}" data-wm="compact">Chuẩn</button><button class="sb${S.widthMode === "wide" ? " on" : ""}" data-wm="wide">Rộng 88%</button><button class="sb${S.widthMode === "full" ? " on" : ""}" data-wm="full">Full</button></span></div>` +
-      (S.pos === "left" || S.pos === "right"
-        ? `<div class="rw"><span class="rw-lbl">Chiều rộng thanh dọc <b class="val-pill" id="l7">${S.verticalWidth || 310}px</b></span><input type="range" min="220" max="560" step="10" value="${S.verticalWidth || 310}" data-r="verticalWidth"></div>`
-        : `<div class="rw"><span class="rw-lbl">Chiều cao mỗi hàng <b class="val-pill" id="l8">${S.rowHeight || 92}px</b></span><input type="range" min="68" max="140" step="4" value="${S.rowHeight || 92}" data-r="rowHeight"></div>`) +
+      `<h3>Biểu tượng & Hiệu ứng Hover</h3><div class="set-card">` +
       `<div class="rw"><span class="rw-lbl">Kích thước icon <b class="val-pill" id="l1">${S.size}px</b></span><input type="range" min="32" max="60" value="${S.size}" data-r="size"></div>` +
+      `<div class="rw"><span class="rw-lbl">Khoảng trống viền Dock <b class="val-pill" id="l10">${S.dockPad ?? 10}px</b></span><input type="range" min="4" max="20" value="${S.dockPad ?? 10}" data-r="dockPad"></div>` +
+      `<div class="rw"><span class="rw-lbl">Độ cao so với mép màn hình <b class="val-pill" id="l11">${S.dockOffset ?? 10}px</b></span><input type="range" min="0" max="36" value="${S.dockOffset ?? 10}" data-r="dockOffset"></div>` +
       `<div class="rw"><span class="rw-lbl">Độ bo góc khung icon <b class="val-pill" id="l9">${S.iconRadius ?? 22}%</b></span><input type="range" min="0" max="50" value="${S.iconRadius ?? 22}" data-r="iconRadius"></div>` +
-      `<div class="rw"><span class="rw-lbl">Độ phóng to hover <b class="val-pill" id="l2">${S.mag.toFixed(2)}x</b></span><input type="range" min="1" max="2" step="0.05" value="${S.mag}" data-r="mag"></div>` +
+      `<div class="rw"><span class="rw-lbl">Độ phóng to khi rê chuột <b class="val-pill" id="l2">${S.mag.toFixed(2)}x</b></span><input type="range" min="1" max="2" step="0.05" value="${S.mag}" data-r="mag"></div>` +
+      (!isPro2 ? tg("centerApps", "Căn giữa danh sách ứng dụng") : "") +
+      `</div>` +
+      (!isPro2
+        ? `<h3>Bố cục Bento & Tự động thu gọn</h3><div class="set-card pad"><div class="g2">` +
+          LY.map(
+            (l) =>
+              `<div class="lc${S.layout === l[0] ? " on" : ""}" data-l="${l[0]}"><div class="wf" style="grid-template-columns:${WF[l[0]][0]}">${"<i></i>".repeat(WF[l[0]][1])}</div><b>${l[1]}</b><span>${l[2]}</span></div>`
+          ).join("") +
+          `</div></div>` +
+          `<div class="set-card">` +
+          `<div class="rw"><span class="rw-lbl">Tự động thu gọn</span><span class="rw-acts">` +
+          `<button class="sb${S.autoHideMode === "off" ? " on" : ""}" data-ah="off">Tắt</button>` +
+          `<button class="sb${S.autoHideMode === "mini" ? " on" : ""}" data-ah="mini">Mini</button>` +
+          `<button class="sb${S.autoHideMode === "line" ? " on" : ""}" data-ah="line">Line</button>` +
+          `<button class="sb${S.autoHideMode === "intellihide" ? " on" : ""}" data-ah="intellihide">Thông minh</button>` +
+          `</span></div>` +
+          (S.autoHideMode === "mini" || S.autoHideMode === "line"
+            ? `<div class="rw"><span class="rw-lbl">Thời gian chờ <b class="val-pill" id="l4">${S.autoHideDelay}s</b></span><input type="range" min="2" max="20" value="${S.autoHideDelay}" data-r="autoHideDelay"></div>`
+            : "") +
+          `</div>`
+        : "")
+    );
+  }
+
+  if (activeTab === "vert") {
+    return (
+      `<h3>Vị trí Dock Dọc (Trái / Phải)</h3><div class="set-card">` +
+      `<div class="rw"><span class="rw-lbl">Đặt Dock dọc ở cạnh</span><span class="rw-acts">` +
+      `<button class="sb${S.pos === "left" ? " on" : ""}" data-pos="left">Cạnh Trái</button>` +
+      `<button class="sb${S.pos === "right" ? " on" : ""}" data-pos="right">Cạnh Phải</button>` +
+      `</span></div>` +
+      `<div class="rw"><span class="rw-lbl">Chiều rộng thanh dọc <b class="val-pill" id="l7">${S.verticalWidth || 310}px</b></span><input type="range" min="220" max="560" step="10" value="${S.verticalWidth || 310}" data-r="verticalWidth"></div>` +
+      `<div class="rw"><span class="rw-lbl">Độ dài theo chiều dọc</span><span class="rw-acts"><button class="sb${S.widthMode === "compact" ? " on" : ""}" data-wm="compact">78%</button><button class="sb${S.widthMode === "wide" ? " on" : ""}" data-wm="wide">88%</button><button class="sb${S.widthMode === "full" ? " on" : ""}" data-wm="full">Full</button></span></div>` +
+      `</div>` +
+      `<h3>Tùy chỉnh hiển thị thanh dọc</h3><div class="set-card">` +
+      tg("compactControls", "Thu gọn 5 nút điều khiển thành 1 nút (⋯) ở chế độ Mini") +
+      tg("centerApps", "Căn giữa danh sách ứng dụng") +
+      `<div class="rw"><span class="rw-lbl">Kích thước icon <b class="val-pill" id="l1">${S.size}px</b></span><input type="range" min="32" max="60" value="${S.size}" data-r="size"></div>` +
+      `<div class="rw"><span class="rw-lbl">Tùy chỉnh bố cục trực tiếp</span><span class="rw-acts"><button class="sb on" data-ed-go="1">✎ Sửa bố cục</button><button class="sb" data-ed-rst="1">↺ Đặt lại</button></span></div>` +
       `</div>`
     );
   }
@@ -255,6 +427,41 @@ function renderTabBody(): string {
         : `<div class="rw"><span class="rw-lbl">Tự thu gọn khi chuyển App / Alt+Tab</span><span class="th">Cần bật Tự động thu gọn</span></div>`) +
       `<div class="rw"><span class="rw-lbl">Phím cứu hộ: <b>Ctrl+Alt+Shift+T</b></span><button class="sb" data-rtb="1">Khôi phục Taskbar</button></div>` +
       `</div>` +
+      `<h3>⚡ Chế độ 1-Click & Tiện ích nhanh</h3><div class="set-card">` +
+      `<div class="rw"><span class="rw-lbl">Chuyển nhanh Profile</span><span class="rw-acts">` +
+      `<button class="sb${(S.activeProfile || "work") === "work" ? " on" : ""}" data-prof="work">💼 Làm việc</button>` +
+      `<button class="sb${S.activeProfile === "game" ? " on" : ""}" data-prof="game">🎮 Chơi game</button>` +
+      `</span></div>` +
+      `<div class="rw"><span class="rw-lbl">🖥️ Biểu tượng ngoài Desktop (<b>Alt+D</b>)</span><button class="sb${!desktopIconsOn ? " on" : ""}" data-desk-ico="1">${desktopIconsOn ? "🙈 Ẩn icon Desktop" : "👁️ Hiện lại icon Desktop"}</button></div>` +
+      `<div class="rw"><span class="rw-lbl">📸 Chụp màn hình kiểu Lightshot (<b>Alt+S</b>)</span><button class="sb" data-snip="1">Chụp ngay</button></div>` +
+      `<div class="rw"><span class="rw-lbl">🎨 Chấm mã màu màn hình (<b>Alt+P</b>)</span><button class="sb" data-pick="1">Chấm màu</button></div>` +
+      `<div class="rw"><span class="rw-lbl">Tìm nhanh / Dịch / Chat AI (<b>Alt+Space</b>)</span><button class="sb" data-ln="1">Mở thử</button></div>` +
+      `</div>` +
+      `<h3>🤖 Gemini AI trong Alt+Space (Hỏi đáp & Dịch nhanh)</h3><div class="set-card pad">` +
+      `<div class="rw" style="padding:0 0 8px"><span class="rw-lbl">Gemini API Key</span><span class="rw-acts" style="gap:6px">` +
+      `<input id="gem-key" type="${showGeminiKey ? "text" : "password"}" placeholder="Dán API Key (AIzaSy…)" value="${esc(geminiKeyDraft ?? S.geminiApiKey ?? "")}" style="width:195px;padding:5px 8px;border-radius:7px;background:var(--ov);color:var(--sf);border:1px solid var(--ov2);font:12px monospace" />` +
+      `<button class="sb" data-gem-eye="1" title="Hiện/Ẩn Key">${showGeminiKey ? "🙈" : "👁️"}</button>` +
+      `<button class="sb" data-gem-fetch="1"${geminiLoadingModels ? " disabled" : ""} title="Lấy danh sách model khả dụng từ Google">${geminiLoadingModels ? "⏳" : "🔄 Tải model"}</button>` +
+      `</span></div>` +
+      `<div style="margin-bottom:8px">` +
+      `<div style="display:flex;align-items:center;justify-content:space-between;font-size:11.5px;opacity:.82;margin-bottom:6px"><span>Model đang chọn: <b>${esc(S.geminiModel || "Chưa chọn")}</b></span><span class="th">${(geminiModels.length || S.geminiModelsList?.length || 0) > 0 ? `${geminiModels.length || S.geminiModelsList?.length} model khả dụng` : "Dán Key rồi bấm 🔄 Tải model"}</span></div>` +
+      `<div style="display:flex;flex-wrap:wrap;gap:5px;max-height:94px;overflow:auto;padding:2px 0">` +
+      ((geminiModels.length ? geminiModels : S.geminiModelsList || []).length > 0
+        ? (geminiModels.length ? geminiModels : S.geminiModelsList || [])
+            .map(
+              (m) =>
+                `<button type="button" class="sb${S.geminiModel === m ? " on" : ""}" data-gem-mdl="${esc(m)}" style="font-size:11px;padding:4px 9px">${esc(m)}</button>`
+            )
+            .join("")
+        : `<span class="th" style="font-size:11px">Chưa tải danh sách model — dán API Key vào ô trên để tự động quét các model tài khoản bạn dùng được.</span>`) +
+      `</div></div>` +
+      `<div style="font-size:11.5px;opacity:.78;margin-bottom:5px">Ràng buộc hệ thống (ép trả lời tiếng Việt):</div>` +
+      `<textarea id="gem-sys" rows="2" style="width:100%;resize:vertical;border-radius:8px;padding:6px 8px;background:var(--ov);color:var(--sf);border:1px solid var(--ov2);font:11.5px/1.4 inherit">${esc(geminiSysDraft ?? S.geminiSystemPrompt ?? "Bạn là trợ lý AI trong antiSky Dock. LUÔN trả lời bằng tiếng Việt tự nhiên, ngắn gọn, súc tích và đi thẳng vào trọng tâm.")}</textarea>` +
+      `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:8px"><span class="th">Gõ <b>? câu hỏi</b> hoặc bấm nút <b>🤖 Chat AI</b> trong Alt+Space</span><span class="rw-acts"><button class="sb" data-gem-test="1"${geminiTesting ? " disabled" : ""}>${geminiTesting ? "⏳ Đang test…" : "🔌 Kiểm tra API"}</button><button class="sb on" data-gem-save="1">💾 Lưu Gemini</button></span></div>` +
+      (geminiTestMsg
+        ? `<div style="margin-top:8px;padding:7px 10px;border-radius:8px;font-size:11.5px;line-height:1.45;background:${geminiTestOk ? "rgba(34,197,94,0.14)" : "rgba(239,68,68,0.14)"};border:1px solid ${geminiTestOk ? "rgba(34,197,94,0.35)" : "rgba(239,68,68,0.35)"};color:${geminiTestOk ? "#86efac" : "#fca5a5"}">${esc(geminiTestMsg)}</div>`
+        : "") +
+      `</div>` +
       `<h3>Màn hình & Khởi động</h3><div class="set-card">` +
       (monitors.length > 0
         ? `<div class="rw"><span class="rw-lbl">Màn hình hiển thị</span><span class="rw-acts">${monitors
@@ -265,12 +472,16 @@ function renderTabBody(): string {
             .join("")}</span></div>`
         : `<div class="rw"><span class="rw-lbl">Màn hình hiển thị</span><span class="th">Màn chính</span></div>`) +
       `<div class="rw"><span class="rw-lbl">Khởi động cùng Windows</span><button type="button" class="tgl${autostartOn ? " on" : ""}" data-as="1" role="switch" aria-checked="${autostartOn}"><i></i></button></div>` +
+      `<div class="rw"><span class="rw-lbl">🛡️ Chạy với quyền Quản trị viên (Admin) ${runningAsAdmin ? '<b class="val-pill">Đang chạy Admin</b>' : '<b class="val-pill">Quyền thường</b>'}</span>` +
+      (runningAsAdmin
+        ? `<span class="th">Đã có quyền Admin</span>`
+        : `<button class="sb on" data-admin="1">Khởi động lại quyền Admin</button>`) +
+      `</div>` +
       tg("ecoMode", "🍃 Chế độ Hiệu năng / Tập trung (tạm dừng Live2D, YouTube & giảm quét nền)") +
-      `<div class="rw"><span class="rw-lbl">Tìm nhanh Spotlight (Alt+Space)</span><button class="sb" data-ln="1">Mở thử</button></div>` +
       `</div>` +
       `<h3>Cập nhật phần mềm (GitHub Releases)</h3><div class="set-card">` +
       tg("autoCheckUpdate", "Tự động kiểm tra bản mới khi mở Dock") +
-      `<div class="rw"><span class="rw-lbl">Phiên bản: <b>v${esc(updateResult?.currentVersion || "1.11.0")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-dock")}</span></span>` +
+      `<div class="rw"><span class="rw-lbl">Phiên bản: <b>v${esc(updateResult?.currentVersion || "2.0.0")}</b> · <span class="th">${esc(S.githubRepo || "antisky-stack/AntiSky-Dock-Pro-v2")}</span></span>` +
       `<span class="rw-acts"><button class="sb${updateChecking ? "" : " on"}" data-upd-chk="1"${updateChecking ? " disabled" : ""}>${updateChecking ? "⏳ Đang kiểm tra…" : "🔍 Kiểm tra"}</button></span></div>` +
       (updateError
         ? `<div class="rw"><span style="color:#ff8f8f">${esc(updateError)}</span></div>`
@@ -426,6 +637,13 @@ function renderTabBody(): string {
 }
 
 function drawS(resetScroll = false): void {
+  const isPro2 = S.pro2Bar !== false;
+  if (isPro2 && (activeTab === "vert" || activeTab === "widgets")) {
+    activeTab = "pro2";
+  }
+  const visibleTabs = isPro2
+    ? NAV_TABS.filter(([id]) => id !== "vert" && id !== "widgets")
+    : NAV_TABS;
   const prevScroll = resetScroll ? 0 : (cd.querySelector<HTMLElement>(".set-body")?.scrollTop ?? 0);
   cd.innerHTML =
     `<div class="set-head" id="drag-head">` +
@@ -434,11 +652,11 @@ function drawS(resetScroll = false): void {
     `</div>` +
     `<div class="set-main">` +
     `<aside class="set-nav">` +
-    NAV_TABS.map(
+    visibleTabs.map(
       ([id, ico, label]) =>
         `<button class="set-tab${activeTab === id ? " on" : ""}" data-tab="${id}">${ico}<span>${label}</span></button>`
     ).join("") +
-    `<div class="set-ver">v${esc(updateResult?.currentVersion || "1.11.0")}</div>` +
+    `<div class="set-ver">v${esc(updateResult?.currentVersion || "2.0.0")}</div>` +
     `</aside>` +
     `<div class="set-body">${renderTabBody()}</div>` +
     `</div>`;
@@ -521,7 +739,7 @@ cd.addEventListener("click", (e) => {
   }
 
   const t = target?.closest<HTMLElement>(
-    "[data-l],[data-th],[data-pos],[data-wm],[data-mon],[data-ah],[data-t],[data-nt],[data-sc],[data-sv],[data-rtb],[data-pin],[data-sc-vis],[data-sc-del],[data-add-macro],[data-as],[data-ln],[data-exp],[data-imp],[data-ed-go],[data-ed-rst],[data-logs],[data-sreset],[data-upd-chk],[data-upd-go],[data-upd-open],[data-css-save],[data-th-exp],[data-th-imp],[data-fld-add],[data-fld-sel],[data-fld-del],[data-mini-w],[data-mini-mv],[data-isl-test]"
+    "[data-l],[data-th],[data-pos],[data-wm],[data-mon],[data-ah],[data-t],[data-nt],[data-sc],[data-sv],[data-rtb],[data-pin],[data-sc-vis],[data-sc-del],[data-add-macro],[data-as],[data-admin],[data-prof],[data-desk-ico],[data-pick],[data-gem-eye],[data-gem-fetch],[data-gem-mdl],[data-gem-test],[data-gem-save],[data-dw-th],[data-dw-pos],[data-dw-col],[data-dock-col],[data-ln],[data-snip],[data-exp],[data-imp],[data-ed-go],[data-ed-rst],[data-logs],[data-sreset],[data-upd-chk],[data-upd-go],[data-upd-open],[data-css-save],[data-th-exp],[data-th-imp],[data-fld-add],[data-fld-sel],[data-fld-del],[data-mini-w],[data-mini-mv],[data-isl-test]"
   );
   if (!t) return;
 
@@ -709,7 +927,7 @@ cd.addEventListener("click", (e) => {
   }
 
   if (t.dataset.updOpen) {
-    const url = updateResult?.releaseUrl || `https://github.com/${S.githubRepo || "antisky-stack/AntiSky-dock"}/releases`;
+    const url = updateResult?.releaseUrl || `https://github.com/${S.githubRepo || "antisky-stack/AntiSky-Dock-Pro-v2"}/releases`;
     void executeMacro("url", url);
     return;
   }
@@ -752,6 +970,240 @@ cd.addEventListener("click", (e) => {
 
   if (t.dataset.ln) {
     void toggleLauncherWindow(true);
+    return;
+  }
+
+  if (t.dataset.snip) {
+    void toggleSettingsWindow(false).then(() => {
+      setTimeout(() => void startScreenshotSnip(), 120);
+    });
+    return;
+  }
+
+  if (t.dataset.pick) {
+    void toggleSettingsWindow(false).then(() => {
+      setTimeout(() => void startColorPicker(), 120);
+    });
+    return;
+  }
+
+  if (t.dataset.deskIco) {
+    void toggleDesktopIcons().then((vis) => {
+      desktopIconsOn = vis;
+      drawS();
+      void safeEmit("island:alert", {
+        id: `desk_${Date.now()}`,
+        title: vis ? "🖥️ Đã hiện lại icon Desktop" : "🖥️ Đã ẩn icon Desktop",
+        body: "Phím tắt nhanh: Alt+D",
+        urgency: "info",
+      });
+    });
+    return;
+  }
+
+  if (t.dataset.prof) {
+    const mode = t.dataset.prof as "work" | "game";
+    const patch: Partial<DockSettings> =
+      mode === "game"
+        ? {
+            activeProfile: "game",
+            ecoMode: true,
+            audioVisualizer: false,
+            desktopWidget: false,
+            dynamicIsland: false,
+          }
+        : {
+            activeProfile: "work",
+            ecoMode: false,
+            audioVisualizer: true,
+            dynamicIsland: true,
+          };
+    Object.assign(S, patch);
+    drawS();
+    void safeEmit("settings:update", patch);
+    void safeEmit("island:alert", {
+      id: `prof_${Date.now()}`,
+      title: mode === "game" ? "🎮 Đã bật chế độ Chơi game" : "💼 Đã bật chế độ Làm việc",
+      body:
+        mode === "game"
+          ? "Đã tắt hiệu ứng nền & tối ưu CPU/RAM"
+          : "Đã khôi phục đầy đủ Dynamic Island & hiệu ứng",
+      urgency: "info",
+    });
+    return;
+  }
+
+  if (t.dataset.gemEye) {
+    const curInp = document.querySelector<HTMLInputElement>("#gem-key");
+    if (curInp) geminiKeyDraft = curInp.value;
+    const curSys = document.querySelector<HTMLTextAreaElement>("#gem-sys");
+    if (curSys) geminiSysDraft = curSys.value;
+    showGeminiKey = !showGeminiKey;
+    drawS();
+    return;
+  }
+
+  if (t.dataset.gemFetch) {
+    const key = (document.querySelector<HTMLInputElement>("#gem-key")?.value ?? geminiKeyDraft ?? S.geminiApiKey ?? "").trim();
+    geminiKeyDraft = key;
+    if (!key) {
+      geminiTestOk = false;
+      geminiTestMsg = "❌ Vui lòng dán Gemini API Key trước khi tải danh sách model.";
+      drawS();
+      return;
+    }
+    void fetchGeminiModels(key, false);
+    return;
+  }
+
+  if (t.dataset.gemMdl) {
+    const chosen = t.dataset.gemMdl;
+    S.geminiModel = chosen;
+    drawS();
+    void safeEmit("settings:update", { geminiModel: chosen });
+    return;
+  }
+
+  if (t.dataset.gemTest) {
+    const key = (document.querySelector<HTMLInputElement>("#gem-key")?.value ?? geminiKeyDraft ?? S.geminiApiKey ?? "").trim();
+    geminiKeyDraft = key;
+    const sysPrompt =
+      (document.querySelector<HTMLTextAreaElement>("#gem-sys")?.value ?? geminiSysDraft ?? S.geminiSystemPrompt ?? "").trim() ||
+      "Bạn là trợ lý AI trong antiSky Dock. LUÔN trả lời bằng tiếng Việt tự nhiên, ngắn gọn.";
+    if (!key) {
+      geminiTestOk = false;
+      geminiTestMsg = "❌ Vui lòng dán Gemini API Key trước khi kiểm tra.";
+      drawS();
+      return;
+    }
+    void (async () => {
+      let model = S.geminiModel || "";
+      if (!model || !geminiModels.length) {
+        const fetched = await fetchGeminiModels(key, true);
+        if (fetched.length && (!model || !fetched.includes(model))) {
+          model = S.geminiModel || fetched[0];
+        }
+      }
+      if (!model) {
+        geminiTestOk = false;
+        geminiTestMsg = "❌ Không tìm thấy model khả dụng cho API Key này.";
+        drawS();
+        return;
+      }
+      geminiTesting = true;
+      geminiTestOk = null;
+      geminiTestMsg = `⏳ Đang kết nối thử model ${model}…`;
+      drawS();
+      const t0 = performance.now();
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              system_instruction: { parts: [{ text: sysPrompt }] },
+              contents: [{ role: "user", parts: [{ text: "Chào bạn, hãy xác nhận kết nối thành công trong 1 câu ngắn." }] }],
+              generationConfig: { maxOutputTokens: 80, temperature: 0.3 },
+            }),
+          }
+        );
+        const data = await res.json().catch(() => ({}));
+        const ms = Math.round(performance.now() - t0);
+        if (!res.ok) throw new Error(data?.error?.message || `HTTP ${res.status}`);
+        const reply =
+          data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || "").join("")?.trim() ||
+          "Kết nối thành công!";
+        geminiTesting = false;
+        geminiTestOk = true;
+        geminiTestMsg = `✅ Thành công (${ms}ms · ${model}): "${reply}"`;
+        Object.assign(S, { geminiApiKey: key, geminiModel: model, geminiSystemPrompt: sysPrompt });
+        void safeEmit("settings:update", {
+          geminiApiKey: key,
+          geminiModel: model,
+          geminiModelsList: geminiModels.length ? geminiModels : S.geminiModelsList,
+          geminiSystemPrompt: sysPrompt,
+        });
+        drawS();
+        void safeEmit("island:alert", {
+          id: `gemok_${Date.now()}`,
+          title: `✅ Gemini ${model} đã sẵn sàng (${ms}ms)`,
+          body: reply.slice(0, 72),
+          urgency: "info",
+        });
+      } catch (err) {
+        geminiTesting = false;
+        geminiTestOk = false;
+        geminiTestMsg = `❌ Kết nối thất bại (${model}): ${err instanceof Error ? err.message : String(err)}`;
+        drawS();
+      }
+    })();
+    return;
+  }
+
+  if (t.dataset.gemSave) {
+    const key = (document.querySelector<HTMLInputElement>("#gem-key")?.value ?? geminiKeyDraft ?? S.geminiApiKey ?? "").trim();
+    geminiKeyDraft = key;
+    const model = S.geminiModel || (geminiModels[0] || S.geminiModelsList?.[0] || "");
+    const sysPrompt =
+      (document.querySelector<HTMLTextAreaElement>("#gem-sys")?.value ?? geminiSysDraft ?? S.geminiSystemPrompt ?? "").trim() ||
+      "Bạn là trợ lý AI trong antiSky Dock. LUÔN trả lời bằng tiếng Việt tự nhiên, ngắn gọn, súc tích và đi thẳng vào trọng tâm.";
+    geminiSysDraft = sysPrompt;
+    const patch: Partial<DockSettings> = {
+      geminiApiKey: key,
+      geminiModel: model,
+      geminiModelsList: geminiModels.length ? geminiModels : S.geminiModelsList,
+      geminiSystemPrompt: sysPrompt,
+    };
+    Object.assign(S, patch);
+    void safeEmit("settings:update", patch);
+    if (key && !geminiModels.length) {
+      void fetchGeminiModels(key, false);
+    }
+    void safeEmit("island:alert", {
+      id: `gem_${Date.now()}`,
+      title: "🤖 Đã lưu cấu hình Gemini AI",
+      body: model ? `Model: ${model} · Bấm Alt+Space để chat ngay` : "Đang tải danh sách model…",
+      urgency: "info",
+    });
+    return;
+  }
+
+  if (t.dataset.admin) {
+    void restartAsAdmin();
+    return;
+  }
+
+  if (t.dataset.dwTh) {
+    const next = t.dataset.dwTh as NonNullable<DockSettings["desktopWidgetTheme"]>;
+    S.desktopWidgetTheme = next;
+    drawS();
+    void safeEmit("settings:update", { desktopWidgetTheme: next });
+    return;
+  }
+
+  if (t.dataset.dwPos) {
+    const next = t.dataset.dwPos as NonNullable<DockSettings["desktopWidgetPos"]>;
+    S.desktopWidgetPos = next;
+    drawS();
+    void safeEmit("settings:update", { desktopWidgetPos: next });
+    return;
+  }
+
+  if (t.dataset.dwCol) {
+    const next = t.dataset.dwCol as NonNullable<DockSettings["desktopWidgetClockColor"]>;
+    S.desktopWidgetClockColor = next;
+    drawS();
+    void safeEmit("settings:update", { desktopWidgetClockColor: next });
+    return;
+  }
+
+  if (t.dataset.dockCol !== undefined) {
+    const next = t.dataset.dockCol;
+    S.dockBgColor = next;
+    applyThemeTokens(S);
+    drawS();
+    void safeEmit("settings:update", { dockBgColor: next });
     return;
   }
 
@@ -914,6 +1366,23 @@ cd.addEventListener("click", (e) => {
 
 cd.addEventListener("input", (e) => {
   const inp = e.target as HTMLInputElement;
+  if (inp.id === "dock-bg-col") {
+    S.dockBgColor = inp.value;
+    applyThemeTokens(S);
+    void safeEmit("settings:update", { dockBgColor: inp.value });
+    return;
+  }
+  if (inp.id === "gem-key") {
+    geminiKeyDraft = inp.value;
+    if (inp.value.trim().length >= 35 && !geminiLoadingModels && !geminiModels.length) {
+      void fetchGeminiModels(inp.value.trim(), false);
+    }
+    return;
+  }
+  if (inp.id === "gem-sys") {
+    geminiSysDraft = inp.value;
+    return;
+  }
   if (inp.id === "fld-name") {
     folderDraftName = inp.value;
     return;
@@ -925,12 +1394,17 @@ cd.addEventListener("input", (e) => {
   }
   const r = inp.dataset.r as
     | "size"
+    | "dockPad"
+    | "dockOffset"
     | "iconRadius"
     | "mag"
     | "blur"
     | "autoHideDelay"
     | "verticalWidth"
     | "rowHeight"
+    | "dockOpacity"
+    | "desktopWidgetScale"
+    | "desktopWidgetOpacity"
     | undefined;
   if (!r) return;
   const val = Number(inp.value);
@@ -938,6 +1412,15 @@ cd.addEventListener("input", (e) => {
   if (r === "size") {
     const l1 = document.querySelector("#l1");
     if (l1) l1.textContent = `${S.size}px`;
+  } else if (r === "dockOpacity") {
+    const l14 = document.querySelector("#l14");
+    if (l14) l14.textContent = `${val}%`;
+  } else if (r === "dockPad") {
+    const l10 = document.querySelector("#l10");
+    if (l10) l10.textContent = `${val}px`;
+  } else if (r === "dockOffset") {
+    const l11 = document.querySelector("#l11");
+    if (l11) l11.textContent = `${val}px`;
   } else if (r === "iconRadius") {
     const l9 = document.querySelector("#l9");
     if (l9) l9.textContent = `${S.iconRadius}%`;
@@ -956,6 +1439,12 @@ cd.addEventListener("input", (e) => {
   } else if (r === "rowHeight") {
     const l8 = document.querySelector("#l8");
     if (l8) l8.textContent = `${S.rowHeight}px`;
+  } else if (r === "desktopWidgetScale") {
+    const l12 = document.querySelector("#l12");
+    if (l12) l12.textContent = `${val}%`;
+  } else if (r === "desktopWidgetOpacity") {
+    const l13 = document.querySelector("#l13");
+    if (l13) l13.textContent = `${val}%`;
   }
   applyThemeTokens(S);
   void safeEmit("settings:update", { [r]: val });

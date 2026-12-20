@@ -3,6 +3,8 @@ import "../../styles/dock-shell.css";
 import "../../styles/layout-grid.css";
 import "../../styles/widgets-responsive.css";
 import "../../styles/character.css";
+import "../../styles/pro2.css";
+import { Pro2Bar } from "../../components/pro2-bar";
 
 import {
   applyThemeTokens,
@@ -55,12 +57,14 @@ import {
   setAdaptiveGlass,
   setAudioVisualizer,
   setDockEcoMode,
+  setDockHitRegions,
   setDockOff,
   setDynamicIsland,
   setFullscreenAutoHide,
   setHideTaskbarOnly,
   setIntellihide,
   setReplaceTaskbar,
+  syncDesktopWidget,
   toggleLauncherWindow,
   toggleSettingsWindow,
 } from "../../core/tauri-bridge";
@@ -85,6 +89,7 @@ const ICONS = {
 };
 
 const shell = $("#shell");
+const pro2BarEl = $("#pro2-bar");
 const dock = $("#dock");
 const grid = $("#dock-grid");
 const editBar = $("#edit-bar");
@@ -207,6 +212,9 @@ const mediaCharWidget = new MediaCharWidget(
 mcRef = mediaCharWidget;
 
 const scenesWidget = new ScenesWidget(store, applyScene, saveScene);
+const pro2Bar = new Pro2Bar(pro2BarEl, store, () =>
+  window.setTimeout(() => fsm.onExternalWindowSwitched(), 160)
+);
 
 const ACTIONS: Record<string, () => void> = {
   play: () => nowPlayingWidget.command("toggle"),
@@ -410,11 +418,23 @@ function applyAll(fromRemote = false): void {
         1
       ) === 1);
 
+  const isPro2 = S.pro2Bar !== false && !isVerticalEdge(S.pos);
+  shell.classList.toggle("pro2-active", isPro2);
+  if (isPro2) {
+    pro2Bar.scheduleHitRegionsSync();
+  } else {
+    void setDockHitRegions([]);
+  }
   shell.classList.toggle("pinned", Boolean(S.pinnedBar));
   shell.classList.toggle("is-mini", effLayout === "mini");
   dock.className = `dock l-${effLayout}${S.pinnedBar ? " pinned" : ""}${isSingleRow ? " single-row" : ""}${S.compactControls ? " compact-ctl" : ""}${S.centerApps ? " center-apps" : ""}`;
   dock.style.setProperty("--s", `${S.size}px`);
   dock.style.setProperty("--icon-r", `${S.iconRadius ?? 22}%`);
+  // Propagate live icon size, padding, vertical offset & radius to Pro 2 3-Pill Bar as well!
+  shell.style.setProperty("--p2-icon", `${Math.max(32, Math.min(56, S.size || 40))}px`);
+  shell.style.setProperty("--p2-pad", `${Math.max(4, Math.min(20, S.dockPad ?? 10))}px`);
+  shell.style.setProperty("--p2-offset", `${Math.max(0, Math.min(36, S.dockOffset ?? 10))}px`);
+  shell.style.setProperty("--p2-radius", `${S.iconRadius ?? 24}%`);
 
   applyThemeTokens(S);
   layoutEngine.applyLayout(widgetElements);
@@ -452,9 +472,10 @@ function applyAll(fromRemote = false): void {
     void setDynamicIsland(wantIsland, false, wantIsland && !wantIslandAutoHide);
   }
 
-  if (S.th !== lastThemeSent) {
-    lastThemeSent = S.th;
-    void applyBlurEffect(true, S.th);
+  const blurKey = `${S.th}:${S.blur > 0 ? 1 : 0}`;
+  if (blurKey !== lastThemeSent) {
+    lastThemeSent = blurKey;
+    void applyBlurEffect(S.blur > 0, S.th);
   }
   if (S.off !== lastOffState) {
     lastOffState = S.off;
@@ -481,8 +502,8 @@ function applyAll(fromRemote = false): void {
     void setAudioVisualizer(wantViz);
   }
   const activeWidgetsFlags = {
-    sysinfo: isWidgetEnabled("wsys", S),
-    media: isWidgetEnabled("np", S),
+    sysinfo: isWidgetEnabled("wsys", S) || Boolean(S.desktopWidget && S.desktopWidgetShowSys),
+    media: isWidgetEnabled("np", S) || Boolean(S.pro2Bar !== false) || Boolean(S.desktopWidget && S.desktopWidgetShowMusic !== false),
     volume: isWidgetEnabled("wvol", S),
     clipboard: isWidgetEnabled("wclip", S),
     clock: isWidgetEnabled("clk", S),
@@ -512,6 +533,9 @@ function applyAll(fromRemote = false): void {
     lastReplaceState = wantReplace;
     void setReplaceTaskbar(wantReplace, S.pos, geo.measureThickness(), S.monitorIndex);
   }
+
+  void syncDesktopWidget(Boolean(S.desktopWidget) && !S.off, S.desktopWidgetPos || "center", false);
+  pro2Bar.setUnified(Boolean(S.pro2UnifiedBar));
 
   if (edgeUpdated || layoutModeChanged) {
     geo.syncNow(true);
@@ -838,6 +862,7 @@ window.setInterval(() => {
   const S = store.settings;
   if (S.off) return;
   if (S.showClock) clockWidget.update();
+  pro2Bar.updateClock();
   checkReminders();
   if (S.wsys && !S.col && S.layout !== "mini") sysInfoWidget.tickDemo();
   if (S.np) nowPlayingWidget.tickSecond();
@@ -887,6 +912,7 @@ void safeListen<{
   }
   store.patchSettings({ appFolders: next });
   appsWidget.render();
+  pro2Bar.setApps(appsWidget.realApps);
   void broadcastSettings(store.settings);
 });
 
@@ -915,6 +941,15 @@ void safeListen<boolean>("dock:overlap-state", (overlapped) => {
 
 void safeListen<boolean>("dock:maximized-state", (maximized) => {
   document.documentElement.classList.toggle("has-max-win", maximized && Boolean(store.settings.adaptiveGlass));
+  const isPro2 = store.settings.pro2Bar !== false && !isVerticalEdge(store.settings.pos);
+  shell.classList.toggle("pro2-maximized", Boolean(maximized && isPro2));
+  if (isPro2) {
+    if (maximized) {
+      pro2Bar.syncHitRegionsNow();
+    } else {
+      pro2Bar.scheduleHitRegionsSync();
+    }
+  }
 });
 
 void safeListen<number[]>("audio:spectrum", (bands) => {
@@ -1014,15 +1049,25 @@ void safeListen("dock:reposition", () => {
   geo.schedule(60);
 });
 
-void safeListen<DockAppEntry[]>("apps:sync", (nextApps) => appsWidget.onAppsSynced(nextApps));
+void safeListen<DockAppEntry[]>("apps:sync", (nextApps) => {
+  appsWidget.onAppsSynced(nextApps);
+  pro2Bar.setApps(nextApps);
+});
 void safeListen<{ title: string; body: string }>("app:ctx-toast", (p) => notify(p.title, p.body));
 void safeListen<MediaState>("media:sync", (m) => {
   nowPlayingWidget.setMediaState(m);
   mediaCharWidget.syncYouTubeMedia(m);
+  pro2Bar.setMedia(m);
 });
-void safeListen<AudioState>("audio:sync", (a) => volumeWidget.setAudio(a));
+void safeListen<AudioState>("audio:sync", (a) => {
+  volumeWidget.setAudio(a);
+  pro2Bar.setAudio(a);
+});
 void safeListen<SystemStats>("sysinfo:sync", (st) => sysInfoWidget.setRealStats(st));
-void safeListen<SystemStatus>("status:sync", (st) => clockWidget.setSystemStatus(st));
+void safeListen<SystemStatus>("status:sync", (st) => {
+  clockWidget.setSystemStatus(st);
+  pro2Bar.setSystemStatus(st);
+});
 void safeListen<string>("clipboard:new", (text) => clipboardWidget.addEntry(text));
 
 void safeListen<{ browser?: string; clientId?: number; tabs?: TabItem[] }>(
@@ -1114,6 +1159,10 @@ async function hydrateAndSync(): Promise<void> {
 }
 
 geo.attach();
+// Disable default WebView2 browser context menu ("Inspect", "Reload", etc.) across Dock
+document.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+});
 void hydrateAndSync();
 
 if (isTauri()) {
@@ -1125,11 +1174,30 @@ if (isTauri()) {
     if (m) {
       nowPlayingWidget.setMediaState(m);
       mediaCharWidget.syncYouTubeMedia(m);
+      pro2Bar.setMedia(m);
     }
   });
-  void getAudioState().then((a) => a && volumeWidget.setAudio(a));
-  void getBrightness().then((b) => typeof b === "number" && volumeWidget.setBrightnessValue(b));
-  void getSystemStatus().then((st) => st && clockWidget.setSystemStatus(st));
+  void getAudioState().then((a) => {
+    if (a) {
+      volumeWidget.setAudio(a);
+      pro2Bar.setAudio(a);
+    }
+  });
+  void getBrightness().then((b) => {
+    if (typeof b === "number") {
+      volumeWidget.setBrightnessValue(b);
+      pro2Bar.setAudio({ volume: volumeWidget.volume, muted: volumeWidget.muted }, b);
+    }
+  });
+  void getSystemStatus().then((st) => {
+    if (st) {
+      clockWidget.setSystemStatus(st);
+      pro2Bar.setSystemStatus(st);
+    }
+  });
+  void appsWidget.loadRealApps().then(() => {
+    if (appsWidget.realApps.length) pro2Bar.setApps(appsWidget.realApps);
+  });
   window.setTimeout(() => {
     if (!store.settings.autoCheckUpdate) return;
     void checkGithubUpdate(store.settings.githubRepo).then((res) => {

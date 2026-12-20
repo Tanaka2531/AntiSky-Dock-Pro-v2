@@ -130,14 +130,16 @@
 
 .cal-card {
   width: 100%;
+  height: 100%;
+  flex: 1;
   max-height: 100%;
   overflow: auto;
   background: var(--cd);
   color: var(--sf);
   border: 1px solid var(--bd);
-  border-radius: 16px;
+  border-radius: 8px;
   padding: 12px;
-  box-shadow: 0 14px 34px #000a;
+  box-shadow: none;
   animation: pop 0.18s;
 }
 
@@ -1812,4 +1814,1362 @@
   border-radius: 11px;
   background: color-mix(in srgb, var(--sf) 4%, transparent);
   border: 1px solid var(--ov2);
+}
+
+
+/* ==========================================================================
+   antiSky dock pro 2 — Liquid Glass Popups (Win10/11 Acrylic Compatible)
+   ========================================================================== */
+
+/* Zero outer wrapper padding so Win10/11 native Acrylic blur never leaves a rectangular halo */
+.cal-wrap,
+.ctxw-wrap {
+  padding: 0 !important;
+}
+
+/* Transparent frosted glass surface over real Win11/Win10 DWM Acrylic blur (Seelen-UI style) */
+.p2-cal-card,
+.ctxw-card {
+  background: linear-gradient(180deg, rgba(32, 36, 42, 0.24) 0%, rgba(16, 19, 24, 0.36) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  border-radius: 8px !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.18) !important;
+  color: #f4f7fc !important;
+  font-family: "Segoe UI Variable Display", "Segoe UI Variable Text", "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.ctxw-card:has(> .p2-qs-card),
+.ctxw-card:has(> .p2-vol-card),
+.ctxw-card:has(> .p2-wx-card),
+.ctxw-card:has(> .p2-mc-card) {
+  padding: 0 !important;
+  overflow: hidden !important;
+  border-radius: 8px !important;
+}
+
+/* 1. 2-Column Lunar Calendar Popup */
+.p2-cal-card {
+  padding: 0 !important;
+  border-radius: 8px !important;
+  overflow: hidden !important;
+}
+
+.p2-cal-split {
+  display: grid;
+  grid-template-columns: 182px 1fr;
+  min-height: 318px;
+}
+
+.p2-cal-left {
+  padding: 20px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(0, 0, 0, 0.16);
+}
+
+.p2-cal-dow {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  opacity: 0.72;
+}
+
+.p2-cal-bigday {
+  font-size: 52px;
+  font-weight: 300;
+  line-height: 1.05;
+  margin: 8px 0 4px;
+  letter-spacing: -0.02em;
+}
+
+.p2-cal-my {
+  font-size: 13.5px;
+  font-weight: 600;
+  opacity: 0.94;
+}
+
+.p2-cal-lunar {
+  margin-top: 10px;
+  font-size: 12px;
+  opacity: 0.78;
+}
+
+.p2-cal-zodiac {
+  margin-top: 2px;
+  font-size: 11.5px;
+  opacity: 0.65;
+}
+
+.p2-cal-tet {
+  margin-top: 18px;
+  font-size: 11px;
+  opacity: 0.72;
+  line-height: 1.35;
+}
+
+.p2-cal-notes-btn {
+  margin-top: auto;
+  align-self: flex-start;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.p2-cal-notes-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.p2-cal-right {
+  padding: 16px 18px 14px;
+  display: flex;
+  flex-direction: column;
+}
+
+.p2-cal-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.p2-cal-hdr b {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.p2-cal-nav {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.p2-cal-nav button {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  transition: background 0.15s ease;
+}
+
+.p2-cal-nav button:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.p2-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+  text-align: center;
+}
+
+.p2-cal-grid > b {
+  font-size: 10.5px;
+  font-weight: 500;
+  opacity: 0.6;
+  padding-bottom: 4px;
+}
+
+.p2-cal-grid > b.sun {
+  color: #f87171;
+  opacity: 0.85;
+}
+
+.p2-cal-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 39px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #f3f6fc;
+  cursor: pointer;
+  position: relative;
+  transition: background 0.14s ease;
+  padding: 0;
+}
+
+.p2-cal-cell:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.p2-cal-cell.muted {
+  opacity: 0.34;
+}
+
+.p2-cal-cell.sun .p2-c-sol {
+  color: #f87171;
+}
+
+.p2-c-sol {
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.15;
+}
+
+.p2-c-lun {
+  font-size: 9px;
+  opacity: 0.56;
+  line-height: 1.1;
+  margin-top: 1px;
+}
+
+.p2-cal-cell.today {
+  background: rgba(89, 194, 255, 0.28);
+  outline: 1px solid rgba(89, 194, 255, 0.72);
+}
+
+.p2-cal-cell.sel {
+  background: #4ab8ff !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(74, 184, 255, 0.42);
+}
+
+.p2-cal-cell.sel .p2-c-sol,
+.p2-cal-cell.sel .p2-c-lun {
+  color: #ffffff !important;
+  opacity: 0.96;
+  font-weight: 600;
+}
+
+.p2-cal-cell.has::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #59c2ff;
+}
+
+.p2-cal-drawer {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+/* 2. Control Center / Quick Settings 6-Tile Popup */
+.p2-qs-card {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.p2-qs-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.p2-qs-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 76px;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e8eef8;
+  cursor: pointer;
+  font: inherit;
+  transition: background 0.16s ease, transform 0.14s ease, border-color 0.16s ease;
+}
+
+.p2-qs-tile:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.p2-qs-tile:active {
+  transform: scale(0.96);
+}
+
+.p2-qs-tile.on {
+  background: #4fc0ff;
+  border-color: rgba(255, 255, 255, 0.45);
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgba(79, 192, 255, 0.36);
+}
+
+.p2-qs-ico svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.p2-qs-lbl {
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.p2-qs-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 2px 2px 0;
+}
+
+/* Shared Sleek Blue Liquid Glass Slider */
+.p2-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.p2-sico {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #f0f4fc;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 0;
+  flex: none;
+  opacity: 0.9;
+}
+
+.p2-sico:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.p2-sico svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.p2-range {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    #59c2ff 0%,
+    #59c2ff var(--pct, 50%),
+    rgba(255, 255, 255, 0.22) var(--pct, 50%),
+    rgba(255, 255, 255, 0.22) 100%
+  );
+  outline: none;
+  cursor: pointer;
+}
+
+.p2-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 3px solid #59c2ff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  transition: transform 0.12s ease;
+}
+
+.p2-range::-webkit-slider-thumb:hover {
+  transform: scale(1.14);
+}
+
+.p2-sval {
+  min-width: 24px;
+  text-align: right;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.92;
+}
+
+/* 3. Volume + Audio Output Device Switcher Popup */
+.p2-vol-card {
+  padding: 12px 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.p2-dev-lbl {
+  font-size: 11.5px;
+  font-weight: 500;
+  opacity: 0.68;
+  margin-top: 2px;
+}
+
+.p2-dev-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 176px;
+  overflow-y: auto;
+}
+
+.p2-dev-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f3f6fc;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+  font-size: 12px;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.p2-dev-row:hover {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.p2-dev-row.active {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(89, 194, 255, 0.36);
+}
+
+.p2-dev-bar {
+  width: 3px;
+  height: 16px;
+  border-radius: 3px;
+  background: transparent;
+  flex: none;
+}
+
+.p2-dev-row.active .p2-dev-bar {
+  background: #59c2ff;
+}
+
+.p2-dev-ico {
+  font-size: 14px;
+  flex: none;
+  opacity: 0.86;
+}
+
+.p2-dev-name {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+
+.p2-dev-empty {
+  font-size: 12px;
+  opacity: 0.65;
+  padding: 8px 4px;
+}
+
+.p2-vol-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 8px 4px 2px;
+  margin-top: 2px;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  background: transparent;
+  color: rgba(243, 246, 252, 0.86);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+
+.p2-vol-more:hover {
+  color: #ffffff;
+}
+
+/* 4. Weather Forecast Popup */
+.p2-wx-card {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.p2-wx-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.p2-wx-city {
+  font-size: 12.5px;
+  font-weight: 600;
+  opacity: 0.88;
+}
+
+.p2-wx-temp {
+  font-size: 40px;
+  font-weight: 300;
+  line-height: 1.05;
+  margin-top: 4px;
+}
+
+.p2-wx-right {
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.p2-wx-bigico {
+  font-size: 26px;
+  line-height: 1.1;
+}
+
+.p2-wx-cond {
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.9;
+  text-transform: lowercase;
+}
+
+.p2-wx-hl {
+  font-size: 11px;
+  opacity: 0.68;
+}
+
+.p2-wx-sep {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.p2-wx-hours {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+  text-align: center;
+}
+
+.p2-wx-h {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.p2-wx-h span {
+  font-size: 10.5px;
+  opacity: 0.68;
+}
+
+.p2-wx-h b {
+  font-size: 16px;
+  font-weight: 400;
+}
+
+.p2-wx-h em {
+  font-style: normal;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+/* 5. Now Playing Media Card Popup */
+.p2-mc-card {
+  padding: 14px 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.p2-mc-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.p2-mc-art {
+  width: 66px;
+  height: 66px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex: none;
+  background: rgba(255, 255, 255, 0.1);
+  display: grid;
+  place-items: center;
+  font-size: 24px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.36);
+}
+
+.p2-mc-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.p2-mc-src {
+  font-size: 10.5px;
+  opacity: 0.62;
+  font-weight: 500;
+}
+
+.p2-mc-title {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.p2-mc-artist {
+  font-size: 12px;
+  opacity: 0.72;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.p2-mc-prog {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.p2-mc-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.p2-mc-bar i {
+  display: block;
+  height: 100%;
+  background: #ffffff;
+  border-radius: 999px;
+}
+
+.p2-mc-times {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  opacity: 0.65;
+  font-variant-numeric: tabular-nums;
+}
+
+.p2-mc-ctl {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+}
+
+.p2-mc-ctl button {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #f3f6fc;
+  font-size: 16px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background 0.14s ease, transform 0.12s ease;
+}
+
+.p2-mc-ctl button:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.p2-mc-ctl button svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+
+.p2-mc-ctl button.play svg {
+  width: 20px;
+  height: 20px;
+}
+
+
+/* 6. Redesigned Pinnable Liquid Glass System Tray Popup */
+.ctxw-card:has(> .p2-st-card) {
+  padding: 0 !important;
+  overflow: hidden !important;
+  border-radius: 8px !important;
+}
+
+.p2-st-card {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.p2-st-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.p2-st-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.p2-st-cnt {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.p2-st-acts {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.p2-st-chip {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f3f6fc;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.p2-st-chip:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.p2-st-chip.on {
+  background: #4fc0ff;
+  border-color: rgba(255, 255, 255, 0.45);
+  color: #ffffff;
+}
+
+.p2-st-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
+}
+
+.p2-st-cell {
+  position: relative;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.05);
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.p2-st-cell:hover {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.p2-st-cell.pinned {
+  border-color: rgba(79, 192, 255, 0.72);
+  background: rgba(79, 192, 255, 0.18);
+}
+
+.p2-st-tile {
+  width: 100%;
+  height: 36px;
+  border: 0;
+  background: transparent;
+  color: #f3f6fc;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.p2-st-tile img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  image-rendering: auto;
+}
+
+.p2-st-check {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: rgba(30, 34, 40, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: #cbd5e1;
+  font-size: 9px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.p2-st-check.on {
+  background: #4fc0ff;
+  border-color: #ffffff;
+  color: #ffffff;
+}
+
+.p2-st-foot {
+  font-size: 10.5px;
+  opacity: 0.68;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-top: 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+
+/* 7. Floating Pinnable Video Card (Alt+V) — Matches Media Card (Screenshot 2) exactly */
+.vid-shell {
+  width: 100%;
+  height: 100%;
+  padding: 12px 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: linear-gradient(180deg, rgba(44, 48, 54, 0.48) 0%, rgba(24, 27, 32, 0.62) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 8px;
+  overflow: hidden;
+  color: #f3f6fc;
+  font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+.vid-stage {
+  flex: 1;
+  position: relative;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.vid-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+  cursor: move;
+  user-select: none;
+  flex: none;
+}
+
+.vid-ctl-left,
+.vid-ctl-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vid-ico-btn {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: rgba(243, 246, 252, 0.85);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.vid-ico-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.vid-ico-btn.on {
+  background: rgba(79, 192, 255, 0.26);
+  color: #7cd4ff;
+}
+
+.vid-ico-btn.close:hover {
+  background: rgba(239, 68, 68, 0.65);
+  color: #ffffff;
+}
+
+.vid-ico-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.vid-pill-btn {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 0;
+  background: #4fc0ff;
+  color: #ffffff;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vid-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.vid-hk {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.12);
+  opacity: 0.78;
+}
+
+.vid-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.vid-btn {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f3f6fc;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.vid-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.vid-btn.on {
+  background: #4fc0ff;
+  border-color: rgba(255, 255, 255, 0.45);
+  color: #ffffff;
+}
+
+.vid-btn.close {
+  width: 24px;
+  padding: 0;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.vid-btn.close:hover {
+  background: rgba(239, 68, 68, 0.75);
+}
+
+.vid-yt-bar {
+  display: flex;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.2);
+  flex: none;
+}
+
+.vid-yt-bar input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f3f6fc;
+  font: inherit;
+  font-size: 11.5px;
+  outline: none;
+}
+
+.vid-stage {
+  flex: 1;
+  position: relative;
+  background: #090b10;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.vid-el {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  object-fit: cover;
+  transform: translateZ(0);
+}
+
+.vid-empty {
+  padding: 16px;
+  text-align: center;
+  font-size: 12px;
+  opacity: 0.72;
+  line-height: 1.5;
+}
+
+
+/* 8. Pro 2 Liquid Glass Theme for Alt+Space Launcher & Settings Window */
+.ln-wrap,
+.set-wrap {
+  padding: 0 !important;
+}
+
+.ln-card,
+.set-wrap > .cd {
+  background: linear-gradient(180deg, rgba(40, 44, 52, 0.52) 0%, rgba(20, 23, 29, 0.68) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  border-radius: 8px !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.24) !important;
+  color: #f3f6fc !important;
+  font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+.ln-head {
+  background: rgba(255, 255, 255, 0.06) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important;
+}
+
+.ln-item.sel,
+.ln-item:hover {
+  background: rgba(79, 192, 255, 0.22) !important;
+  border-color: rgba(79, 192, 255, 0.45) !important;
+}
+
+.ln-bd {
+  background: rgba(79, 192, 255, 0.2) !important;
+  color: #8fd7ff !important;
+}
+
+.set-wrap .sb.on,
+.set-wrap .tgl.on {
+  background: #4fc0ff !important;
+  color: #ffffff !important;
+  border-color: rgba(255, 255, 255, 0.4) !important;
+}
+
+
+/* 9. Sliding Music <-> Video Card inside Media Popup */
+.ctxw-card:has(> .p2-mc-viewport) {
+  padding: 0 !important;
+  overflow: hidden !important;
+  border-radius: 8px !important;
+}
+
+.p2-mc-viewport {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.p2-mc-track {
+  display: flex;
+  width: 200%;
+  height: 100%;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.p2-mc-track.slide-video {
+  transform: translateX(-50%);
+}
+
+.p2-mc-pane {
+  width: 50%;
+  height: 100%;
+  flex: none;
+}
+
+.p2-mc-vidpane {
+  padding: 10px 12px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.p2-mc-vidstage {
+  flex: 1;
+  min-height: 0;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+
+.p2-mc-videl {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  object-fit: cover;
+  transform: translateZ(0);
+}
+
+.p2-mc-vidempty {
+  padding: 10px;
+  text-align: center;
+  font-size: 11.5px;
+  opacity: 0.72;
+  line-height: 1.45;
+}
+
+.p2-mc-ytrow {
+  display: flex;
+  gap: 5px;
+  flex: none;
+}
+
+.p2-mc-ytrow input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f3f6fc;
+  font: inherit;
+  font-size: 11px;
+  outline: none;
+}
+
+.p2-mc-ytrow button {
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: #4fc0ff;
+  color: #ffffff;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.p2-mc-vidctl {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  flex: none;
+}
+
+.p2-mc-vidctl button {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f3f6fc;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.p2-mc-vidctl button:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.p2-mc-vidctl button.on {
+  background: #4fc0ff;
+  border-color: rgba(255, 255, 255, 0.4);
+  color: #ffffff;
+}
+
+
+/* 10. Side-by-Side Multi-Window Live DWM Preview */
+.pv-card.pv-multi-host {
+  height: 100%;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+}
+
+.pv-multi {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+}
+
+.pv-multi-card {
+  width: 232px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  border-radius: 10px;
+  overflow: hidden;
+  background: linear-gradient(180deg, rgba(36, 40, 48, 0.72) 0%, rgba(18, 21, 26, 0.84) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+.pv-multi-card .pb.pv-dwm-slot {
+  flex: 1;
+  height: auto;
+}
+
+.pv-multi-card.active {
+  border-color: rgba(79, 192, 255, 0.65);
+}
+
+
+/* 11. macOS-Style Liquid Glass App Folder Grid (Left-click Folder) */
+.ctxw-card:has(> .p2-fld-card) {
+  padding: 0 !important;
+  overflow: hidden !important;
+  border-radius: 8px !important;
+}
+
+.p2-fld-card {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.p2-fld-hdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 0 2px;
+}
+
+.p2-fld-cnt {
+  font-size: 10.5px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  opacity: 0.8;
+}
+
+.p2-fld-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.p2-fld-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 4px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #f4f7fc;
+  cursor: pointer;
+  font: inherit;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+}
+
+.p2-fld-tile:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.22);
+  transform: translateY(-1px);
+}
+
+.p2-fld-ico {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+}
+
+.p2-fld-ico img {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
+.p2-fld-dot {
+  position: absolute;
+  bottom: -4px;
+  left: 50%;
+  width: 4px;
+  height: 3px;
+  margin-left: -2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.65);
+}
+
+.p2-fld-dot.on {
+  width: 10px;
+  margin-left: -5px;
+  background: #4fc0ff;
+}
+
+.p2-fld-lbl {
+  width: 100%;
+  font-size: 11px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.88;
 }

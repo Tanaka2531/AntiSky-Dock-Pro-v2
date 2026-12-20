@@ -113,13 +113,14 @@ export class MediaCharWidget implements DockWidget {
       }
     }
 
-    // Sync timestamp if user seeked or iframe drifted by >= 1.5s (throttled to prevent stutter)
+    // Stutter-free sync: only hard-seek on genuine user seek (drift >= 3.2s, 5s cooldown)
+    // so YouTube's MSE keyframe buffer never flushes during smooth playback!
     if (media.duration > 0) {
       const elapsed = this.ytLastPlaying ? (now - this.ytEstAt) / 1000 : 0;
       const estimated = this.ytEstPos + elapsed;
       const drift = Math.abs(media.position - estimated);
-      if (drift >= 1.5 && now - this.ytLastSeekAt >= 2000) {
-        const targetSec = Math.max(0, Math.min(media.duration, media.position + (media.playing ? 0.4 : 0)));
+      if (drift >= 3.2 && now - this.ytLastSeekAt >= 5000) {
+        const targetSec = Math.max(0, Math.min(media.duration, media.position + (media.playing ? 0.35 : 0)));
         this.sendYtCommand("seekTo", [targetSec, true]);
         this.ytEstPos = targetSec;
         this.ytEstAt = now;

@@ -33,6 +33,8 @@ export default defineConfig({
         restore: resolve(__dirname, "restore.html"),
         launcher: resolve(__dirname, "launcher.html"),
         island: resolve(__dirname, "island.html"),
+        snip: resolve(__dirname, "snip.html"),
+        desktopwidget: resolve(__dirname, "desktopwidget.html"),
       },
     },
   },

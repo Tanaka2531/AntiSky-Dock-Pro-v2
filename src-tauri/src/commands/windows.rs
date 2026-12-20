@@ -28,7 +28,16 @@ pub struct FolderPopupPayload {
     pub id: String,
     pub name: String,
     pub color: Option<String>,
+    pub mode: Option<String>,
     pub apps: Vec<FolderAppPayload>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiWindowPreviewItem {
+    pub hwnd: isize,
+    pub title: String,
+    pub active: bool,
 }
 
 #[derive(Clone, Serialize)]
@@ -41,6 +50,7 @@ struct PreviewPayload {
     url: String,
     color: String,
     preview_data_url: Option<String>,
+    windows: Option<Vec<MultiWindowPreviewItem>>,
 }
 
 #[derive(Clone, Serialize)]
@@ -98,17 +108,50 @@ pub fn toggle_launcher_window(app: AppHandle, open: Option<bool>) -> Result<(), 
         let ly = m.y + ((m.h - lh as i32) / 3).max(24);
         let _ = win.set_size(PhysicalSize::new(lw, lh));
         let _ = win.set_position(PhysicalPosition::new(lx, ly));
+        win::vibrancy::apply_rounded_rgn_win10(&win, lw, lh, (8.0 * m.scale).round() as i32);
         wake_webview_visibility(&app, &win);
         let _ = app.emit("launcher:opened", ());
         let _ = win.show();
         bring_popup_above_dock(&app, &win, true);
-        // Re-assert WebView2 focus right after the user releases the Alt key from Alt+Space!
+        // Re-assert foreground + WebView2 keyboard focus across Alt-key release timings
+        // AND watch VK_ESCAPE while launcher is visible so Esc ALWAYS closes it 100% reliably
         let app_delayed = app.clone();
         std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(145));
-            if let Some(w) = app_delayed.get_webview_window("launcher") {
-                if w.is_visible().unwrap_or(false) {
-                    crate::core::window_manager::focus_webview_controller(&app_delayed, &w);
+            for ms in [60u64, 110u64, 150u64] {
+                std::thread::sleep(std::time::Duration::from_millis(ms));
+                let app_ui = app_delayed.clone();
+                let _ = app_delayed.run_on_main_thread(move || {
+                    if let Some(w) = app_ui.get_webview_window("launcher") {
+                        if w.is_visible().unwrap_or(false) {
+                            bring_popup_above_dock(&app_ui, &w, true);
+                        }
+                    }
+                });
+            }
+            #[cfg(target_os = "windows")]
+            {
+                use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
+                // Clear any stale Esc press
+                unsafe {
+                    let _ = GetAsyncKeyState(VK_ESCAPE.0 as i32);
+                }
+                loop {
+                    std::thread::sleep(std::time::Duration::from_millis(45));
+                    let visible = app_delayed
+                        .get_webview_window("launcher")
+                        .and_then(|w| w.is_visible().ok())
+                        .unwrap_or(false);
+                    if !visible {
+                        break;
+                    }
+                    let esc_down = unsafe { (GetAsyncKeyState(VK_ESCAPE.0 as i32) as u16 & 0x8000) != 0 };
+                    if esc_down {
+                        let app_close = app_delayed.clone();
+                        let _ = app_delayed.run_on_main_thread(move || {
+                            let _ = toggle_launcher_window(app_close, Some(false));
+                        });
+                        break;
+                    }
                 }
             }
         });
@@ -148,11 +191,11 @@ pub fn toggle_calendar_window(
 
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(&app, mon_idx);
-    let cal_size = PhysicalSize::new(
-        (332.0 * m.scale).round() as u32,
-        (440.0 * m.scale).round() as u32,
-    );
+    let pw = (560.0 * m.scale).round() as u32;
+    let ph = (336.0 * m.scale).round() as u32;
+    let cal_size = PhysicalSize::new(pw, ph);
     let _ = cal.set_size(cal_size);
+    win::vibrancy::apply_rounded_rgn_win10(&cal, pw, ph, (8.0 * m.scale).round() as i32);
     if let Some(target_pos) =
         compute_anchored_popup_pos(&app, cal_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, false)
     {
@@ -192,6 +235,7 @@ pub fn show_tab_preview(
             url,
             color,
             preview_data_url,
+            windows: None,
         },
     );
 
@@ -236,6 +280,7 @@ pub fn show_window_preview(
             url: title,
             color: "#3ddbb0".into(),
             preview_data_url: None,
+            windows: None,
         },
     );
 
@@ -265,6 +310,73 @@ pub fn show_window_preview(
             (pv_w as i32 - pad).max(pad + 1),
             (pv_h as i32 - pad).max(top + 1),
         );
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn show_multi_window_preview(
+    app: AppHandle,
+    windows: Vec<MultiWindowPreviewItem>,
+    anchor_x: f64,
+    anchor_y: Option<f64>,
+    pos: String,
+) -> Result<(), String> {
+    let Some(pv) = app.get_webview_window("preview") else {
+        return Ok(());
+    };
+    let items: Vec<MultiWindowPreviewItem> = windows.into_iter().take(4).collect();
+    if items.is_empty() {
+        return Ok(());
+    }
+
+    let _ = app.emit(
+        "preview:data",
+        PreviewPayload {
+            mode: "multi-window".into(),
+            tab_id: None,
+            hwnd: None,
+            title: String::new(),
+            url: String::new(),
+            color: "#4fc0ff".into(),
+            preview_data_url: None,
+            windows: Some(items.clone()),
+        },
+    );
+
+    let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+    let m = get_monitor_metrics_by_index(&app, mon_idx);
+    let card_w = 232.0;
+    let gap = 8.0;
+    let outer = 16.0;
+    let count = items.len() as f64;
+    let logical_w = count * card_w + (count - 1.0) * gap + outer;
+    let logical_h = 204.0;
+    let pv_w = (logical_w * m.scale).round() as u32;
+    let pv_h = (logical_h * m.scale).round() as u32;
+    let pv_size = PhysicalSize::new(pv_w, pv_h);
+
+    let _ = pv.set_size(pv_size);
+    win::vibrancy::apply_rounded_rgn_win10(&pv, pv_w, pv_h, (8.0 * m.scale).round() as i32);
+    if let Some(target_pos) =
+        compute_anchored_popup_pos(&app, pv_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, true)
+    {
+        let _ = pv.set_position(target_pos);
+    }
+    wake_webview_visibility(&app, &pv);
+    let _ = pv.show();
+    bring_popup_above_dock(&app, &pv, false);
+
+    if let Ok(dst_raw) = pv.hwnd() {
+        let mut slots = Vec::with_capacity(items.len());
+        let top = (40.0 * m.scale).round() as i32;
+        let bottom = (pv_h as i32 - (14.0 * m.scale).round() as i32).max(top + 1);
+        for (idx, it) in items.iter().enumerate() {
+            let x0 = ((8.0 + idx as f64 * (card_w + gap) + 6.0) * m.scale).round() as i32;
+            let x1 = ((8.0 + idx as f64 * (card_w + gap) + card_w - 6.0) * m.scale).round() as i32;
+            slots.push((it.hwnd, x0, top, x1.max(x0 + 1), bottom));
+        }
+        let _ = win::dwm_preview::attach_thumbnails(dst_raw.0 as isize, &slots);
     }
     Ok(())
 }
@@ -372,12 +484,24 @@ pub fn show_folder_popup(
         return Ok(());
     };
 
-    let app_rows = folder.apps.len().clamp(1, 7) as u32;
-    let base_h: u32 = 146 + app_rows * 36;
+    let is_view = folder.mode.as_deref() == Some("view");
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(&app, mon_idx);
-    let pw = (268.0 * m.scale).round() as u32;
-    let ph = ((base_h.min(410) as f64) * m.scale).round() as u32;
+    let (pw, ph) = if is_view {
+        let grid_rows = ((folder.apps.len().max(1) + 2) / 3).clamp(1, 4) as u32;
+        let base_h: u32 = 64 + grid_rows * 82;
+        (
+            (286.0 * m.scale).round() as u32,
+            ((base_h.min(390) as f64) * m.scale).round() as u32,
+        )
+    } else {
+        let app_rows = folder.apps.len().clamp(1, 7) as u32;
+        let base_h: u32 = 146 + app_rows * 36;
+        (
+            (268.0 * m.scale).round() as u32,
+            ((base_h.min(410) as f64) * m.scale).round() as u32,
+        )
+    };
     let size = PhysicalSize::new(pw, ph);
 
     let _ = ctx.set_size(size);
@@ -409,13 +533,16 @@ pub fn show_volume_popup(
         return Ok(());
     };
 
+    let devices = win::audio::list_audio_output_devices();
+    let dev_rows = devices.len().clamp(1, 5) as f64;
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(&app, mon_idx);
-    let pw = (248.0 * m.scale).round() as u32;
-    let ph = (118.0 * m.scale).round() as u32;
+    let pw = (348.0 * m.scale).round() as u32;
+    let ph = ((128.0 + dev_rows * 44.0).min(340.0) * m.scale).round() as u32;
     let size = PhysicalSize::new(pw, ph);
 
     let _ = ctx.set_size(size);
+    win::vibrancy::apply_rounded_rgn_win10(&ctx, pw, ph, (8.0 * m.scale).round() as i32);
     if let Some(target_pos) =
         compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, true)
     {
@@ -428,11 +555,13 @@ pub fn show_volume_popup(
             "volume": volume,
             "muted": muted,
             "brightness": brightness,
+            "devices": devices,
         }),
     );
     wake_webview_visibility(&app, &ctx);
     let _ = ctx.show();
     bring_popup_above_dock(&app, &ctx, true);
+    spawn_ctxmenu_outside_click_watcher(&app);
     let _ = app.emit("popup:visibility", serde_json::json!({ "label": "contextmenu", "open": true }));
     Ok(())
 }
@@ -467,6 +596,7 @@ pub fn show_systray_popup(
     wake_webview_visibility(&app, &ctx);
     let _ = ctx.show();
     bring_popup_above_dock(&app, &ctx, true);
+    spawn_ctxmenu_outside_click_watcher(&app);
     let _ = app.emit("popup:visibility", serde_json::json!({ "label": "contextmenu", "open": true }));
     Ok(())
 }
@@ -541,13 +671,15 @@ pub fn show_quick_settings_popup(
     let Some(ctx) = app.get_webview_window("contextmenu") else {
         return Ok(());
     };
+    let toggles = win::status::get_quick_toggles();
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(&app, mon_idx);
-    let pw = (322.0 * m.scale).round() as u32;
-    let ph = (330.0 * m.scale).round() as u32;
+    let pw = (356.0 * m.scale).round() as u32;
+    let ph = (282.0 * m.scale).round() as u32;
     let size = PhysicalSize::new(pw, ph);
 
     let _ = ctx.set_size(size);
+    win::vibrancy::apply_rounded_rgn_win10(&ctx, pw, ph, (8.0 * m.scale).round() as i32);
     if let Some(target_pos) =
         compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, true)
     {
@@ -564,17 +696,272 @@ pub fn show_quick_settings_popup(
             "brightness": brightness,
             "ecoMode": eco_mode,
             "dynamicIsland": dynamic_island,
+            "toggles": toggles,
         }),
     );
     wake_webview_visibility(&app, &ctx);
     let _ = ctx.show();
     bring_popup_above_dock(&app, &ctx, true);
+    spawn_ctxmenu_outside_click_watcher(&app);
+    let _ = app.emit("popup:visibility", serde_json::json!({ "label": "contextmenu", "open": true }));
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn spawn_ctxmenu_outside_click_watcher(app: &AppHandle) {
+    use std::sync::atomic::AtomicBool;
+    static WATCHER_RUNNING: AtomicBool = AtomicBool::new(false);
+    if WATCHER_RUNNING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app_c = app.clone();
+    std::thread::spawn(move || {
+        use windows::Win32::Foundation::{HWND, POINT, RECT};
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect};
+
+        // Wait for the opening click to release
+        std::thread::sleep(std::time::Duration::from_millis(240));
+        let mut prev_down = true;
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            let Some(ctx) = app_c.get_webview_window("contextmenu") else {
+                break;
+            };
+            if !ctx.is_visible().unwrap_or(false) {
+                break;
+            }
+            let down = unsafe {
+                ((GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0)
+                    || ((GetAsyncKeyState(VK_RBUTTON.0 as i32) as u16 & 0x8000) != 0)
+            };
+            if down && !prev_down {
+                if let Ok(raw) = ctx.hwnd() {
+                    let mut pt = POINT::default();
+                    let mut rect = RECT::default();
+                    let ok = unsafe {
+                        GetCursorPos(&mut pt).is_ok()
+                            && GetWindowRect(HWND(raw.0), &mut rect).is_ok()
+                    };
+                    if ok {
+                        let inside = pt.x >= rect.left
+                            && pt.x <= rect.right
+                            && pt.y >= rect.top
+                            && pt.y <= rect.bottom;
+                        if !inside {
+                            let _ = app_c.emit("ctxmenu:outside-click", ());
+                        }
+                    }
+                }
+            }
+            prev_down = down;
+        }
+        WATCHER_RUNNING.store(false, Ordering::SeqCst);
+    });
+}
+
+#[cfg(not(target_os = "windows"))]
+fn spawn_ctxmenu_outside_click_watcher(_app: &AppHandle) {}
+
+#[tauri::command]
+pub fn show_weather_popup(
+    app: AppHandle,
+    weather: serde_json::Value,
+    anchor_x: f64,
+    anchor_y: f64,
+    pos: String,
+) -> Result<(), String> {
+    let Some(ctx) = app.get_webview_window("contextmenu") else {
+        return Ok(());
+    };
+    let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+    let m = get_monitor_metrics_by_index(&app, mon_idx);
+    let pw = (322.0 * m.scale).round() as u32;
+    let ph = (202.0 * m.scale).round() as u32;
+    let size = PhysicalSize::new(pw, ph);
+
+    let _ = ctx.set_size(size);
+    win::vibrancy::apply_rounded_rgn_win10(&ctx, pw, ph, (8.0 * m.scale).round() as i32);
+    if let Some(target_pos) =
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, true)
+    {
+        let _ = ctx.set_position(target_pos);
+    }
+
+    let _ = app.emit("ctxmenu:weather", &weather);
+    wake_webview_visibility(&app, &ctx);
+    let _ = ctx.show();
+    bring_popup_above_dock(&app, &ctx, true);
+    spawn_ctxmenu_outside_click_watcher(&app);
     let _ = app.emit("popup:visibility", serde_json::json!({ "label": "contextmenu", "open": true }));
     Ok(())
 }
 
 #[tauri::command]
-pub fn apply_blur_effect(app: AppHandle, _enabled: bool, theme: String) -> Result<(), String> {
+pub fn show_media_popup(
+    app: AppHandle,
+    media: serde_json::Value,
+    anchor_x: f64,
+    anchor_y: f64,
+    pos: String,
+) -> Result<(), String> {
+    let Some(ctx) = app.get_webview_window("contextmenu") else {
+        return Ok(());
+    };
+    let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+    let m = get_monitor_metrics_by_index(&app, mon_idx);
+    let pw = (340.0 * m.scale).round() as u32;
+    let ph = (188.0 * m.scale).round() as u32;
+    let size = PhysicalSize::new(pw, ph);
+
+    let _ = ctx.set_size(size);
+    win::vibrancy::apply_rounded_rgn_win10(&ctx, pw, ph, (8.0 * m.scale).round() as i32);
+    if let Some(target_pos) =
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, true)
+    {
+        let _ = ctx.set_position(target_pos);
+    }
+
+    let _ = app.emit("ctxmenu:media", &media);
+    wake_webview_visibility(&app, &ctx);
+    let _ = ctx.show();
+    bring_popup_above_dock(&app, &ctx, true);
+    spawn_ctxmenu_outside_click_watcher(&app);
+    let _ = app.emit("popup:visibility", serde_json::json!({ "label": "contextmenu", "open": true }));
+    Ok(())
+}
+
+fn launch_snip_overlay(app: AppHandle, mode: &str) -> Result<(), String> {
+    let Some(win) = app.get_webview_window("snip") else {
+        return Ok(());
+    };
+    let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+    let m = get_monitor_metrics_by_index(&app, mon_idx);
+    let data_url = win::screenshot::capture_monitor_png_data_url(m.x, m.y, m.w, m.h)?;
+    win::screenshot::store_latest_capture(data_url);
+    let _ = win.set_position(PhysicalPosition::new(m.x, m.y));
+    let _ = win.set_size(PhysicalSize::new(m.w as u32, m.h as u32));
+    wake_webview_visibility(&app, &win);
+    let _ = app.emit("snip:ready", mode);
+    let _ = win.show();
+    bring_popup_above_dock(&app, &win, true);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn start_screenshot_snip(app: AppHandle) -> Result<(), String> {
+    launch_snip_overlay(app, "snip")
+}
+
+#[tauri::command]
+pub fn start_color_picker(app: AppHandle) -> Result<(), String> {
+    launch_snip_overlay(app, "picker")
+}
+
+#[tauri::command]
+pub fn get_latest_screenshot() -> String {
+    win::screenshot::get_latest_capture()
+}
+
+#[tauri::command]
+pub fn clear_latest_screenshot() {
+    win::screenshot::clear_latest_capture();
+}
+
+#[tauri::command]
+pub fn get_desktop_luminance(
+    app: AppHandle,
+    rx: Option<f64>,
+    ry: Option<f64>,
+    rw: Option<f64>,
+    rh: Option<f64>,
+) -> u8 {
+    let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+    let m = get_monitor_metrics_by_index(&app, mon_idx);
+    let fx = rx.unwrap_or(0.2).clamp(0.0, 0.95);
+    let fy = ry.unwrap_or(0.15).clamp(0.0, 0.95);
+    let fw = rw.unwrap_or(0.6).clamp(0.05, 1.0 - fx);
+    let fh = rh.unwrap_or(0.6).clamp(0.05, 1.0 - fy);
+    let sx = m.x + (m.w as f64 * fx) as i32;
+    let sy = m.y + (m.h as f64 * fy) as i32;
+    let sw = ((m.w as f64 * fw) as i32).max(16);
+    let sh = ((m.h as f64 * fh) as i32).max(16);
+    win::screenshot::sample_region_luminance(sx, sy, sw, sh)
+}
+
+#[tauri::command]
+pub fn sync_desktop_widget(
+    app: AppHandle,
+    enabled: bool,
+    _pos: String,
+    _interactive: Option<bool>,
+) -> Result<(), String> {
+    let Some(win) = app.get_webview_window("desktopwidget") else {
+        return Ok(());
+    };
+    if !enabled {
+        let _ = win.hide();
+        trim_hidden_window_memory(&app, &win);
+        return Ok(());
+    }
+
+    let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+    let m = get_monitor_metrics_by_index(&app, mon_idx);
+    // Full-monitor transparent wallpaper canvas (behind all windows, 100% click-through)
+    let _ = win.set_size(PhysicalSize::new(m.w as u32, m.h as u32));
+    let _ = win.set_position(PhysicalPosition::new(m.x, m.y));
+    wake_webview_visibility(&app, &win);
+
+    #[cfg(target_os = "windows")]
+    if let Ok(raw) = win.hwnd() {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongW, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, HWND_BOTTOM,
+            SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, WS_EX_NOACTIVATE,
+            WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+        };
+        let hwnd = HWND(raw.0);
+        unsafe {
+            let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
+            let want = ex | (WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0 | WS_EX_TRANSPARENT.0) as i32;
+            if want != ex {
+                let _ = SetWindowLongW(hwnd, GWL_EXSTYLE, want);
+            }
+            let _ = SetWindowPos(
+                hwnd,
+                HWND_BOTTOM,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            );
+        }
+    }
+    let _ = win.show();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn copy_screenshot_rgba(width: u32, height: u32, rgba: Vec<u8>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        win::screenshot::copy_rgba_to_clipboard(width, height, &rgba)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn save_screenshot_png(png_bytes: Vec<u8>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || win::screenshot::save_screenshot_png(&png_bytes))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn apply_blur_effect(app: AppHandle, enabled: bool, theme: String) -> Result<(), String> {
     let is_light = theme == "light" || theme == "frost";
     for lbl in [
         "dock",
@@ -588,6 +975,13 @@ pub fn apply_blur_effect(app: AppHandle, _enabled: bool, theme: String) -> Resul
     ] {
         if let Some(w) = app.get_webview_window(lbl) {
             win::vibrancy::apply_dwm_theme(&w, is_light);
+            // Apply real Win10/11 Acrylic backdrop to popup windows (never to full-width dock so gaps stay transparent)
+            if matches!(lbl, "calendar" | "contextmenu" | "preview" | "settings" | "launcher" | "notifications") {
+                win::vibrancy::apply_acrylic_backdrop(&w, enabled, is_light);
+            } else if lbl == "dock" {
+                // Never apply full-HWND Acrylic to dock because Win11 DWM ignores SetWindowRgn for Acrylic
+                win::vibrancy::apply_acrylic_backdrop_dock(&w, false, is_light);
+            }
         }
     }
     Ok(())

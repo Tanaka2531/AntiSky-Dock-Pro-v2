@@ -9,6 +9,7 @@ pub mod fullscreen;
 pub mod hotkey;
 pub mod macros;
 pub mod media;
+pub mod screenshot;
 pub mod status;
 pub mod sysinfo;
 pub mod systray;

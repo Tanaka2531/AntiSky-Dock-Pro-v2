@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AppFolder,
+  AudioOutputDevice,
   AudioState,
   DockAppEntry,
   DockPos,
@@ -12,8 +13,10 @@ import type {
   MonitorInfo,
   NotificationPayload,
   PersistedAppState,
+  QuickTogglesState,
   SystemStatus,
   TabPreviewPayload,
+  WeatherForecastPayload,
 } from "./state";
 
 export function isTauri(): boolean {
@@ -449,16 +452,72 @@ export function showWindowPreview(
   });
 }
 
+export function showMultiWindowPreview(
+  windows: Array<{ hwnd: number; title: string; active: boolean }>,
+  anchorX: number,
+  anchorY: number,
+  pos: DockPos
+): Promise<void> {
+  return safeInvoke("show_multi_window_preview", {
+    windows,
+    anchorX,
+    anchorY,
+    pos,
+  });
+}
+
 export function hideTabPreview(): Promise<void> {
   return safeInvoke("hide_tab_preview");
 }
 
-export function pushNotification(payload: NotificationPayload, pos: DockPos): Promise<void> {
-  return safeInvoke("push_notification", { title: payload.title, body: payload.body, pos });
+export function pushNotification(payload: NotificationPayload, _pos: DockPos): Promise<void> {
+  return safeEmit("island:alert", {
+    id: `noti_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    title: payload.title,
+    body: payload.body,
+    urgency: "info",
+  });
 }
 
 export function applyBlurEffect(enabled: boolean, theme: string): Promise<void> {
   return safeInvoke("apply_blur_effect", { enabled, theme });
+}
+
+export function startScreenshotSnip(): Promise<void> {
+  return safeInvoke("start_screenshot_snip");
+}
+
+export function startColorPicker(): Promise<void> {
+  return safeInvoke("start_color_picker");
+}
+
+export function areDesktopIconsVisible(): Promise<boolean> {
+  return safeInvoke<boolean>("are_desktop_icons_visible").then((v) => v !== false);
+}
+
+export function toggleDesktopIcons(show?: boolean): Promise<boolean> {
+  return safeInvoke<boolean>("toggle_desktop_icons", { show: show ?? null }).then((v) => Boolean(v));
+}
+
+export function syncDesktopWidget(enabled: boolean, pos: string, interactive = false): Promise<void> {
+  return safeInvoke("sync_desktop_widget", { enabled, pos, interactive });
+}
+
+export function getDesktopLuminance(rx?: number, ry?: number, rw?: number, rh?: number): Promise<number> {
+  return safeInvoke<number>("get_desktop_luminance", {
+    rx: rx ?? null,
+    ry: ry ?? null,
+    rw: rw ?? null,
+    rh: rh ?? null,
+  }).then((v) => (typeof v === "number" ? v : 40));
+}
+
+export function isRunningAsAdmin(): Promise<boolean> {
+  return safeInvoke<boolean>("is_running_as_admin").then((v) => Boolean(v));
+}
+
+export function restartAsAdmin(): Promise<void> {
+  return safeInvoke("restart_as_admin");
 }
 
 export function broadcastSettings(settings: DockSettings): Promise<void> {
@@ -483,4 +542,63 @@ export function checkGithubUpdate(repo?: string): Promise<UpdateCheckResult | un
 
 export function installGithubUpdate(downloadUrl: string, assetName: string): Promise<void> {
   return safeInvoke("install_github_update", { downloadUrl, assetName });
+}
+
+// antiSky dock pro 2 — Audio Output, Quick Settings, Weather & Media Popups
+export function listAudioOutputDevices(): Promise<AudioOutputDevice[] | undefined> {
+  return safeInvoke<AudioOutputDevice[]>("list_audio_output_devices");
+}
+
+export function setDefaultAudioOutput(deviceId: string): Promise<AudioOutputDevice[] | undefined> {
+  return safeInvoke<AudioOutputDevice[]>("set_default_audio_output", { deviceId });
+}
+
+export function openSoundSettings(): Promise<void> {
+  return safeInvoke("open_sound_settings");
+}
+
+export function getQuickToggles(): Promise<QuickTogglesState | undefined> {
+  return safeInvoke<QuickTogglesState>("get_quick_toggles");
+}
+
+export function openQuickSettingUri(key: string): Promise<void> {
+  return safeInvoke("open_quick_setting_uri", { key });
+}
+
+export function openRecycleBin(): Promise<void> {
+  return safeInvoke("open_recycle_bin");
+}
+
+export function listSystrayIconsInline(): Promise<TrayIconEntry[] | undefined> {
+  return safeInvoke<TrayIconEntry[]>("list_systray_icons_inline");
+}
+
+export function showWeatherPopupWindow(
+  weather: WeatherForecastPayload,
+  anchorX: number,
+  anchorY: number,
+  pos: DockPos
+): Promise<void> {
+  return safeInvoke("show_weather_popup", { weather, anchorX, anchorY, pos });
+}
+
+export function showMediaPopupWindow(
+  media: MediaState,
+  anchorX: number,
+  anchorY: number,
+  pos: DockPos
+): Promise<void> {
+  return safeInvoke("show_media_popup", { media, anchorX, anchorY, pos });
+}
+
+export interface DockHitRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  r: number;
+}
+
+export function setDockHitRegions(rects: DockHitRect[]): Promise<void> {
+  return safeInvoke("set_dock_hit_regions", { rects });
 }

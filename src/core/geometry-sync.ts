@@ -145,11 +145,21 @@ export class GeometrySync {
 
     const isVert = isVerticalEdge(S.pos);
     const isMini = Boolean(S.col || S.layout === "mini");
+    const isPro2 = S.pro2Bar !== false && !isVert;
 
     let height: number;
     let width: number | undefined;
+    let effWidthMode = S.widthMode;
 
-    if (isVert) {
+    if (isPro2) {
+      // Dynamic height so large icons (up to 60px) + bottom offset + hover magnification + tooltip NEVER clip!
+      const iconSz = Math.max(32, Math.min(60, S.size || 40));
+      const pad = Math.max(4, Math.min(20, S.dockPad ?? 10));
+      const off = Math.max(0, Math.min(36, S.dockOffset ?? 10));
+      const magExtra = Math.ceil(iconSz * Math.max(0.55, (S.mag || 1.55) - 1) + 46);
+      height = Math.max(114, iconSz + pad * 2 + off + magExtra);
+      effWidthMode = "full";
+    } else if (isVert) {
       width = this.measureThickness();
       height = isMini ? this.computeVerticalMiniHeight(S) : 640;
     } else {
@@ -159,7 +169,7 @@ export class GeometrySync {
       }
     }
 
-    const sig = `${Math.round(height)}|${Math.round(width ?? 0)}|${S.pos}|${isMini}|${S.monitorIndex}|${S.widthMode}|${S.pinnedBar}|${S.compactControls}|${this.src.isEditMode()}`;
+    const sig = `${Math.round(height)}|${Math.round(width ?? 0)}|${S.pos}|${isMini}|${isPro2}|${S.monitorIndex}|${effWidthMode}|${S.pinnedBar}|${S.compactControls}|${this.src.isEditMode()}`;
     if (!force && sig === this.lastSig) {
       if (this.pendingReveal) this.finishReveal();
       return;
@@ -170,10 +180,10 @@ export class GeometrySync {
     void syncDockGeometry(
       height,
       S.pos,
-      isMini,
+      isPro2 ? false : isMini,
       width,
       S.monitorIndex,
-      S.widthMode,
+      effWidthMode,
       S.pinnedBar
     ).finally(() => {
       if (this.pendingReveal) {
