@@ -139,8 +139,12 @@ pub fn toggle_settings_window(app: AppHandle, open: Option<bool>) -> Result<(), 
             .visible(false)
             .build()
         {
-            win::vibrancy::strip_native_caption_buttons(&_win, false);
-            win::vibrancy::apply_dwm_theme(&_win, false);
+            let app_ui = app_c.clone();
+            let _ = app_c.run_on_main_thread(move || {
+                win::vibrancy::strip_native_caption_buttons(&_win, false);
+                win::vibrancy::apply_dwm_theme(&_win, false);
+                let _ = &app_ui;
+            });
             std::thread::sleep(std::time::Duration::from_millis(1500));
             if SETTINGS_PENDING_SHOW.swap(false, Ordering::SeqCst) {
                 let _ = position_and_show_settings(&app_c, Some(true));
@@ -570,7 +574,7 @@ pub fn show_app_context_popup(
 
     let _ = ctx.set_size(size);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Center)
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Right)
     {
         let _ = ctx.set_position(target_pos);
     }
@@ -630,7 +634,7 @@ pub fn show_folder_popup(
 
     let _ = ctx.set_size(size);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Center)
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Right)
     {
         let _ = ctx.set_position(target_pos);
     }
@@ -668,7 +672,7 @@ pub fn show_volume_popup(
     let _ = ctx.set_size(size);
     win::vibrancy::apply_rounded_rgn_win10(&ctx, size.width, size.height, (8.0 * m.scale).round() as i32);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Center)
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Right)
     {
         let _ = ctx.set_position(target_pos);
     }
@@ -710,7 +714,7 @@ pub fn show_systray_popup(
 
     let _ = ctx.set_size(size);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Center)
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Right)
     {
         let _ = ctx.set_position(target_pos);
     }
@@ -802,7 +806,7 @@ pub fn show_quick_settings_popup(
     let _ = ctx.set_size(size);
     win::vibrancy::apply_rounded_rgn_win10(&ctx, size.width, size.height, (8.0 * m.scale).round() as i32);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Center)
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Right)
     {
         let _ = ctx.set_position(target_pos);
     }
@@ -989,12 +993,15 @@ fn launch_snip_overlay(app: AppHandle, mode: &str) -> Result<(), String> {
             .visible(false)
             .build()
         {
-            let _ = win.set_position(PhysicalPosition::new(m.x, m.y));
-            let _ = win.set_size(PhysicalSize::new(m.w as u32, m.h as u32));
-            win::vibrancy::strip_native_caption_buttons(&win, false);
-            let _ = app_c.emit("snip:ready", mode_s);
-            let _ = win.show();
-            bring_popup_above_dock(&app_c, &win, true);
+            let app_ui = app_c.clone();
+            let _ = app_c.run_on_main_thread(move || {
+                let _ = win.set_position(PhysicalPosition::new(m.x, m.y));
+                let _ = win.set_size(PhysicalSize::new(m.w as u32, m.h as u32));
+                win::vibrancy::strip_native_caption_buttons(&win, false);
+                let _ = app_ui.emit("snip:ready", mode_s);
+                let _ = win.show();
+                bring_popup_above_dock(&app_ui, &win, true);
+            });
         }
     });
     Ok(())
@@ -1088,14 +1095,17 @@ pub fn toggle_video_player(
             .visible(false)
             .build()
         {
-            let _ = win.set_size(PhysicalSize::new(vw, vh));
-            let _ = win.set_position(PhysicalPosition::new(x, y));
-            win::vibrancy::strip_native_caption_buttons(&win, true);
-            if let Some(p) = payload {
-                let _ = app_c.emit("videoplayer:load", p);
-            }
-            let _ = win.show();
-            bring_popup_above_dock(&app_c, &win, true);
+            let app_ui = app_c.clone();
+            let _ = app_c.run_on_main_thread(move || {
+                let _ = win.set_size(PhysicalSize::new(vw, vh));
+                let _ = win.set_position(PhysicalPosition::new(x, y));
+                win::vibrancy::strip_native_caption_buttons(&win, true);
+                if let Some(p) = payload {
+                    let _ = app_ui.emit("videoplayer:load", p);
+                }
+                let _ = win.show();
+                bring_popup_above_dock(&app_ui, &win, true);
+            });
         }
     });
     Ok(())
@@ -1277,11 +1287,14 @@ pub fn sync_desktop_widget(
         .build();
 
         if let Ok(win) = built {
-            if crate::core::state::DESKTOP_WIDGET_ON.load(Ordering::SeqCst) {
-                configure_and_show_desktop_widget(&app_c, &win);
-            } else {
-                let _ = win.destroy();
-            }
+            let app_ui = app_c.clone();
+            let _ = app_c.run_on_main_thread(move || {
+                if crate::core::state::DESKTOP_WIDGET_ON.load(Ordering::SeqCst) {
+                    configure_and_show_desktop_widget(&app_ui, &win);
+                } else {
+                    let _ = win.destroy();
+                }
+            });
         }
         DESKTOP_WIDGET_CREATING.store(false, Ordering::SeqCst);
     });

@@ -172,7 +172,7 @@
   2. Các lệnh `show_*_popup`, `toggle_calendar_window`, `toggle_launcher_window` nhân thẳng kích thước logic với `m.scale` mà không kẹp theo kích thước màn hình (`m.w`, `m.h`), có thể tràn màn hình 1280×720 / 1366×768 hoặc DPI 150%+.
 - **Đã sửa:**
   - `src-tauri/src/core/window_manager.rs`: thêm `PopupAlign::{Left, Center, Right}` và `clamp_popup_size(m, logical_w, logical_h)` kẹp kích thước tối đa theo `m.w - 16*scale` và `m.h - 80*scale`; cập nhật `compute_anchored_popup_pos` căn theo `PopupAlign` (mép trái/giữa/mép phải phần tử cha) rồi clamp an toàn trong màn hình.
-  - `src-tauri/src/commands/windows.rs`: chuyển toàn bộ popup sang `clamp_popup_size` và `PopupAlign` (`Left` cho Weather/Media/StartMenu, `Right` cho Calendar, `Center` cho Preview/Volume/Systray/QuickSettings/Folder/Context).
+  - `src-tauri/src/commands/windows.rs`: chuyển toàn bộ popup sang `clamp_popup_size` và `PopupAlign` (`Left` cho Weather/Media/StartMenu, `Right` cho Calendar & Quick Settings neo vào `dockRightEdge`, `Center` cho Preview/Volume/Systray/Folder/Context).
   - `src/components/pro2-bar.ts`: bỏ toàn bộ offset pixel cứng, truyền trực tiếp tọa độ phần tử cha (`dockLeftEdge`, `r.right`, `r.left`).
 - **Bất biến cần giữ:** Không cộng/trừ nửa chiều rộng popup bằng số pixel cứng ở frontend; mọi kích thước popup mới phải đi qua `clamp_popup_size`.
 
@@ -183,7 +183,8 @@
 - **Đã sửa:**
   - `src-tauri/src/win/vibrancy.rs`: thêm `install_frameless_subclass(hwnd)` dùng `SetWindowSubclass` chặn `WM_NCPAINT` (`0`), `WM_NCACTIVATE` (`1`), `WM_NCCALCSIZE` (`0` khi `wparam != 0`), và tự gỡ khi `WM_NCDESTROY`; gọi trong `strip_native_caption_buttons` và cuối `configure_overlay_window`.
   - `src-tauri/src/core/window_manager.rs` (`sync_dock_geometry`): gọi lại `strip_native_caption_buttons(&dock, false)` sau `set_size` để `tao` không giữ cờ `WS_CAPTION` trên `dock`.
-- **Bất biến cần giữ:** Mọi cửa sổ frameless dùng `SetWindowRgn` trên Win 10 đều phải đi qua `install_frameless_subclass`.
+  - Mọi cửa sổ lazy-create (`island`, `desktopwidget`, `settings`, `snip`, `videoplayer`) đều gọi `strip_native_caption_buttons` / `install_frameless_subclass` bên trong `run_on_main_thread` vì `SetWindowSubclass` chỉ thành công trên thread sở hữu HWND.
+- **Bất biến cần giữ:** Mọi cửa sổ frameless dùng `SetWindowRgn` trên Win 10 đều phải đi qua `install_frameless_subclass` trên main UI thread.
 
 ---
 

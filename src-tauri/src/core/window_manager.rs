@@ -1152,19 +1152,22 @@ pub fn position_dynamic_island(
         .build();
 
         if let Ok(island) = built {
-            win::vibrancy::strip_native_caption_buttons(&island, false);
-            win::vibrancy::configure_overlay_window(&island, true);
-            win::vibrancy::apply_dwm_theme(&island, false);
-            let _ = island.set_min_size(Some(PhysicalSize::new(32, 24)));
-            let _ = island.set_size(PhysicalSize::new(pw, ph));
-            let _ = island.set_position(PhysicalPosition::new(px, py));
-            force_webview_bounds_sync(&island, pw, ph);
-            if crate::core::state::DYNAMIC_ISLAND_ON.load(Ordering::SeqCst) {
-                let _ = island.show();
-                bring_popup_above_dock(&app_c, &island, false);
-            } else {
-                let _ = island.destroy();
-            }
+            let app_ui = app_c.clone();
+            let _ = app_c.run_on_main_thread(move || {
+                win::vibrancy::strip_native_caption_buttons(&island, false);
+                win::vibrancy::configure_overlay_window(&island, true);
+                win::vibrancy::apply_dwm_theme(&island, false);
+                let _ = island.set_min_size(Some(PhysicalSize::new(32, 24)));
+                let _ = island.set_size(PhysicalSize::new(pw, ph));
+                let _ = island.set_position(PhysicalPosition::new(px, py));
+                force_webview_bounds_sync(&island, pw, ph);
+                if crate::core::state::DYNAMIC_ISLAND_ON.load(Ordering::SeqCst) {
+                    let _ = island.show();
+                    bring_popup_above_dock(&app_ui, &island, false);
+                } else {
+                    let _ = island.destroy();
+                }
+            });
         }
         ISLAND_CREATING.store(false, Ordering::SeqCst);
     });

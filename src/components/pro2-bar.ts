@@ -950,6 +950,9 @@ export class Pro2Bar {
       const r = btn.getBoundingClientRect();
       const ax = Math.round(r.left + r.width / 2);
       const ay = this.getAnchorTop(this.rightPill);
+      const dockRightEdge = Math.round(
+        (this.root.classList.contains("pro2-unified") ? this.root : this.rightPill).getBoundingClientRect().right
+      );
       const pos = this.store.settings.pos;
       void broadcastSettings(this.store.settings);
 
@@ -975,7 +978,7 @@ export class Pro2Bar {
         case "cal": {
           this.openPopupKey = "cal";
           void safeEmit("calendar:state", this.store.calendar);
-          void toggleCalendarWindow(Math.round(r.right), pos, true, ay);
+          void toggleCalendarWindow(dockRightEdge, pos, true, ay);
           break;
         }
         case "qs":
@@ -990,7 +993,7 @@ export class Pro2Bar {
               ecoMode: Boolean(this.store.settings.ecoMode),
               dynamicIsland: Boolean(this.store.settings.dynamicIsland),
             },
-            ax,
+            dockRightEdge,
             ay,
             pos
           );
