@@ -684,6 +684,7 @@ pub fn sync_dock_geometry(
     let _ = dock.set_min_size(Some(PhysicalSize::new(20, 20)));
     let _ = dock.set_position(PhysicalPosition::new(x, y));
     let _ = dock.set_size(PhysicalSize::new(phys_w, phys_h));
+    win::vibrancy::strip_native_caption_buttons(&dock, false);
     force_webview_bounds_sync(&dock, phys_w, phys_h);
 
     // Follow-up WebView2 bounds sync after 60ms so unpinning/shrinking height ALWAYS resizes Chrome_RenderWidgetHostHWND
@@ -899,6 +900,13 @@ pub fn set_dock_off(
     edge: &str,
     monitor_index: Option<usize>,
 ) -> Result<(), String> {
+    if off && app.get_webview_window("restore").is_none() {
+        crate::core::logger::log_info(
+            "dock",
+            "Ignoring set_dock_off(true) because restore window does not exist",
+        );
+        return Ok(());
+    }
     DOCK_IS_OFF.store(off, Ordering::SeqCst);
     let mon_idx = monitor_index.unwrap_or_else(|| ACTIVE_MONITOR_IDX.load(Ordering::SeqCst));
     ACTIVE_MONITOR_IDX.store(mon_idx, Ordering::SeqCst);

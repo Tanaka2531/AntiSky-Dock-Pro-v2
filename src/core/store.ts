@@ -223,6 +223,10 @@ export class AppStore {
       // Legacy toggles removed from Settings UI; force off so saved state never gets stuck active
       this.settings.pinnedBar = false;
       this.settings.hideTaskbarOnly = false;
+      // Restore strip window was removed; prevent "line" auto-hide from making the dock invisible
+      if (this.settings.autoHideMode === "line") {
+        this.settings.autoHideMode = "off";
+      }
 
       if (saved.calendar) {
         this.calendar.notes = saved.calendar.notes || {};

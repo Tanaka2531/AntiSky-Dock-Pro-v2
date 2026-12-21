@@ -176,3 +176,21 @@
   - `src/components/pro2-bar.ts`: bỏ toàn bộ offset pixel cứng, truyền trực tiếp tọa độ phần tử cha (`dockLeftEdge`, `r.right`, `r.left`).
 - **Bất biến cần giữ:** Không cộng/trừ nửa chiều rộng popup bằng số pixel cứng ở frontend; mọi kích thước popup mới phải đi qua `clamp_popup_size`.
 
+---
+
+## 16. Chặn triệt để thanh tiêu đề GDI cổ điển Win10 (`_ □ ×` & vệt 24px khi hover) bằng `SetWindowSubclass`
+- **Nguyên nhân:** Trên Windows 10, gọi `SetWindowRgn` (để bo góc popup hoặc cắt hit-region của `dock`) khiến Windows tắt DWM non-client và chuyển sang vẽ non-client bằng GDI cổ điển. Khi popup active (`WM_NCACTIVATE` / `WM_NCPAINT`) hoặc khi `dock` mở rộng vùng hit-region lên `y = 0` lúc hover icon, `DefWindowProcW` tự vẽ thanh tiêu đề 24px kèm 3 nút `_ □ ×` đè lên phần trên cửa sổ.
+- **Đã sửa:**
+  - `src-tauri/src/win/vibrancy.rs`: thêm `install_frameless_subclass(hwnd)` dùng `SetWindowSubclass` chặn `WM_NCPAINT` (`0`), `WM_NCACTIVATE` (`1`), `WM_NCCALCSIZE` (`0` khi `wparam != 0`), và tự gỡ khi `WM_NCDESTROY`; gọi trong `strip_native_caption_buttons` và cuối `configure_overlay_window`.
+  - `src-tauri/src/core/window_manager.rs` (`sync_dock_geometry`): gọi lại `strip_native_caption_buttons(&dock, false)` sau `set_size` để `tao` không giữ cờ `WS_CAPTION` trên `dock`.
+- **Bất biến cần giữ:** Mọi cửa sổ frameless dùng `SetWindowRgn` trên Win 10 đều phải đi qua `install_frameless_subclass`.
+
+---
+
+## 17. Chặn lỗi Dock tự ẩn mất dạng khi `autoHideMode = "line"`
+- **Nguyên nhân:** `state.json` còn lưu `autoHideMode: "line"`, nhưng cửa sổ `"restore"` đã bị gỡ bỏ từ `v2.0.1`, khiến sau ~6s idle hoặc chuyển cửa sổ thì `visibility-fsm.ts` gọi `set_dock_off(true)` làm `dock` ẩn đi (`VIS=False`) và không có thanh khôi phục để bật lại.
+- **Đã sửa:**
+  - `src/core/store.ts` (`hydrate`): tự động migrate `autoHideMode === "line"` về `"off"`.
+  - `src-tauri/src/core/window_manager.rs` (`set_dock_off`): nếu `off == true` mà không có cửa sổ `"restore"`, ghi log và bỏ qua thay vì ẩn `dock`.
+- **Bất biến cần giữ:** Không bao giờ cho phép `set_dock_off(true)` ẩn `dock` khi không tồn tại cửa sổ `"restore"`.
+

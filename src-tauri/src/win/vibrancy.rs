@@ -57,6 +57,62 @@ fn is_windows_11() -> bool {
 }
 
 #[cfg(target_os = "windows")]
+fn install_frameless_subclass(hwnd: windows::Win32::Foundation::HWND) {
+    use std::collections::HashSet;
+    use std::sync::{Mutex, OnceLock};
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
+
+    const SUBCLASS_ID: usize = 0x4153_4B01;
+    const WM_NCDESTROY: u32 = 0x0082;
+    const WM_NCCALCSIZE: u32 = 0x0083;
+    const WM_NCPAINT: u32 = 0x0085;
+    const WM_NCACTIVATE: u32 = 0x0086;
+
+    static INSTALLED: OnceLock<Mutex<HashSet<isize>>> = OnceLock::new();
+    fn registry() -> &'static Mutex<HashSet<isize>> {
+        INSTALLED.get_or_init(|| Mutex::new(HashSet::new()))
+    }
+
+    unsafe extern "system" fn proc_fn(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        uid: usize,
+        _ref_data: usize,
+    ) -> LRESULT {
+        match msg {
+            WM_NCPAINT => LRESULT(0),
+            WM_NCACTIVATE => LRESULT(1),
+            WM_NCCALCSIZE if wparam.0 != 0 => LRESULT(0),
+            WM_NCDESTROY => {
+                if let Ok(mut set) = registry().lock() {
+                    set.remove(&(hwnd.0 as isize));
+                }
+                let _ = RemoveWindowSubclass(hwnd, Some(proc_fn), uid);
+                DefSubclassProc(hwnd, msg, wparam, lparam)
+            }
+            _ => DefSubclassProc(hwnd, msg, wparam, lparam),
+        }
+    }
+
+    let key = hwnd.0 as isize;
+    if let Ok(mut set) = registry().lock() {
+        if !set.insert(key) {
+            return;
+        }
+    }
+    unsafe {
+        if !SetWindowSubclass(hwnd, Some(proc_fn), SUBCLASS_ID, 0).as_bool() {
+            if let Ok(mut set) = registry().lock() {
+                set.remove(&key);
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
 pub fn strip_native_caption_buttons(window: &WebviewWindow, keep_thickframe: bool) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Dwm::{
@@ -71,6 +127,7 @@ pub fn strip_native_caption_buttons(window: &WebviewWindow, keep_thickframe: boo
 
     if let Ok(raw_hwnd) = window.hwnd() {
         let hwnd = HWND(raw_hwnd.0);
+        install_frameless_subclass(hwnd);
         unsafe {
             let style = GetWindowLongW(hwnd, GWL_STYLE);
             let mut mask = (WS_CAPTION.0
@@ -117,6 +174,7 @@ pub fn strip_native_caption_buttons(window: &WebviewWindow, keep_thickframe: boo
             );
         }
     }
+    strip_native_caption_buttons(window, false);
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -136,6 +194,7 @@ pub fn configure_overlay_window(window: &WebviewWindow, no_activate: bool) {
 
     if let Ok(raw_hwnd) = window.hwnd() {
         let hwnd = HWND(raw_hwnd.0);
+        install_frameless_subclass(hwnd);
         unsafe {
             let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
             let mut next = (ex | WS_EX_TOOLWINDOW.0 as i32) & !(WS_EX_APPWINDOW.0 as i32);
@@ -165,6 +224,7 @@ pub fn configure_overlay_window(window: &WebviewWindow, no_activate: bool) {
             );
         }
     }
+    strip_native_caption_buttons(window, false);
 }
 
 #[cfg(not(target_os = "windows"))]
