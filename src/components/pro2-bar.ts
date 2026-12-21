@@ -135,6 +135,7 @@ export class Pro2Bar {
     this.bindEvents();
     void this.fetchWeather();
     void this.refreshInlineTray();
+    window.setInterval(() => this.updateClock(), 1000);
     window.setInterval(() => void this.refreshInlineTray(), 5000);
     void safeListen<string[]>("systray:pins-changed", () => void this.refreshInlineTray());
     void safeListen("systray:changed", () => void this.refreshInlineTray());
