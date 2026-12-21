@@ -260,5 +260,44 @@
   - `src-tauri/src/core/window_manager.rs` (`position_dynamic_island`): cắt `set_window_hit_regions` cho `island` đúng bằng kích thước pill thật (`218×40` hoặc `372×112`) để toàn bộ phần trong suốt xung quanh click-through 100%.
 - **Bất biến cần giữ:** Mọi cửa sổ `HWND_TOPMOST` có vùng trong suốt (`dock`, `island`) phải luôn giới hạn `SetWindowRgn` sát phần tử hiển thị và mọi popup (`contextmenu`, `preview`) đều phải có outside-click/auto-hide watcher phía Win32.
 
+---
+
+## 23. Sửa thiếu icon System Tray (Zalo/Figma/Bluetooth), kẹt app Delphi (XAMPP) & sự kiện `Win + D`
+- **Nguyên nhân:**
+  1. `antiSky Tray Host` (`Shell_TrayWnd`) dùng `WINDOW_STYLE(0)` và không mở `ChangeWindowMessageFilterEx(WM_COPYDATA, MSGFLT_ALLOW)`, nên khi Dock chạy Admin hoặc sau khi `explorer.exe` nâng lại Z-order, các app quyền thường (`Zalo`, `Figma`, `Bluetooth`) bị UIPI chặn `WM_COPYDATA` hoặc `FindWindowW("Shell_TrayWnd")` rơi về Explorer.
+  2. Với app `v0/v3` như `xampp-control` (Delphi `TTrayIcon`), gửi `WM_LBUTTONDOWN` + `WM_LBUTTONUP` trước khi gửi `WM_LBUTTONDBLCLK` kích hoạt `TrackPopupMenu` ẩn làm treo vòng lặp thông điệp của `TfMain` (không thao tác/bấm `X` được).
+  3. Khi nhấn `Win + D` (Show Desktop), Windows nâng `WorkerW`/`Progman` (chứa `SHELLDLL_DefView`) lên trên các cửa sổ thường nhưng không thu nhỏ `IsIconic` một số cửa sổ, nên `EnumWindows` trong `fullscreen.rs` vẫn đếm các cửa sổ nằm *dưới* Desktop làm Dock kẹt `pro2-maximized` / intellihide; đồng thời `keep_desktop_widget_visible_on_desktop` chỉ chạy khi `GetForegroundWindow()` là `WorkerW`/`Progman`.
+- **Đã sửa:**
+  - `src-tauri/src/win/systray.rs`: tạo `antiSky Tray Host` với `WS_POPUP` + `ChangeWindowMessageFilterEx(hwnd, WM_COPYDATA, MSGFLT_ALLOW, None)`; thêm `ensure_host_above_explorer_tray()` gọi trước `TaskbarCreated` (`SendNotifyMessageW` + `PostMessageW`) và trong `list_tray_icons()`; trong `invoke_tray_icon`, gửi thẳng `WM_LBUTTONDBLCLK` + `WM_LBUTTONUP` (không gửi `WM_LBUTTONUP` trước) cho app `v0/v3` không phải IME/hệ thống, và gửi `WM_NULL` sau chuột phải (`KB135788`).
+  - `src-tauri/src/win/fullscreen.rs`: thêm `is_desktop_shell_window` dừng `EnumWindows` (`return BOOL(0)`) ngay khi gặp `WorkerW`/`Progman` sở hữu `SHELLDLL_DefView` để mọi cửa sổ nằm dưới Desktop sau `Win + D` không kích hoạt `maximized`/`overlap`.
+  - `src-tauri/src/commands/windows.rs` (`keep_desktop_widget_visible_on_desktop`): định vị trực tiếp Desktop host (`Progman`/`WorkerW` có `SHELLDLL_DefView`) và neo `desktopwidget` ngay phía trên nó bất kể `GetForegroundWindow()` có đang là Dock hay không.
+- **Bất biến cần giữ:** Luôn giữ `ChangeWindowMessageFilterEx(WM_COPYDATA, MSGFLT_ALLOW)` + `ensure_host_above_explorer_tray()` trong `systray.rs` và điểm dừng `is_desktop_shell_window` trong `fullscreen.rs`.
+
+---
+
+## 24. Highlight thẻ tab khi hover & mở/thu nhỏ tuần tự khi ứng dụng có nhiều cửa sổ
+- **Nguyên nhân:**
+  1. `.pv-multi-card` chưa có trạng thái `:hover` rõ ràng nên khi rê chuột vào 1 trong nhiều thẻ preview của cùng app, người dùng khó nhận biết thẻ nào đang được chọn.
+  2. `app.windows` theo thứ tự Z-order của `EnumWindows` nên thứ tự thẻ preview bị đảo khi chuyển cửa sổ, và click vào icon nhiều cửa sổ chỉ xoay vòng focus mãi mà không thu nhỏ tuần tự từng cửa sổ xuống.
+- **Đã sửa:**
+  - `src/styles/popups.css`: thêm `.pv-multi:hover .pv-multi-card:not(:hover)` mờ nhẹ (`opacity: 0.72`), `.pv-multi-card:hover` viền xanh nổi bật + glow + sáng thanh tiêu đề `.pu`.
+  - `src-tauri/src/win/windows_tracker.rs`, `src-tauri/src/commands/apps.rs`, `src-tauri/src/lib.rs`, `src/core/tauri-bridge.ts`: thêm lệnh `minimize_app_window(hwnd)` gọi `ShowWindow(SW_MINIMIZE)`.
+  - `src/components/pro2-bar.ts`: sắp xếp `wins` cố định theo `hwnd` cho `showMultiWindowPreview` để thẻ không nhảy vị trí; thêm `multiCycle` theo `app.id` khi click trái vào icon nhiều cửa sổ: lần lượt mở/focus tuần tự từng cửa sổ (`phase: "open"`), sau khi qua hết tất cả cửa sổ sẽ chuyển sang thu nhỏ tuần tự từng cửa sổ (`phase: "close"` via `minimizeAppWindow`).
+- **Bất biến cần giữ:** Giữ thứ tự sắp xếp ổn định theo `hwnd` trong `multiCycle` và `showMultiWindowPreview`, và luôn giữ `minimize_app_window` trong `tauri::generate_handler!`.
+
+---
+
+## 25. Khử giật 1 tick khi hover qua lại giữa các preview ứng dụng trên Dock
+- **Nguyên nhân:**
+  1. `show_window_preview` và `show_multi_window_preview` gọi `pv.set_size(...)` rồi `pv.set_position(...)` tách rời trước khi `attach_thumbnail`, khiến Windows vẽ 1 frame ở kích thước/vị trí cũ rồi mới nhảy sang vị trí mới.
+  2. `pro2-bar.ts` dùng cùng độ trễ `340ms` khi chuyển từ app này sang app khác lúc preview đang mở, nên khi chuột lướt qua khe 4px giữa 2 icon, `scheduleHidePreview(280)` thắng `previewTimer(340)` gây nháy ẩn/hiện 1 tick.
+- **Đã sửa:**
+  - `src-tauri/src/commands/windows.rs`: thêm `position_preview_atomic` dùng 1 lệnh `SetWindowPos` nguyên tử (vừa đổi vị trí + kích thước + `HWND_TOPMOST`) và chỉ gọi `show()`/`wake_webview_visibility` khi `!already_visible`.
+  - `src/components/pro2-bar.ts`: khi `previewHwnd !== null` (preview đang mở), giảm debounce chuyển app xuống `70ms` (giữ `320ms` khi mở mới) và tăng `scheduleHidePreview` trên khe icon lên `380ms`.
+- **Bất biến cần giữ:** Luôn dùng `position_preview_atomic` cho `show_window_preview` / `show_multi_window_preview` và tránh gọi `pv.show()` lại khi preview đã hiển thị.
+
+
+
+
 
 

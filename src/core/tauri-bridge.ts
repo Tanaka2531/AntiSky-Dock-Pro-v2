@@ -267,6 +267,10 @@ export function closeAppWindow(hwnd: number): Promise<void> {
   return safeInvoke("close_app_window", { hwnd });
 }
 
+export function minimizeAppWindow(hwnd: number): Promise<void> {
+  return safeInvoke("minimize_app_window", { hwnd });
+}
+
 export function openFilesWithApp(appPath: string, files: string[]): Promise<void> {
   return safeInvoke("open_files_with_app", { appPath, files });
 }

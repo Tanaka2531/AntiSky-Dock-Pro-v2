@@ -365,6 +365,42 @@ pub fn show_tab_preview(
     Ok(())
 }
 
+fn position_preview_atomic(
+    pv: &tauri::WebviewWindow,
+    pos: Option<PhysicalPosition<i32>>,
+    size: PhysicalSize<u32>,
+    radius_px: i32,
+) {
+    #[cfg(target_os = "windows")]
+    if let Ok(raw) = pv.hwnd() {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE,
+        };
+        let (x, y, flags) = match pos {
+            Some(p) => (p.x, p.y, SWP_NOACTIVATE),
+            None => (0, 0, SWP_NOMOVE | SWP_NOACTIVATE),
+        };
+        unsafe {
+            let _ = SetWindowPos(
+                HWND(raw.0),
+                HWND_TOPMOST,
+                x,
+                y,
+                size.width as i32,
+                size.height as i32,
+                flags,
+            );
+        }
+        win::vibrancy::apply_rounded_rgn_win10(pv, size.width, size.height, radius_px);
+        return;
+    }
+    let _ = pv.set_size(size);
+    if let Some(p) = pos {
+        let _ = pv.set_position(p);
+    }
+}
+
 #[tauri::command]
 pub fn show_window_preview(
     app: AppHandle,
@@ -377,6 +413,7 @@ pub fn show_window_preview(
     let Some(pv) = app.get_webview_window("preview") else {
         return Ok(());
     };
+    let already_visible = pv.is_visible().unwrap_or(false);
 
     let _ = app.emit(
         "preview:data",
@@ -397,17 +434,9 @@ pub fn show_window_preview(
     let pv_size = clamp_popup_size(m, 290.0, 196.0);
     let pv_w = pv_size.width;
     let pv_h = pv_size.height;
-    let _ = pv.set_size(pv_size);
-    win::vibrancy::apply_rounded_rgn_win10(&pv, pv_w, pv_h, (8.0 * m.scale).round() as i32);
-    if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, pv_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, PopupAlign::Center)
-    {
-        let _ = pv.set_position(target_pos);
-    }
-    wake_webview_visibility(&app, &pv);
-    win::vibrancy::strip_native_caption_buttons(&pv, false);
-    let _ = pv.show();
-    bring_popup_above_dock(&app, &pv, false);
+    let target_pos =
+        compute_anchored_popup_pos(&app, pv_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, PopupAlign::Center);
+    position_preview_atomic(&pv, target_pos, pv_size, (8.0 * m.scale).round() as i32);
 
     if let Ok(dst_raw) = pv.hwnd() {
         let pad = (10.0 * m.scale).round() as i32;
@@ -420,6 +449,12 @@ pub fn show_window_preview(
             (pv_w as i32 - pad).max(pad + 1),
             (pv_h as i32 - pad).max(top + 1),
         );
+    }
+    if !already_visible {
+        wake_webview_visibility(&app, &pv);
+        win::vibrancy::strip_native_caption_buttons(&pv, false);
+        let _ = pv.show();
+        bring_popup_above_dock(&app, &pv, false);
     }
     spawn_preview_auto_hide_watcher(&app);
     Ok(())
@@ -440,6 +475,7 @@ pub fn show_multi_window_preview(
     if items.is_empty() {
         return Ok(());
     }
+    let already_visible = pv.is_visible().unwrap_or(false);
 
     let _ = app.emit(
         "preview:data",
@@ -466,18 +502,9 @@ pub fn show_multi_window_preview(
     let pv_size = clamp_popup_size(m, logical_w, logical_h);
     let pv_w = pv_size.width;
     let pv_h = pv_size.height;
-
-    let _ = pv.set_size(pv_size);
-    win::vibrancy::apply_rounded_rgn_win10(&pv, pv_w, pv_h, (8.0 * m.scale).round() as i32);
-    if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, pv_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, PopupAlign::Center)
-    {
-        let _ = pv.set_position(target_pos);
-    }
-    wake_webview_visibility(&app, &pv);
-    win::vibrancy::strip_native_caption_buttons(&pv, false);
-    let _ = pv.show();
-    bring_popup_above_dock(&app, &pv, false);
+    let target_pos =
+        compute_anchored_popup_pos(&app, pv_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, PopupAlign::Center);
+    position_preview_atomic(&pv, target_pos, pv_size, (8.0 * m.scale).round() as i32);
 
     if let Ok(dst_raw) = pv.hwnd() {
         let mut slots = Vec::with_capacity(items.len());
@@ -489,6 +516,12 @@ pub fn show_multi_window_preview(
             slots.push((it.hwnd, x0, top, x1.max(x0 + 1), bottom));
         }
         let _ = win::dwm_preview::attach_thumbnails(dst_raw.0 as isize, &slots);
+    }
+    if !already_visible {
+        wake_webview_visibility(&app, &pv);
+        win::vibrancy::strip_native_caption_buttons(&pv, false);
+        let _ = pv.show();
+        bring_popup_above_dock(&app, &pv, false);
     }
     spawn_preview_auto_hide_watcher(&app);
     Ok(())
@@ -1388,10 +1421,11 @@ pub fn sync_desktop_widget(
 /// placing it directly above `WorkerW` / `Progman` without ever covering normal app windows.
 #[cfg(target_os = "windows")]
 pub fn keep_desktop_widget_visible_on_desktop(app: &AppHandle) {
-    use windows::Win32::Foundation::HWND;
+    use windows::core::w;
+    use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetClassNameW, GetForegroundWindow, GetWindow, IsIconic, IsWindowVisible, SetWindowPos,
-        ShowWindow, GW_HWNDPREV, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        EnumWindows, FindWindowExW, FindWindowW, GetWindow, IsIconic, IsWindowVisible,
+        SetWindowPos, ShowWindow, GW_HWNDPREV, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
         SW_SHOWNOACTIVATE,
     };
 
@@ -1413,43 +1447,62 @@ pub fn keep_desktop_widget_visible_on_desktop(app: &AppHandle) {
         if IsIconic(dw_hwnd).as_bool() || !IsWindowVisible(dw_hwnd).as_bool() {
             let _ = ShowWindow(dw_hwnd, SW_SHOWNOACTIVATE);
         }
-        let fg = GetForegroundWindow();
-        if fg.0.is_null() || fg == dw_hwnd {
-            return;
+
+        let mut desktop_host = HWND(std::ptr::null_mut());
+        if let Ok(pm) = FindWindowW(w!("Progman"), None) {
+            if !pm.0.is_null()
+                && FindWindowExW(pm, None, w!("SHELLDLL_DefView"), None)
+                    .map(|dv| !dv.0.is_null())
+                    .unwrap_or(false)
+            {
+                desktop_host = pm;
+            }
         }
-        let mut class_buf = [0u16; 64];
-        let len = GetClassNameW(fg, &mut class_buf);
-        if len <= 0 {
-            return;
-        }
-        let cls = String::from_utf16_lossy(&class_buf[..len as usize]);
-        if cls == "WorkerW" || cls == "Progman" {
-            match GetWindow(fg, GW_HWNDPREV) {
-                Ok(prev) if !prev.0.is_null() => {
-                    if prev != dw_hwnd {
-                        let _ = SetWindowPos(
-                            dw_hwnd,
-                            prev,
-                            0,
-                            0,
-                            0,
-                            0,
-                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-                        );
+        if desktop_host.0.is_null() {
+            let mut found: isize = 0;
+            unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+                if let Ok(dv) = FindWindowExW(hwnd, None, w!("SHELLDLL_DefView"), None) {
+                    if !dv.0.is_null() {
+                        *(lparam.0 as *mut isize) = hwnd.0 as isize;
+                        return BOOL(0);
                     }
                 }
-                _ => {
+                BOOL(1)
+            }
+            let _ = EnumWindows(Some(enum_cb), LPARAM(&mut found as *mut isize as isize));
+            if found != 0 {
+                desktop_host = HWND(found as *mut _);
+            }
+        }
+        if desktop_host.0.is_null() {
+            return;
+        }
+
+        match GetWindow(desktop_host, GW_HWNDPREV) {
+            Ok(prev) if !prev.0.is_null() => {
+                if prev != dw_hwnd {
                     let _ = SetWindowPos(
                         dw_hwnd,
-                        HWND_TOP,
+                        prev,
                         0,
                         0,
                         0,
                         0,
                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
                     );
-                    enforce_z_order(app);
                 }
+            }
+            _ => {
+                let _ = SetWindowPos(
+                    dw_hwnd,
+                    HWND_TOP,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+                enforce_z_order(app);
             }
         }
     }

@@ -337,6 +337,7 @@ pub fn run() {
             commands::apps::reorder_pinned_apps,
             commands::apps::list_installed_apps,
             commands::apps::close_app_window,
+            commands::apps::minimize_app_window,
             commands::apps::open_files_with_app,
             commands::media::get_media_state,
             commands::media::media_control,

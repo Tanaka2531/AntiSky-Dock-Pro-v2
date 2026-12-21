@@ -1,4 +1,16 @@
 #[cfg(target_os = "windows")]
+unsafe fn is_desktop_shell_window(hwnd: windows::Win32::Foundation::HWND, cls: &str) -> bool {
+    use windows::core::w;
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowExW;
+    if cls != "WorkerW" && cls != "Progman" {
+        return false;
+    }
+    FindWindowExW(hwnd, None, w!("SHELLDLL_DefView"), None)
+        .map(|dv| !dv.0.is_null())
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "windows")]
 pub fn is_fullscreen_active_on_monitor(
     mon_x: i32,
     mon_y: i32,
@@ -143,6 +155,9 @@ pub fn is_any_window_overlapping_rect(
         let len = GetClassNameW(hwnd, &mut cls_buf);
         if len > 0 {
             let cls = String::from_utf16_lossy(&cls_buf[..len as usize]);
+            if is_desktop_shell_window(hwnd, &cls) {
+                return BOOL(0);
+            }
             if matches!(
                 cls.as_str(),
                 "Progman"
@@ -260,6 +275,9 @@ pub fn is_any_window_maximized_on_monitor(
         let clen = GetClassNameW(hwnd, &mut cls_buf);
         if clen > 0 {
             let cls = String::from_utf16_lossy(&cls_buf[..clen as usize]);
+            if is_desktop_shell_window(hwnd, &cls) {
+                return BOOL(0);
+            }
             if matches!(
                 cls.as_str(),
                 "Progman"

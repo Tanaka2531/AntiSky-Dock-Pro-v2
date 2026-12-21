@@ -3071,6 +3071,23 @@
   background: linear-gradient(180deg, rgba(36, 40, 48, 0.72) 0%, rgba(18, 21, 26, 0.84) 100%);
   border: 1px solid rgba(255, 255, 255, 0.22);
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease, transform 0.14s ease;
+}
+
+.pv-multi:hover .pv-multi-card:not(:hover) {
+  opacity: 0.72;
+}
+
+.pv-multi-card:hover {
+  border-color: rgba(79, 192, 255, 0.95);
+  box-shadow: 0 0 0 1.5px rgba(79, 192, 255, 0.5), 0 10px 22px rgba(0, 0, 0, 0.45);
+  opacity: 1;
+}
+
+.pv-multi-card:hover .pu {
+  background: rgba(79, 192, 255, 0.22);
+  color: #ffffff;
 }
 
 .pv-multi-card .pb.pv-dwm-slot {
@@ -3079,7 +3096,7 @@
 }
 
 .pv-multi-card.active {
-  border-color: rgba(79, 192, 255, 0.65);
+  border-color: rgba(79, 192, 255, 0.55);
 }
 
 

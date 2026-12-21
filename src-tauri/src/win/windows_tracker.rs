@@ -749,6 +749,25 @@ pub fn close_window(_hwnd_raw: isize) -> Result<(), String> {
 }
 
 #[cfg(target_os = "windows")]
+pub fn minimize_window(hwnd_raw: isize) -> Result<(), String> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{IsWindow, ShowWindow, SW_MINIMIZE};
+
+    let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
+    unsafe {
+        if IsWindow(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_MINIMIZE);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn minimize_window(_hwnd_raw: isize) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
 pub fn activate_or_launch_app(
     hwnd_raw: Option<isize>,
     path: &str,

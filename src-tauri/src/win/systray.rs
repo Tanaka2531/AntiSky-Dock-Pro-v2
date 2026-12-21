@@ -23,6 +23,7 @@ pub struct TrayIconEntry {
 
 static TRAY_STARTED: AtomicBool = AtomicBool::new(false);
 static REAL_EXPLORER_TRAY: AtomicIsize = AtomicIsize::new(0);
+static OUR_TRAY_HOST: AtomicIsize = AtomicIsize::new(0);
 static TRAY_ICONS: OnceLock<Mutex<Vec<TrayIconEntry>>> = OnceLock::new();
 static TRAY_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 static LAST_TRAY_EMIT_MS: AtomicU64 = AtomicU64::new(0);
@@ -64,13 +65,14 @@ mod imp {
         PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        AllowSetForegroundWindow, CreateWindowExW, DefWindowProcW, DispatchMessageW, FindWindowExW,
-        GetCursorPos, GetMessageW, GetWindowThreadProcessId, IsWindow, PostMessageW,
-        RegisterClassW, RegisterWindowMessageW, SendMessageTimeoutW, SetForegroundWindow,
-        SetWindowPos, TranslateMessage, ASFW_ANY, HICON, HWND_BROADCAST, HWND_TOPMOST, MSG,
-        SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WINDOW_STYLE, WM_CONTEXTMENU,
-        WM_COPYDATA, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONDOWN, WM_RBUTTONUP,
-        WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        AllowSetForegroundWindow, ChangeWindowMessageFilterEx, CreateWindowExW, DefWindowProcW,
+        DispatchMessageW, FindWindowExW, FindWindowW, GetCursorPos, GetMessageW,
+        GetWindowThreadProcessId, IsWindow, PostMessageW, RegisterClassW, RegisterWindowMessageW,
+        SendMessageTimeoutW, SendNotifyMessageW, SetForegroundWindow, SetWindowPos,
+        TranslateMessage, ASFW_ANY, HICON, HWND_BROADCAST, HWND_TOPMOST, MSG, MSGFLT_ALLOW,
+        SMTO_ABORTIFHUNG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WM_CONTEXTMENU, WM_COPYDATA,
+        WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_NULL, WM_RBUTTONDOWN, WM_RBUTTONUP,
+        WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
     };
 
     const SH_TRAY_SIGNATURE: u32 = 0x34753423;
@@ -439,7 +441,7 @@ mod imp {
                     WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                     class_name,
                     w!("antiSky Tray Host"),
-                    WINDOW_STYLE(0),
+                    WS_POPUP,
                     0,
                     0,
                     0,
@@ -454,6 +456,8 @@ mod imp {
                 if hwnd.0.is_null() {
                     return;
                 }
+                OUR_TRAY_HOST.store(hwnd.0 as isize, Ordering::SeqCst);
+                let _ = ChangeWindowMessageFilterEx(hwnd, WM_COPYDATA, MSGFLT_ALLOW, None);
                 let _ = SetWindowPos(
                     hwnd,
                     HWND_TOPMOST,
@@ -465,21 +469,18 @@ mod imp {
                 );
 
                 // Ask running apps to announce their tray icons cleanly (standard Windows TaskbarCreated broadcast)
-                let host_raw = hwnd.0 as isize;
                 std::thread::spawn(move || {
-                    for delay_ms in [500u64, 2200u64] {
+                    for delay_ms in [300u64, 1500u64, 4000u64] {
                         std::thread::sleep(std::time::Duration::from_millis(delay_ms));
-                        let _ = SetWindowPos(
-                            HWND(host_raw as *mut _),
-                            HWND_TOPMOST,
-                            0,
-                            0,
-                            0,
-                            0,
-                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-                        );
+                        ensure_host_above_explorer_tray();
                         let tb_created = RegisterWindowMessageW(w!("TaskbarCreated"));
                         if tb_created != 0 {
+                            let _ = SendNotifyMessageW(
+                                HWND_BROADCAST,
+                                tb_created,
+                                WPARAM(0),
+                                LPARAM(0),
+                            );
                             let _ = PostMessageW(HWND_BROADCAST, tb_created, WPARAM(0), LPARAM(0));
                         }
                     }
@@ -494,7 +495,34 @@ mod imp {
             .ok();
     }
 
+    fn ensure_host_above_explorer_tray() {
+        let our_raw = OUR_TRAY_HOST.load(Ordering::Relaxed);
+        if our_raw == 0 {
+            return;
+        }
+        unsafe {
+            let our_hwnd = HWND(our_raw as *mut _);
+            if !IsWindow(our_hwnd).as_bool() {
+                return;
+            }
+            if let Ok(first) = FindWindowW(w!("Shell_TrayWnd"), None) {
+                if first.0 as isize != our_raw {
+                    let _ = SetWindowPos(
+                        our_hwnd,
+                        HWND_TOPMOST,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    );
+                }
+            }
+        }
+    }
+
     pub fn list_tray_icons() -> Vec<TrayIconEntry> {
+        ensure_host_above_explorer_tray();
         if let Ok(mut list) = tray_icons().lock() {
             // Prune windows belonging to exited processes
             list.retain(|it| unsafe { IsWindow(HWND(it.hwnd as *mut _)).as_bool() });
@@ -504,9 +532,11 @@ mod imp {
     }
 
     pub fn refresh_tray_icons() {
+        ensure_host_above_explorer_tray();
         unsafe {
             let tb_created = RegisterWindowMessageW(w!("TaskbarCreated"));
             if tb_created != 0 {
+                let _ = SendNotifyMessageW(HWND_BROADCAST, tb_created, WPARAM(0), LPARAM(0));
                 let _ = PostMessageW(HWND_BROADCAST, tb_created, WPARAM(0), LPARAM(0));
             }
         }
@@ -575,7 +605,7 @@ mod imp {
         button: &str,
     ) -> Result<(), String> {
         use windows::Win32::UI::WindowsAndMessaging::{
-            BringWindowToTop, GetForegroundWindow, IsIconic, ShowWindow, SW_RESTORE,
+            BringWindowToTop, IsIconic, ShowWindow, SW_RESTORE,
         };
         if hwnd_raw == 0 || callback_msg == 0 {
             return Err("Invalid tray target".into());
@@ -591,6 +621,29 @@ mod imp {
                 let _ = AllowSetForegroundWindow(target_pid);
             }
             let _ = AllowSetForegroundWindow(ASFW_ANY);
+
+            let proc_lower = process_path_for_hwnd(hwnd)
+                .as_deref()
+                .and_then(|p| std::path::Path::new(p).file_stem())
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let is_single_click_app = matches!(
+                proc_lower.as_str(),
+                "evkey64"
+                    | "evkey32"
+                    | "evkey"
+                    | "unikeynt"
+                    | "unikey"
+                    | "openkey64"
+                    | "openkey"
+                    | "explorer"
+                    | "sndvolsso"
+                    | "securityhealthsystray"
+                    | "shellexperiencehost"
+                    | "sihost"
+                    | "rundll32"
+            );
 
             let mut pt = POINT::default();
             let _ = GetCursorPos(&mut pt);
@@ -610,6 +663,7 @@ mod imp {
             };
 
             const NIN_SELECT: u32 = 0x0400;
+            const WM_CANCELMODE: u32 = 0x001F;
             match button {
                 "right" => {
                     let _ = SetForegroundWindow(hwnd);
@@ -618,6 +672,7 @@ mod imp {
                     if is_v4 {
                         let _ = send_ev(WM_CONTEXTMENU);
                     }
+                    let _ = PostMessageW(hwnd, WM_NULL, WPARAM(0), LPARAM(0));
                 }
                 "double" => {
                     send_ev(WM_LBUTTONDBLCLK)?;
@@ -632,25 +687,28 @@ mod imp {
                     }
                 }
                 _ => {
-                    let had_visible = find_visible_top_window_for_pid(target_pid);
-                    send_ev(WM_LBUTTONDOWN)?;
-                    send_ev(WM_LBUTTONUP)?;
-                    if is_v4 {
-                        let _ = send_ev(NIN_SELECT);
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(90));
-                    let mut vis = find_visible_top_window_for_pid(target_pid);
-                    if !is_v4
-                        && (vis.is_none()
-                            || (had_visible == vis
-                                && vis.map(|v| GetForegroundWindow() != v).unwrap_or(false)))
-                    {
-                        let _ = send_ev(WM_LBUTTONDBLCLK);
-                        let _ = send_ev(WM_LBUTTONUP);
+                    if is_v4 || is_single_click_app {
+                        send_ev(WM_LBUTTONDOWN)?;
+                        send_ev(WM_LBUTTONUP)?;
+                        if is_v4 {
+                            let _ = send_ev(NIN_SELECT);
+                        }
                         std::thread::sleep(std::time::Duration::from_millis(90));
-                        vis = find_visible_top_window_for_pid(target_pid);
+                    } else {
+                        // Classic v0/v3 desktop apps (XAMPP Control Panel, Zalo, Figma, Steam, IDM):
+                        // send WM_LBUTTONDBLCLK directly WITHOUT a preceding WM_LBUTTONUP so Delphi/Win32
+                        // TTrayIcon components don't open a modal TrackPopupMenu loop that freezes the window!
+                        send_ev(WM_LBUTTONDBLCLK)?;
+                        let _ = send_ev(WM_LBUTTONUP);
+                        std::thread::sleep(std::time::Duration::from_millis(110));
+                        if find_visible_top_window_for_pid(target_pid).is_none() {
+                            let _ = PostMessageW(hwnd, WM_CANCELMODE, WPARAM(0), LPARAM(0));
+                            let _ = send_ev(WM_LBUTTONDOWN);
+                            let _ = send_ev(WM_LBUTTONUP);
+                            std::thread::sleep(std::time::Duration::from_millis(90));
+                        }
                     }
-                    if let Some(vis_hwnd) = vis {
+                    if let Some(vis_hwnd) = find_visible_top_window_for_pid(target_pid) {
                         if IsIconic(vis_hwnd).as_bool() {
                             let _ = ShowWindow(vis_hwnd, SW_RESTORE);
                         }

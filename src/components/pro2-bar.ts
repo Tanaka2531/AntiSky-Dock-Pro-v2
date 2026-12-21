@@ -17,6 +17,7 @@ import {
   isTauri,
   listSystrayIconsInline,
   mediaControl,
+  minimizeAppWindow,
   openRecycleBin,
   openTaskManager,
   pushNotification,
@@ -113,6 +114,10 @@ export class Pro2Bar {
   private previewHwnd: number | null = null;
   private openPopupKey: string | null = null;
   private lastClosedPopup: { key: string; at: number } | null = null;
+  private multiCycle = new Map<
+    string,
+    { order: number[]; phase: "open" | "close"; idx: number; lastAt: number }
+  >();
   private dragReorder: {
     pointerId: number;
     fromIdx: number;
@@ -731,24 +736,26 @@ export class Pro2Bar {
       const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-app-idx]");
       window.clearTimeout(this.previewTimer);
       if (!btn) {
-        this.scheduleHidePreview(280);
+        this.scheduleHidePreview(380);
         return;
       }
       const app = this.apps[Number(btn.dataset.appIdx)];
       if (!app?.running || !app.hwnd) {
-        this.scheduleHidePreview(280);
+        this.scheduleHidePreview(380);
         return;
       }
       window.clearTimeout(this.previewHideTimer);
       const wins = app.windows || [];
       const targetHwnd = app.hwnd;
       if (this.previewHwnd === targetHwnd) return;
+      const delay = this.previewHwnd !== null ? 70 : 320;
       this.previewTimer = window.setTimeout(() => {
         const r = btn.getBoundingClientRect();
         this.previewHwnd = targetHwnd;
         if (wins.length > 1) {
+          const stableWins = [...wins].sort((a, b) => a.hwnd - b.hwnd).slice(0, 4);
           void showMultiWindowPreview(
-            wins.slice(0, 4),
+            stableWins,
             Math.round(r.left + r.width / 2),
             Math.round(r.top),
             this.store.settings.pos
@@ -762,7 +769,7 @@ export class Pro2Bar {
             this.store.settings.pos
           );
         }
-      }, 340);
+      }, delay);
     });
 
     // Center Pill App & Folder Clicks & Right-Click Context Menu
@@ -824,18 +831,45 @@ export class Pro2Bar {
         this.previewHwnd = null;
         void hideTabPreview();
       }
-      // Left-click ALWAYS activates/cycles the app directly (right-click opens the context popup!)
+      // Left-click: single-window toggles/activates; multi-window cycles open sequentially then minimize sequentially!
       const wins = app.windows || [];
-      let targetHwnd = app.hwnd;
       if (wins.length > 1) {
-        const activeIdx = wins.findIndex((w) => w.active);
-        if (activeIdx >= 0) {
-          targetHwnd = wins[(activeIdx + 1) % wins.length].hwnd;
-        } else {
-          targetHwnd = wins[0].hwnd;
+        const sorted = [...wins].sort((a, b) => a.hwnd - b.hwnd);
+        const now = Date.now();
+        let entry = this.multiCycle.get(app.id);
+        const sameSet =
+          entry &&
+          entry.order.length === sorted.length &&
+          sorted.every((w) => entry!.order.includes(w.hwnd));
+        if (!entry || !sameSet || now - entry.lastAt > 8000) {
+          const activeWin = sorted.find((w) => w.active);
+          if (activeWin) {
+            const order = [activeWin.hwnd, ...sorted.filter((w) => w.hwnd !== activeWin.hwnd).map((w) => w.hwnd)];
+            entry = { order, phase: "open", idx: 1, lastAt: now };
+          } else {
+            entry = { order: sorted.map((w) => w.hwnd), phase: "open", idx: 0, lastAt: now };
+          }
         }
+        if (entry.phase === "open") {
+          void activateApp(entry.order[entry.idx], app.path, true);
+          entry.idx += 1;
+          if (entry.idx >= entry.order.length) {
+            entry.phase = "close";
+            entry.idx = entry.order.length - 1;
+          }
+        } else {
+          void minimizeAppWindow(entry.order[entry.idx]);
+          entry.idx -= 1;
+          if (entry.idx < 0) {
+            entry.phase = "open";
+            entry.idx = 0;
+          }
+        }
+        entry.lastAt = now;
+        this.multiCycle.set(app.id, entry);
+      } else {
+        void activateApp(app.hwnd, app.path, false);
       }
-      void activateApp(targetHwnd, app.path, wins.length > 1);
       this.resetCenterHover();
       this.onAppActivated();
     });
