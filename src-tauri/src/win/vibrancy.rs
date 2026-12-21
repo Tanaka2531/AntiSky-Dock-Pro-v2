@@ -63,9 +63,10 @@ pub fn strip_native_caption_buttons(window: &WebviewWindow, keep_thickframe: boo
         DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongW, SetWindowLongW, SetWindowPos, GWL_STYLE, SWP_FRAMECHANGED,
+        GetWindowLongW, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, GWL_STYLE, SWP_FRAMECHANGED,
         SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_BORDER, WS_CAPTION,
-        WS_DLGFRAME, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
+        WS_DLGFRAME, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX,
+        WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
     };
 
     if let Ok(raw_hwnd) = window.hwnd() {
@@ -81,9 +82,22 @@ pub fn strip_native_caption_buttons(window: &WebviewWindow, keep_thickframe: boo
             if !keep_thickframe {
                 mask |= WS_THICKFRAME.0 as i32;
             }
-            let next = style & !mask;
+            // Setting WS_POPUP prevents Windows 10/11 DWM from treating a frameless window as
+            // WS_OVERLAPPED with a 24px non-client caption strip at y=0.
+            let next = (style & !mask) | (WS_POPUP.0 as i32);
             if next != style {
                 SetWindowLongW(hwnd, GWL_STYLE, next);
+            }
+
+            let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
+            let ex_mask =
+                (WS_EX_DLGMODALFRAME.0 | WS_EX_WINDOWEDGE.0 | WS_EX_CLIENTEDGE.0) as i32;
+            let next_ex = ex & !ex_mask;
+            if next_ex != ex {
+                SetWindowLongW(hwnd, GWL_EXSTYLE, next_ex);
+            }
+
+            if next != style || next_ex != ex {
                 let _ = SetWindowPos(
                     hwnd,
                     None,

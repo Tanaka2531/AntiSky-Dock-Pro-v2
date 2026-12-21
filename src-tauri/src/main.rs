@@ -53,7 +53,7 @@ fn acquire_single_instance_lock() -> SingleInstanceStatus {
 #[cfg(target_os = "windows")]
 fn configure_webview2_args() {
     const KEY: &str = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
-    const EXTRA: &str = "--renderer-process-limit=2 --disable-features=Translate,OptimizationHints,msEdgeEnableNurturingFramework,msWebOOUI,msPdfOOUI";
+    const EXTRA: &str = "--disable-features=Translate,OptimizationHints,msEdgeEnableNurturingFramework,msWebOOUI,msPdfOOUI";
     let merged = match std::env::var(KEY) {
         Ok(cur) if !cur.trim().is_empty() => format!("{cur} {EXTRA}"),
         _ => EXTRA.to_string(),

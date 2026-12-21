@@ -1,8 +1,9 @@
 use crate::core::state::ACTIVE_MONITOR_IDX;
 use crate::core::window_manager::{
-    bring_popup_above_dock, compute_anchored_popup_pos, enforce_z_order,
-    get_monitor_metrics_by_index, position_and_show_settings, position_dynamic_island,
-    trim_hidden_window_memory, wake_webview_visibility,
+    bring_popup_above_dock, clamp_popup_size, compute_anchored_popup_pos,
+    destroy_window_deferred, enforce_z_order, get_monitor_metrics_by_index,
+    position_and_show_settings, position_dynamic_island, trim_hidden_window_memory,
+    wake_webview_visibility, PopupAlign,
 };
 use crate::win;
 use crate::win::windows_tracker::DockAppEntry;
@@ -12,6 +13,7 @@ use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
 
 static CALENDAR_ACTIVE: AtomicBool = AtomicBool::new(false);
+static SETTINGS_PENDING_SHOW: AtomicBool = AtomicBool::new(false);
 
 static LATEST_SNIP_MODE: OnceLock<Mutex<String>> = OnceLock::new();
 static LATEST_VIDEO_PAYLOAD: OnceLock<Mutex<Option<serde_json::Value>>> = OnceLock::new();
@@ -85,6 +87,15 @@ pub fn set_dynamic_island(
 }
 
 #[tauri::command]
+pub fn show_settings_ready(app: AppHandle) -> Result<(), String> {
+    if SETTINGS_PENDING_SHOW.swap(false, Ordering::SeqCst) {
+        let _ = position_and_show_settings(&app, Some(true));
+        let _ = app.emit("popup:visibility", serde_json::json!({ "label": "settings", "open": true }));
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub fn toggle_settings_window(app: AppHandle, open: Option<bool>) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("settings") {
         let should_open = match open {
@@ -92,21 +103,27 @@ pub fn toggle_settings_window(app: AppHandle, open: Option<bool>) -> Result<(), 
             None => !win.is_visible().unwrap_or(false),
         };
         if !should_open {
-            let _ = win.destroy();
+            SETTINGS_PENDING_SHOW.store(false, Ordering::SeqCst);
+            let _ = win.hide();
+            enforce_z_order(&app);
             let _ = app.emit("popup:visibility", serde_json::json!({ "label": "settings", "open": false }));
             return Ok(());
         }
+        SETTINGS_PENDING_SHOW.store(false, Ordering::SeqCst);
         position_and_show_settings(&app, Some(true))?;
         let _ = app.emit("popup:visibility", serde_json::json!({ "label": "settings", "open": true }));
         return Ok(());
     }
 
     if matches!(open, Some(false)) {
+        SETTINGS_PENDING_SHOW.store(false, Ordering::SeqCst);
         let _ = app.emit("popup:visibility", serde_json::json!({ "label": "settings", "open": false }));
         return Ok(());
     }
 
-    // Lazy-create settings WebView2 on a background thread (never blocks Win32 UI thread!)
+    // Lazy-create settings hidden and wait for JS `show_settings_ready` (or 1500ms fallback)
+    // so the user never sees a blank white/3-button frame while WebView2 initializes.
+    SETTINGS_PENDING_SHOW.store(true, Ordering::SeqCst);
     let app_c = app.clone();
     std::thread::spawn(move || {
         if let Ok(_win) = WebviewWindowBuilder::new(&app_c, "settings", WebviewUrl::App("settings.html".into()))
@@ -124,8 +141,13 @@ pub fn toggle_settings_window(app: AppHandle, open: Option<bool>) -> Result<(), 
         {
             win::vibrancy::strip_native_caption_buttons(&_win, false);
             win::vibrancy::apply_dwm_theme(&_win, false);
-            let _ = position_and_show_settings(&app_c, Some(true));
-            let _ = app_c.emit("popup:visibility", serde_json::json!({ "label": "settings", "open": true }));
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            if SETTINGS_PENDING_SHOW.swap(false, Ordering::SeqCst) {
+                let _ = position_and_show_settings(&app_c, Some(true));
+                let _ = app_c.emit("popup:visibility", serde_json::json!({ "label": "settings", "open": true }));
+            }
+        } else {
+            SETTINGS_PENDING_SHOW.store(false, Ordering::SeqCst);
         }
     });
     Ok(())
@@ -153,11 +175,13 @@ pub fn toggle_launcher_window(app: AppHandle, open: Option<bool>) -> Result<(), 
     if should_open {
         let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
         let m = get_monitor_metrics_by_index(&app, mon_idx);
-        let lw = (600.0 * m.scale).round() as u32;
-        let lh = (420.0 * m.scale).round() as u32;
-        let lx = m.x + ((m.w - lw as i32) / 2).max(8);
-        let ly = m.y + ((m.h - lh as i32) / 3).max(24);
-        let _ = win.set_size(PhysicalSize::new(lw, lh));
+        let ln_size = clamp_popup_size(m, 600.0, 420.0);
+        let lw = ln_size.width;
+        let lh = ln_size.height;
+        let pad = (8.0 * m.scale).round() as i32;
+        let lx = m.x + ((m.w - lw as i32) / 2).max(pad);
+        let ly = (m.y + (m.h - lh as i32) / 3).clamp(m.y + pad, (m.y + m.h - lh as i32 - pad).max(m.y + pad));
+        let _ = win.set_size(ln_size);
         let _ = win.set_position(PhysicalPosition::new(lx, ly));
         win::vibrancy::strip_native_caption_buttons(&win, false);
         win::vibrancy::apply_rounded_rgn_win10(&win, lw, lh, (8.0 * m.scale).round() as i32);
@@ -183,12 +207,24 @@ pub fn toggle_launcher_window(app: AppHandle, open: Option<bool>) -> Result<(), 
                     std::thread::sleep(std::time::Duration::from_millis(15));
                 }
             }
+            // Let Chromium finish processing WM_SYSKEYUP(VK_MENU) before focusing the input
+            std::thread::sleep(std::time::Duration::from_millis(50));
             let app_ui = app_delayed.clone();
             let _ = app_delayed.run_on_main_thread(move || {
                 if let Some(w) = app_ui.get_webview_window("launcher") {
                     if w.is_visible().unwrap_or(false) {
                         bring_popup_above_dock(&app_ui, &w, true);
                         let _ = app_ui.emit("launcher:focus", ());
+                        let _ = w.eval("const el=document.getElementById('ln-q');if(el){el.focus();}");
+                    }
+                }
+            });
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            let app_ui2 = app_delayed.clone();
+            let _ = app_delayed.run_on_main_thread(move || {
+                if let Some(w) = app_ui2.get_webview_window("launcher") {
+                    if w.is_visible().unwrap_or(false) {
+                        let _ = w.eval("const el=document.getElementById('ln-q');if(el&&document.activeElement!==el){el.focus();}");
                     }
                 }
             });
@@ -256,13 +292,11 @@ pub fn toggle_calendar_window(
     CALENDAR_ACTIVE.store(true, Ordering::SeqCst);
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(&app, mon_idx);
-    let pw = (560.0 * m.scale).round() as u32;
-    let ph = (410.0 * m.scale).round() as u32;
-    let cal_size = PhysicalSize::new(pw, ph);
+    let cal_size = clamp_popup_size(m, 560.0, 410.0);
     let _ = ctx.set_size(cal_size);
-    win::vibrancy::apply_rounded_rgn_win10(&ctx, pw, ph, (8.0 * m.scale).round() as i32);
+    win::vibrancy::apply_rounded_rgn_win10(&ctx, cal_size.width, cal_size.height, (8.0 * m.scale).round() as i32);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, cal_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, false)
+        compute_anchored_popup_pos(&app, cal_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, PopupAlign::Right)
     {
         let _ = ctx.set_position(target_pos);
     }
@@ -309,13 +343,11 @@ pub fn show_tab_preview(
 
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(&app, mon_idx);
-    let pv_w = (290.0 * m.scale).round() as u32;
-    let pv_h = (190.0 * m.scale).round() as u32;
-    let pv_size = PhysicalSize::new(pv_w, pv_h);
+    let pv_size = clamp_popup_size(m, 290.0, 190.0);
     let _ = pv.set_size(pv_size);
-    win::vibrancy::apply_rounded_rgn_win10(&pv, pv_w, pv_h, (8.0 * m.scale).round() as i32);
+    win::vibrancy::apply_rounded_rgn_win10(&pv, pv_size.width, pv_size.height, (8.0 * m.scale).round() as i32);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, pv_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, true)
+        compute_anchored_popup_pos(&app, pv_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, PopupAlign::Center)
     {
         let _ = pv.set_position(target_pos);
     }
@@ -355,13 +387,13 @@ pub fn show_window_preview(
 
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(&app, mon_idx);
-    let pv_w = (290.0 * m.scale).round() as u32;
-    let pv_h = (196.0 * m.scale).round() as u32;
-    let pv_size = PhysicalSize::new(pv_w, pv_h);
+    let pv_size = clamp_popup_size(m, 290.0, 196.0);
+    let pv_w = pv_size.width;
+    let pv_h = pv_size.height;
     let _ = pv.set_size(pv_size);
     win::vibrancy::apply_rounded_rgn_win10(&pv, pv_w, pv_h, (8.0 * m.scale).round() as i32);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, pv_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, true)
+        compute_anchored_popup_pos(&app, pv_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, PopupAlign::Center)
     {
         let _ = pv.set_position(target_pos);
     }
@@ -423,14 +455,14 @@ pub fn show_multi_window_preview(
     let count = items.len() as f64;
     let logical_w = count * card_w + (count - 1.0) * gap + outer;
     let logical_h = 204.0;
-    let pv_w = (logical_w * m.scale).round() as u32;
-    let pv_h = (logical_h * m.scale).round() as u32;
-    let pv_size = PhysicalSize::new(pv_w, pv_h);
+    let pv_size = clamp_popup_size(m, logical_w, logical_h);
+    let pv_w = pv_size.width;
+    let pv_h = pv_size.height;
 
     let _ = pv.set_size(pv_size);
     win::vibrancy::apply_rounded_rgn_win10(&pv, pv_w, pv_h, (8.0 * m.scale).round() as i32);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, pv_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, true)
+        compute_anchored_popup_pos(&app, pv_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, PopupAlign::Center)
     {
         let _ = pv.set_position(target_pos);
     }
@@ -504,9 +536,9 @@ pub fn hide_window(app: AppHandle, label: String) -> Result<(), String> {
     }
     let target_label = if label == "calendar" { "contextmenu" } else { label.as_str() };
     if let Some(w) = app.get_webview_window(target_label) {
-        // Destroy lazy on-demand WebView2 windows immediately so their RAM + GPU swapchain are freed!
-        if matches!(target_label, "settings" | "snip" | "videoplayer") {
-            let _ = w.destroy();
+        // Keep settings warm once created; destroy only infrequent full-screen/video overlays
+        if matches!(target_label, "snip" | "videoplayer") {
+            destroy_window_deferred(&app, target_label);
         } else {
             let _ = w.hide();
             trim_hidden_window_memory(&app, &w);
@@ -534,13 +566,11 @@ pub fn show_app_context_popup(
     let base_h: u32 = 136 + if win_rows > 0 { win_rows * 32 + 44 } else { 0 };
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(&app, mon_idx);
-    let pw = (256.0 * m.scale).round() as u32;
-    let ph = ((base_h.min(360) as f64) * m.scale).round() as u32;
-    let size = PhysicalSize::new(pw, ph);
+    let size = clamp_popup_size(m, 256.0, base_h.min(360) as f64);
 
     let _ = ctx.set_size(size);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, true)
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Center)
     {
         let _ = ctx.set_position(target_pos);
     }
@@ -570,7 +600,7 @@ pub fn show_folder_popup(
     let is_view = folder.mode.as_deref() == Some("view");
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(&app, mon_idx);
-    let (pw, ph) = if is_view {
+    let (logical_w, logical_h) = if is_view {
         let n = folder.apps.len();
         // Compact 1 -> 2 -> 4 (2x2) -> 6 (3x2) -> 9 (3x3) -> 12 (4x3) layout
         let cols: u32 = if n <= 1 {
@@ -590,23 +620,17 @@ pub fn show_folder_popup(
             _ => 366.0,
         };
         let base_h: u32 = 54 + rows * 74;
-        (
-            (base_w * m.scale).round() as u32,
-            ((base_h.min(392) as f64) * m.scale).round() as u32,
-        )
+        (base_w, base_h.min(392) as f64)
     } else {
         let app_rows = folder.apps.len().clamp(1, 7) as u32;
         let base_h: u32 = 146 + app_rows * 36;
-        (
-            (268.0 * m.scale).round() as u32,
-            ((base_h.min(410) as f64) * m.scale).round() as u32,
-        )
+        (268.0, base_h.min(410) as f64)
     };
-    let size = PhysicalSize::new(pw, ph);
+    let size = clamp_popup_size(m, logical_w, logical_h);
 
     let _ = ctx.set_size(size);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, true)
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Center)
     {
         let _ = ctx.set_position(target_pos);
     }
@@ -639,14 +663,12 @@ pub fn show_volume_popup(
     let dev_rows = devices.len().clamp(1, 5) as f64;
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(&app, mon_idx);
-    let pw = (348.0 * m.scale).round() as u32;
-    let ph = ((128.0 + dev_rows * 44.0).min(340.0) * m.scale).round() as u32;
-    let size = PhysicalSize::new(pw, ph);
+    let size = clamp_popup_size(m, 348.0, (128.0 + dev_rows * 44.0).min(340.0));
 
     let _ = ctx.set_size(size);
-    win::vibrancy::apply_rounded_rgn_win10(&ctx, pw, ph, (8.0 * m.scale).round() as i32);
+    win::vibrancy::apply_rounded_rgn_win10(&ctx, size.width, size.height, (8.0 * m.scale).round() as i32);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, true)
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Center)
     {
         let _ = ctx.set_position(target_pos);
     }
@@ -684,13 +706,11 @@ pub fn show_systray_popup(
     let base_h: u32 = 96 + rows * 48;
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(&app, mon_idx);
-    let pw = (276.0 * m.scale).round() as u32;
-    let ph = ((base_h.min(310) as f64) * m.scale).round() as u32;
-    let size = PhysicalSize::new(pw, ph);
+    let size = clamp_popup_size(m, 276.0, base_h.min(310) as f64);
 
     let _ = ctx.set_size(size);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, true)
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Center)
     {
         let _ = ctx.set_position(target_pos);
     }
@@ -739,13 +759,11 @@ pub fn show_start_menu_popup(
     };
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(&app, mon_idx);
-    let pw = (428.0 * m.scale).round() as u32;
-    let ph = (486.0 * m.scale).round() as u32;
-    let size = PhysicalSize::new(pw, ph);
+    let size = clamp_popup_size(m, 428.0, 486.0);
 
     let _ = ctx.set_size(size);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, false)
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Left)
     {
         let _ = ctx.set_position(target_pos);
     }
@@ -779,14 +797,12 @@ pub fn show_quick_settings_popup(
     let toggles = win::status::get_quick_toggles();
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(&app, mon_idx);
-    let pw = (356.0 * m.scale).round() as u32;
-    let ph = (282.0 * m.scale).round() as u32;
-    let size = PhysicalSize::new(pw, ph);
+    let size = clamp_popup_size(m, 356.0, 282.0);
 
     let _ = ctx.set_size(size);
-    win::vibrancy::apply_rounded_rgn_win10(&ctx, pw, ph, (8.0 * m.scale).round() as i32);
+    win::vibrancy::apply_rounded_rgn_win10(&ctx, size.width, size.height, (8.0 * m.scale).round() as i32);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, true)
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Center)
     {
         let _ = ctx.set_position(target_pos);
     }
@@ -884,14 +900,12 @@ pub fn show_weather_popup(
     };
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(&app, mon_idx);
-    let pw = (322.0 * m.scale).round() as u32;
-    let ph = (202.0 * m.scale).round() as u32;
-    let size = PhysicalSize::new(pw, ph);
+    let size = clamp_popup_size(m, 322.0, 202.0);
 
     let _ = ctx.set_size(size);
-    win::vibrancy::apply_rounded_rgn_win10(&ctx, pw, ph, (8.0 * m.scale).round() as i32);
+    win::vibrancy::apply_rounded_rgn_win10(&ctx, size.width, size.height, (8.0 * m.scale).round() as i32);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, true)
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Left)
     {
         let _ = ctx.set_position(target_pos);
     }
@@ -919,14 +933,12 @@ pub fn show_media_popup(
     };
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(&app, mon_idx);
-    let pw = (340.0 * m.scale).round() as u32;
-    let ph = (188.0 * m.scale).round() as u32;
-    let size = PhysicalSize::new(pw, ph);
+    let size = clamp_popup_size(m, 340.0, 188.0);
 
     let _ = ctx.set_size(size);
-    win::vibrancy::apply_rounded_rgn_win10(&ctx, pw, ph, (8.0 * m.scale).round() as i32);
+    win::vibrancy::apply_rounded_rgn_win10(&ctx, size.width, size.height, (8.0 * m.scale).round() as i32);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, true)
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Left)
     {
         let _ = ctx.set_position(target_pos);
     }
@@ -1039,7 +1051,7 @@ pub fn toggle_video_player(
             None => !win.is_visible().unwrap_or(false),
         };
         if !should_open {
-            let _ = win.destroy();
+            destroy_window_deferred(&app, "videoplayer");
             return Ok(());
         }
         wake_webview_visibility(&app, &win);
@@ -1057,10 +1069,11 @@ pub fn toggle_video_player(
 
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(&app, mon_idx);
-    let vw = (390.0 * m.scale).round() as u32;
-    let vh = (258.0 * m.scale).round() as u32;
+    let vsize = clamp_popup_size(m, 390.0, 258.0);
+    let vw = vsize.width;
+    let vh = vsize.height;
     let x = m.x + (18.0 * m.scale).round() as i32;
-    let y = m.y + m.h - vh as i32 - (86.0 * m.scale).round() as i32;
+    let y = (m.y + m.h - vh as i32 - (86.0 * m.scale).round() as i32).max(m.y + (8.0 * m.scale).round() as i32);
     let app_c = app.clone();
     std::thread::spawn(move || {
         if let Ok(win) = WebviewWindowBuilder::new(&app_c, "videoplayer", WebviewUrl::App("videoplayer.html".into()))
@@ -1230,9 +1243,7 @@ pub fn sync_desktop_widget(
 
     crate::core::state::DESKTOP_WIDGET_ON.store(enabled, Ordering::SeqCst);
     if !enabled {
-        if let Some(win) = app.get_webview_window("desktopwidget") {
-            let _ = win.destroy();
-        }
+        destroy_window_deferred(&app, "desktopwidget");
         return Ok(());
     }
 

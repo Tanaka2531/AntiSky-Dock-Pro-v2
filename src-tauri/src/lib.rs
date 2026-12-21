@@ -382,6 +382,7 @@ pub fn run() {
             commands::system::check_github_update,
             commands::system::install_github_update,
             commands::windows::toggle_settings_window,
+            commands::windows::show_settings_ready,
             commands::windows::focus_window_input,
             commands::windows::set_dynamic_island,
             commands::windows::toggle_launcher_window,
@@ -421,7 +422,19 @@ pub fn run() {
         .expect("error while building antiSky Dock");
 
     app.run(|_app_handle, event| match event {
-        RunEvent::ExitRequested { .. } | RunEvent::Exit => {
+        RunEvent::ExitRequested { api, code, .. } => {
+            if code.is_none() {
+                api.prevent_exit();
+                log_info("lifecycle", "Prevented unexpected ExitRequested (code=None)");
+            } else {
+                log_info("lifecycle", &format!("ExitRequested with code={code:?}"));
+                win::appbar::remove_appbar();
+                if win::taskbar::is_taskbar_hidden() {
+                    win::taskbar::restore_windows_taskbar();
+                }
+            }
+        }
+        RunEvent::Exit => {
             win::appbar::remove_appbar();
             // Only restore Taskbar if antiSky Dock itself hid it (never override Taskbar Eliminator.exe)
             if win::taskbar::is_taskbar_hidden() {
@@ -481,9 +494,18 @@ pub fn run() {
         }
         RunEvent::WindowEvent {
             label,
-            event: tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed,
+            event: tauri::WindowEvent::CloseRequested { api, .. },
             ..
         } if label == "dock" => {
+            api.prevent_close();
+            log_info("lifecycle", "Prevented CloseRequested on dock window");
+        }
+        RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::Destroyed,
+            ..
+        } if label == "dock" => {
+            log_info("lifecycle", "Dock window destroyed");
             win::appbar::remove_appbar();
             if win::taskbar::is_taskbar_hidden() {
                 win::taskbar::restore_windows_taskbar();

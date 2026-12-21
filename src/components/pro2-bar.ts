@@ -160,7 +160,7 @@ export class Pro2Bar {
     });
     void safeListen("dock:toggle-video-card", () => {
       const r = this.leftPill.getBoundingClientRect();
-      const ax = Math.round(r.left + r.width / 2);
+      const ax = Math.round(r.left);
       const ay = Math.round(r.top);
       void broadcastSettings(this.store.settings);
       const payload = {
@@ -912,8 +912,8 @@ export class Pro2Bar {
       void broadcastSettings(this.store.settings);
       if (key === "weather") {
         this.openPopupKey = "weather";
-        // Align Weather card (322px wide) 8px inward from the left border of the Dock pill
-        void showWeatherPopupWindow(this.weather, dockLeftEdge + 169, ay, this.store.settings.pos);
+        // Align Weather card flush with the left border of its parent Dock pill
+        void showWeatherPopupWindow(this.weather, dockLeftEdge, ay, this.store.settings.pos);
       } else if (key === "video") {
         void safeInvoke("toggle_video_player", { open: null, payload: null });
       } else if (key === "media" && this.media) {
@@ -922,8 +922,8 @@ export class Pro2Bar {
         const mediaPayload = resolved.src
           ? { ...this.media, coverDataUrl: resolved.src }
           : this.media;
-        // Align Media card (340px wide) 8px inward from the left border of the Dock pill
-        void showMediaPopupWindow(mediaPayload, dockLeftEdge + 178, ay, this.store.settings.pos);
+        // Align Media card flush with the left border of its parent Dock pill
+        void showMediaPopupWindow(mediaPayload, dockLeftEdge, ay, this.store.settings.pos);
       }
     });
 
@@ -974,11 +974,8 @@ export class Pro2Bar {
           break;
         case "cal": {
           this.openPopupKey = "cal";
-          const dockRightEdge = Math.round(
-            (this.root.classList.contains("pro2-unified") ? this.root : this.rightPill).getBoundingClientRect().right
-          );
           void safeEmit("calendar:state", this.store.calendar);
-          void toggleCalendarWindow(Math.min(Math.round(r.right), dockRightEdge - 16), pos, true, ay);
+          void toggleCalendarWindow(Math.round(r.right), pos, true, ay);
           break;
         }
         case "qs":

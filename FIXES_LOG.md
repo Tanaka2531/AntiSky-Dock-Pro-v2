@@ -137,3 +137,42 @@
   - **Hạ FPS canvas idle:** `src/windows/desktopwidget/main.ts` hạ `loop()` xuống ~12fps (`80ms/frame`) khi không phát nhạc và giữ 60fps khi có nhạc (hoặc ~20fps ở `lowEndMode`).
 - **Bất biến cần giữ:** Không `destroy()` 4 cửa sổ giữ sống (`dock`, `launcher`, `contextmenu`, `preview`) để đảm bảo phản hồi `<16ms`; không dùng lại `K32EmptyWorkingSet` trên `browser_pid`.
 
+---
+
+## 13. Lỗi tắt cửa sổ phụ / popup làm tắt luôn cả Dock
+- **Nguyên nhân:**
+  1. `--renderer-process-limit=2` trong `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` ép nhiều cửa sổ WebView2 dùng chung renderer process với `dock`; khi đóng/destroy cửa sổ phụ có thể kéo theo renderer của `dock` hoặc kích hoạt `RunEvent::ExitRequested { code: None }`.
+  2. Gọi `win.destroy()` đồng bộ ngay bên trong luồng Tauri IPC (`toggle_settings_window`, `hide_window`, `toggle_video_player`, `sync_desktop_widget`, `position_dynamic_island`) dễ gây lỗi giải phóng COM WebView2.
+  3. `lib.rs` trước đó không chặn `RunEvent::ExitRequested { code: None }` và `WindowEvent::CloseRequested` trên cửa sổ `dock`.
+- **Đã sửa:**
+  - `src-tauri/src/main.rs`: bỏ `--renderer-process-limit=2` khỏi `configure_webview2_args()` (chỉ giữ `--disable-features=...`).
+  - `src-tauri/src/lib.rs`: chặn `RunEvent::ExitRequested` khi `code.is_none()` (`api.prevent_exit()`) và chặn `CloseRequested` trên `"dock"` (`api.prevent_close()`), ghi log `[lifecycle]`.
+  - `src-tauri/src/core/window_manager.rs` & `src-tauri/src/commands/windows.rs`: thêm `destroy_window_deferred()` (ẩn ngay, đợi 60ms rồi mới `destroy()` trên main thread ngoài IPC stack).
+- **Bất biến cần giữ:** Không bao giờ dùng `--renderer-process-limit` ép `dock` dùng chung renderer với cửa sổ hay `destroy()`; luôn giữ `api.prevent_exit()` cho `ExitRequested { code: None }`.
+
+---
+
+## 14. Fix gốc rễ `WS_POPUP` cho vệt 24px Win10 khi hover, 3 nút popup, delay Settings & focus `Alt + Space`
+- **Nguyên nhân gốc rễ:**
+  1. Cửa sổ frameless của Tauri trên Windows mặc định mang style `WS_OVERLAPPED` (chứ không phải `WS_POPUP`), nên khi mở rộng `SetWindowRgn` lên `y = 0` hoặc hiện popup/settings mới, DWM Windows 10/11 vẫn dự trữ vùng non-client 24px trên cùng → gây ra thanh xanh nhạt 24px ở `y = 0` khi hover Dock và làm nháy 3 nút `— □ ×` ở góc trên phải khi popup vừa hiện.
+  2. `trim_hidden_window_memory` gọi `SetIsVisible(false)` lên `contextmenu` / `preview` / `launcher`, khiến lúc mở lại cửa sổ bị lộ 1–3 frame nền trắng/khung cũ trước khi WebView2 composite lại.
+  3. `settings` bị `destroy()` mỗi lần đóng và `show()` ngay trước khi JS kịp `drawS()`, tạo cảm giác delay + khung trắng "not responding".
+  4. `bring_popup_above_dock` gửi `VIRTUAL_KEY(0)` trong `SendInput` (bị Windows bỏ qua nên không mở khóa foreground lock), và focus trước khi Chromium xử lý xong `WM_SYSKEYUP(VK_MENU)`.
+- **Đã sửa:**
+  - `src-tauri/src/win/vibrancy.rs` (`strip_native_caption_buttons`): bật `WS_POPUP` và xóa `WS_EX_DLGMODALFRAME | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE`.
+  - `src-tauri/src/core/window_manager.rs`: bỏ `SetIsVisible(false)` ở `trim_hidden_window_memory` cho `contextmenu`, `preview`, `launcher`, `settings`; dùng `VK_MENU` (`KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP`) trong `SendInput` fallback.
+  - `src-tauri/src/commands/windows.rs`, `src-tauri/src/lib.rs`, `src/windows/settings/main.ts`: thêm `show_settings_ready` (chỉ `show()` sau khi `drawS()` render xong hoặc fallback 1.5s), giữ `settings` warm (`hide()` thay vì `destroy()` khi đóng); `toggle_launcher_window` đợi `VK_MENU` nhả + `50ms` rồi mới focus + `w.eval(...)` vào `#ln-q`.
+- **Bất biến cần giữ:** Mọi cửa sổ frameless (`dock`, popup, `settings`) phải giữ style `WS_POPUP`; không gọi `SetIsVisible(false)` lên 4 popup tương tác nhanh.
+
+---
+
+## 15. Định vị & co giãn popup theo phần tử cha thay cho fix cứng pixel
+- **Nguyên nhân:**
+  1. `pro2-bar.ts` từng cộng bù pixel cứng (`dockLeftEdge + 169`, `dockLeftEdge + 178`, `dockRightEdge - 16`) để căn popup Thời tiết/Media/Lịch, dễ lệch khi đổi kích thước popup hoặc trên màn hình nhỏ.
+  2. Các lệnh `show_*_popup`, `toggle_calendar_window`, `toggle_launcher_window` nhân thẳng kích thước logic với `m.scale` mà không kẹp theo kích thước màn hình (`m.w`, `m.h`), có thể tràn màn hình 1280×720 / 1366×768 hoặc DPI 150%+.
+- **Đã sửa:**
+  - `src-tauri/src/core/window_manager.rs`: thêm `PopupAlign::{Left, Center, Right}` và `clamp_popup_size(m, logical_w, logical_h)` kẹp kích thước tối đa theo `m.w - 16*scale` và `m.h - 80*scale`; cập nhật `compute_anchored_popup_pos` căn theo `PopupAlign` (mép trái/giữa/mép phải phần tử cha) rồi clamp an toàn trong màn hình.
+  - `src-tauri/src/commands/windows.rs`: chuyển toàn bộ popup sang `clamp_popup_size` và `PopupAlign` (`Left` cho Weather/Media/StartMenu, `Right` cho Calendar, `Center` cho Preview/Volume/Systray/QuickSettings/Folder/Context).
+  - `src/components/pro2-bar.ts`: bỏ toàn bộ offset pixel cứng, truyền trực tiếp tọa độ phần tử cha (`dockLeftEdge`, `r.right`, `r.left`).
+- **Bất biến cần giữ:** Không cộng/trừ nửa chiều rộng popup bằng số pixel cứng ở frontend; mọi kích thước popup mới phải đi qua `clamp_popup_size`.
+

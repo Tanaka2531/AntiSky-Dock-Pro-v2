@@ -272,6 +272,10 @@ pub fn focus_webview_controller(_app: &AppHandle, _win: &WebviewWindow) {}
 #[cfg(target_os = "windows")]
 pub fn trim_hidden_window_memory(app: &AppHandle, win: &WebviewWindow) {
     let label = win.label().to_string();
+    // Keep interactive warm popups composited so showing them never flashes a blank HWND frame
+    if matches!(label.as_str(), "contextmenu" | "preview" | "launcher" | "settings") {
+        return;
+    }
     let app_ui = app.clone();
     let _ = app.run_on_main_thread(move || {
         let Some(w) = app_ui.get_webview_window(&label) else {
@@ -288,6 +292,27 @@ pub fn trim_hidden_window_memory(app: &AppHandle, win: &WebviewWindow) {
 
 #[cfg(not(target_os = "windows"))]
 pub fn trim_hidden_window_memory(_app: &AppHandle, _win: &WebviewWindow) {}
+
+/// Safely hides a lazy WebView2 window immediately and destroys it 60ms later on the main thread
+/// (off the IPC call stack, preventing WebView2 COM/renderer teardown crashes).
+pub fn destroy_window_deferred(app: &AppHandle, label: &str) {
+    if let Some(w) = app.get_webview_window(label) {
+        let _ = w.hide();
+    }
+    let app_c = app.clone();
+    let lbl = label.to_string();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        let app_ui = app_c.clone();
+        let _ = app_c.run_on_main_thread(move || {
+            if let Some(w) = app_ui.get_webview_window(&lbl) {
+                if !w.is_visible().unwrap_or(false) {
+                    let _ = w.destroy();
+                }
+            }
+        });
+    });
+}
 
 /// Restores WebView2 controller visibility right before showing a previously trimmed popup window.
 #[cfg(target_os = "windows")]
@@ -344,15 +369,15 @@ pub fn bring_popup_above_dock(app: &AppHandle, win: &WebviewWindow, focus: bool)
                     if !SetForegroundWindow(hwnd).as_bool() {
                         use windows::Win32::UI::Input::KeyboardAndMouse::{
                             SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
-                            KEYEVENTF_KEYUP, VIRTUAL_KEY,
+                            KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, VK_MENU,
                         };
                         let dummy = [INPUT {
                             r#type: INPUT_KEYBOARD,
                             Anonymous: INPUT_0 {
                                 ki: KEYBDINPUT {
-                                    wVk: VIRTUAL_KEY(0),
+                                    wVk: VK_MENU,
                                     wScan: 0,
-                                    dwFlags: KEYEVENTF_KEYUP,
+                                    dwFlags: KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP,
                                     time: 0,
                                     dwExtraInfo: 0,
                                 },
@@ -947,6 +972,25 @@ pub fn set_dock_off(
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PopupAlign {
+    Left,
+    Center,
+    Right,
+}
+
+/// Scales logical popup dimensions by monitor DPI and clamps them so popups never
+/// overflow smaller monitors (e.g. 1280x720, 1366x768, or 150%+ DPI scaling).
+pub fn clamp_popup_size(m: MonitorMetrics, logical_w: f64, logical_h: f64) -> PhysicalSize<u32> {
+    let pad_w = (16.0 * m.scale).round() as i32;
+    let pad_h = (80.0 * m.scale).round() as i32;
+    let max_w = (m.w - pad_w).max(200) as u32;
+    let max_h = (m.h - pad_h).max(160) as u32;
+    let pw = ((logical_w * m.scale).round() as u32).min(max_w);
+    let ph = ((logical_h * m.scale).round() as u32).min(max_h);
+    PhysicalSize::new(pw, ph)
+}
+
 /// Computes smart popup position anchored to an element inside Dock for any of the 4 edges.
 pub fn compute_anchored_popup_pos(
     app: &AppHandle,
@@ -954,7 +998,7 @@ pub fn compute_anchored_popup_pos(
     anchor_x: f64,
     anchor_y: f64,
     edge: &str,
-    center_on_anchor: bool,
+    align: PopupAlign,
 ) -> Option<PhysicalPosition<i32>> {
     let dock = app.get_webview_window("dock")?;
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
@@ -969,27 +1013,43 @@ pub fn compute_anchored_popup_pos(
     let (raw_x, raw_y) = match edge {
         "top" => {
             let ax = dock_pos.x + (anchor_x * m.scale).round() as i32;
-            let x = if center_on_anchor { ax - pw / 2 } else { ax - pw };
+            let x = match align {
+                PopupAlign::Left => ax,
+                PopupAlign::Center => ax - pw / 2,
+                PopupAlign::Right => ax - pw,
+            };
             let y = dock_pos.y + dock_size.height as i32 + gap;
             (x, y)
         }
         "left" => {
             let ay = dock_pos.y + (anchor_y * m.scale).round() as i32;
             let x = dock_pos.x + dock_size.width as i32 + gap;
-            let y = if center_on_anchor { ay - ph / 2 } else { ay };
+            let y = match align {
+                PopupAlign::Left => ay,
+                PopupAlign::Center => ay - ph / 2,
+                PopupAlign::Right => ay - ph,
+            };
             (x, y)
         }
         "right" => {
             let ay = dock_pos.y + (anchor_y * m.scale).round() as i32;
             let x = dock_pos.x - pw - gap;
-            let y = if center_on_anchor { ay - ph / 2 } else { ay };
+            let y = match align {
+                PopupAlign::Left => ay,
+                PopupAlign::Center => ay - ph / 2,
+                PopupAlign::Right => ay - ph,
+            };
             (x, y)
         }
         _ => {
             // bottom: when anchor_y > 8 (e.g. Pro 2 3-pill bar with transparent magnification headroom above pills),
-            // anchor popup directly 8px above the clicked pill instead of floating above the invisible headroom!
+            // anchor popup directly above the clicked pill instead of floating above the invisible headroom!
             let ax = dock_pos.x + (anchor_x * m.scale).round() as i32;
-            let x = if center_on_anchor { ax - pw / 2 } else { ax - pw };
+            let x = match align {
+                PopupAlign::Left => ax,
+                PopupAlign::Center => ax - pw / 2,
+                PopupAlign::Right => ax - pw,
+            };
             let pill_top_y = if anchor_y > 8.0 {
                 dock_pos.y + (anchor_y * m.scale).round() as i32
             } else {
@@ -1026,9 +1086,7 @@ pub fn position_dynamic_island(
 
     crate::core::state::DYNAMIC_ISLAND_ON.store(enabled, Ordering::SeqCst);
     if !enabled {
-        if let Some(island) = app.get_webview_window("island") {
-            let _ = island.destroy();
-        }
+        destroy_window_deferred(app, "island");
         return Ok(());
     }
 
