@@ -7,6 +7,7 @@ import {
   type AppFolder,
   type AudioOutputDevice,
   type AudioState,
+  type CalendarState,
   type DockAppEntry,
   type DockSettings,
   type InstalledAppEntry,
@@ -15,6 +16,12 @@ import {
   type TabItem,
   type WeatherForecastPayload,
 } from "../../core/state";
+import {
+  handleCalendarClick,
+  handleCalendarKeydown,
+  renderCalendarInto,
+  setCalendarState,
+} from "./calendar-view";
 import {
   activateApp,
   closeAppWindow,
@@ -49,7 +56,7 @@ import {
   type TrayIconEntry,
 } from "../../core/tauri-bridge";
 
-type PopupMode = "menu" | "folder" | "volume" | "systray" | "start" | "quick" | "weather" | "media";
+type PopupMode = "menu" | "folder" | "volume" | "systray" | "start" | "quick" | "weather" | "media" | "calendar";
 
 const ctx = document.querySelector<HTMLElement>("#ctx")!;
 let currentPos: DockSettings["pos"] = "bottom";
@@ -833,6 +840,12 @@ ctx.addEventListener("click", (e) => {
   const target = e.target as HTMLElement | null;
   if (!target) return;
 
+  // Calendar interactions (merged into contextmenu to save 1 persistent WebView2)
+  if (popupMode === "calendar") {
+    if (handleCalendarClick(ctx, target)) return;
+    return;
+  }
+
   // Custom System Tray interactions
   if (popupMode === "systray") {
     if (target.closest("[data-st-edit]")) {
@@ -1270,6 +1283,9 @@ ctx.addEventListener("mouseover", (e) => {
 });
 
 ctx.addEventListener("keydown", (e) => {
+  if (popupMode === "calendar" && handleCalendarKeydown(ctx, e)) {
+    return;
+  }
   if (popupMode === "start" && e.key === "Enter") {
     const first = ctx.querySelector<HTMLElement>("[data-sm-launch]");
     if (first?.dataset.smLaunch) {
@@ -1372,6 +1388,7 @@ void safeListen<DockAppEntry>("ctxmenu:data", (entry) => {
 });
 
 void safeListen<AppFolder>("ctxmenu:folder", (folder) => {
+  ctx.classList.remove("p2-cal-card");
   openedAt = Date.now();
   window.clearTimeout(blurTimer);
   renderFolderMenu(folder);
@@ -1383,6 +1400,7 @@ void safeListen<{
   brightness: number;
   devices?: AudioOutputDevice[];
 }>("ctxmenu:volume", (v) => {
+  ctx.classList.remove("p2-cal-card");
   openedAt = Date.now();
   window.clearTimeout(blurTimer);
   volState = {
@@ -1410,6 +1428,7 @@ void safeListen<AudioState>("audio:sync", (a) => {
 });
 
 void safeListen<TrayIconEntry[]>("ctxmenu:systray", (icons) => {
+  ctx.classList.remove("p2-cal-card");
   openedAt = Date.now();
   window.clearTimeout(blurTimer);
   trayIcons = Array.isArray(icons) ? icons : [];
@@ -1422,6 +1441,7 @@ void safeListen<TrayIconEntry[]>("ctxmenu:systray-update", (icons) => {
 });
 
 void safeListen("ctxmenu:start", () => {
+  ctx.classList.remove("p2-cal-card");
   openedAt = Date.now();
   window.clearTimeout(blurTimer);
   startQuery = "";
@@ -1452,6 +1472,7 @@ void safeListen<{
   dynamicIsland: boolean;
   toggles?: QuickTogglesState;
 }>("ctxmenu:quick", (q) => {
+  ctx.classList.remove("p2-cal-card");
   openedAt = Date.now();
   window.clearTimeout(blurTimer);
   quickState = {
@@ -1472,6 +1493,7 @@ void safeListen<{
 });
 
 void safeListen<WeatherForecastPayload>("ctxmenu:weather", (w) => {
+  ctx.classList.remove("p2-cal-card");
   openedAt = Date.now();
   window.clearTimeout(blurTimer);
   weatherData = w;
@@ -1557,6 +1579,23 @@ void safeListen<TabItem[]>("tabs:sync", (list) => {
 
 void safeListen<{ tabs?: TabItem[] }>("browser:tabs", (p) => {
   if (Array.isArray(p?.tabs)) updateYtTabsFromList(p.tabs);
+});
+
+void safeListen("ctxmenu:calendar", () => {
+  popupMode = "calendar";
+  openedAt = Date.now();
+  window.clearTimeout(blurTimer);
+  renderCalendarInto(ctx);
+  void safeEmit("calendar:request");
+});
+
+void safeListen<CalendarState>("calendar:state", (next) => {
+  setCalendarState(next);
+  if (popupMode === "calendar") {
+    openedAt = Date.now();
+    window.clearTimeout(blurTimer);
+    renderCalendarInto(ctx);
+  }
 });
 
 void safeListen("ctxmenu:close", () => {

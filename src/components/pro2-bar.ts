@@ -638,13 +638,8 @@ export class Pro2Bar {
 
   private closeActivePopup(): void {
     if (!this.openPopupKey) return;
-    const prev = this.openPopupKey;
     this.openPopupKey = null;
-    if (prev === "cal") {
-      void safeInvoke("hide_window", { label: "calendar" });
-    } else {
-      void safeInvoke("hide_window", { label: "contextmenu" });
-    }
+    void safeInvoke("hide_window", { label: "contextmenu" });
   }
 
   private scheduleHidePreview(delayMs = 340): void {

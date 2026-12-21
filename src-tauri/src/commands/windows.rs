@@ -7,9 +7,11 @@ use crate::core::window_manager::{
 use crate::win;
 use crate::win::windows_tracker::DockAppEntry;
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
+
+static CALENDAR_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 static LATEST_SNIP_MODE: OnceLock<Mutex<String>> = OnceLock::new();
 static LATEST_VIDEO_PAYLOAD: OnceLock<Mutex<Option<serde_json::Value>>> = OnceLock::new();
@@ -233,40 +235,43 @@ pub fn toggle_calendar_window(
     pos: String,
     open: Option<bool>,
 ) -> Result<(), String> {
-    let Some(cal) = app.get_webview_window("calendar") else {
+    let Some(ctx) = app.get_webview_window("contextmenu") else {
         return Ok(());
     };
+    let cal_visible = CALENDAR_ACTIVE.load(Ordering::SeqCst) && ctx.is_visible().unwrap_or(false);
     let should_open = match open {
         Some(v) => v,
-        None => !cal.is_visible().unwrap_or(false),
+        None => !cal_visible,
     };
 
     if !should_open {
-        let _ = cal.hide();
-        trim_hidden_window_memory(&app, &cal);
+        CALENDAR_ACTIVE.store(false, Ordering::SeqCst);
+        let _ = ctx.hide();
+        trim_hidden_window_memory(&app, &ctx);
         enforce_z_order(&app);
         let _ = app.emit("popup:visibility", serde_json::json!({ "label": "calendar", "open": false }));
         return Ok(());
     }
-    wake_webview_visibility(&app, &cal);
 
+    CALENDAR_ACTIVE.store(true, Ordering::SeqCst);
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(&app, mon_idx);
     let pw = (560.0 * m.scale).round() as u32;
     let ph = (410.0 * m.scale).round() as u32;
     let cal_size = PhysicalSize::new(pw, ph);
-    let _ = cal.set_size(cal_size);
-    win::vibrancy::apply_rounded_rgn_win10(&cal, pw, ph, (8.0 * m.scale).round() as i32);
+    let _ = ctx.set_size(cal_size);
+    win::vibrancy::apply_rounded_rgn_win10(&ctx, pw, ph, (8.0 * m.scale).round() as i32);
     if let Some(target_pos) =
         compute_anchored_popup_pos(&app, cal_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, false)
     {
-        let _ = cal.set_position(target_pos);
+        let _ = ctx.set_position(target_pos);
     }
-    let _ = app.emit("calendar:opened", ());
-    win::vibrancy::strip_native_caption_buttons(&cal, false);
-    let _ = cal.show();
-    bring_popup_above_dock(&app, &cal, true);
-    spawn_calendar_outside_click_watcher(&app);
+    let _ = app.emit("ctxmenu:calendar", ());
+    wake_webview_visibility(&app, &ctx);
+    win::vibrancy::strip_native_caption_buttons(&ctx, false);
+    let _ = ctx.show();
+    bring_popup_above_dock(&app, &ctx, true);
+    spawn_ctxmenu_outside_click_watcher(&app);
     let _ = app.emit("popup:visibility", serde_json::json!({ "label": "calendar", "open": true }));
     Ok(())
 }
@@ -494,9 +499,13 @@ pub fn push_notification(
 
 #[tauri::command]
 pub fn hide_window(app: AppHandle, label: String) -> Result<(), String> {
-    if let Some(w) = app.get_webview_window(&label) {
+    if label == "contextmenu" || label == "calendar" {
+        CALENDAR_ACTIVE.store(false, Ordering::SeqCst);
+    }
+    let target_label = if label == "calendar" { "contextmenu" } else { label.as_str() };
+    if let Some(w) = app.get_webview_window(target_label) {
         // Destroy lazy on-demand WebView2 windows immediately so their RAM + GPU swapchain are freed!
-        if matches!(label.as_str(), "settings" | "snip" | "videoplayer") {
+        if matches!(target_label, "settings" | "snip" | "videoplayer") {
             let _ = w.destroy();
         } else {
             let _ = w.hide();
@@ -803,63 +812,6 @@ pub fn show_quick_settings_popup(
     let _ = app.emit("popup:visibility", serde_json::json!({ "label": "contextmenu", "open": true }));
     Ok(())
 }
-
-#[cfg(target_os = "windows")]
-fn spawn_calendar_outside_click_watcher(app: &AppHandle) {
-    use std::sync::atomic::AtomicBool;
-    static CAL_WATCHER_RUNNING: AtomicBool = AtomicBool::new(false);
-    if CAL_WATCHER_RUNNING.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    let app_c = app.clone();
-    std::thread::spawn(move || {
-        use windows::Win32::Foundation::{HWND, POINT, RECT};
-        use windows::Win32::UI::Input::KeyboardAndMouse::{
-            GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON,
-        };
-        use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect};
-
-        std::thread::sleep(std::time::Duration::from_millis(240));
-        let mut prev_down = true;
-        loop {
-            std::thread::sleep(std::time::Duration::from_millis(40));
-            let Some(cal) = app_c.get_webview_window("calendar") else {
-                break;
-            };
-            if !cal.is_visible().unwrap_or(false) {
-                break;
-            }
-            let down = unsafe {
-                ((GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0)
-                    || ((GetAsyncKeyState(VK_RBUTTON.0 as i32) as u16 & 0x8000) != 0)
-            };
-            if down && !prev_down {
-                if let Ok(raw) = cal.hwnd() {
-                    let mut pt = POINT::default();
-                    let mut rect = RECT::default();
-                    let ok = unsafe {
-                        GetCursorPos(&mut pt).is_ok()
-                            && GetWindowRect(HWND(raw.0), &mut rect).is_ok()
-                    };
-                    if ok {
-                        let inside = pt.x >= rect.left
-                            && pt.x <= rect.right
-                            && pt.y >= rect.top
-                            && pt.y <= rect.bottom;
-                        if !inside {
-                            let _ = app_c.emit("calendar:outside-click", ());
-                        }
-                    }
-                }
-            }
-            prev_down = down;
-        }
-        CAL_WATCHER_RUNNING.store(false, Ordering::SeqCst);
-    });
-}
-
-#[cfg(not(target_os = "windows"))]
-fn spawn_calendar_outside_click_watcher(_app: &AppHandle) {}
 
 #[cfg(target_os = "windows")]
 fn spawn_ctxmenu_outside_click_watcher(app: &AppHandle) {
@@ -1225,30 +1177,15 @@ pub fn get_desktop_luminance(
     win::screenshot::sample_region_luminance(sx, sy, sw, sh)
 }
 
-#[tauri::command]
-pub fn sync_desktop_widget(
-    app: AppHandle,
-    enabled: bool,
-    _pos: String,
-    _interactive: Option<bool>,
-) -> Result<(), String> {
-    crate::core::state::DESKTOP_WIDGET_ON.store(enabled, Ordering::SeqCst);
-    let Some(win) = app.get_webview_window("desktopwidget") else {
-        return Ok(());
-    };
-    if !enabled {
-        let _ = win.hide();
-        trim_hidden_window_memory(&app, &win);
-        return Ok(());
-    }
-
+fn configure_and_show_desktop_widget(app: &AppHandle, win: &tauri::WebviewWindow) {
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
-    let m = get_monitor_metrics_by_index(&app, mon_idx);
+    let m = get_monitor_metrics_by_index(app, mon_idx);
     // Full-monitor transparent wallpaper canvas (behind all windows, 100% click-through)
     let _ = win.set_size(PhysicalSize::new(m.w as u32, m.h as u32));
     let _ = win.set_position(PhysicalPosition::new(m.x, m.y));
     let _ = win.set_ignore_cursor_events(true);
-    wake_webview_visibility(&app, &win);
+    win::vibrancy::strip_native_caption_buttons(win, false);
+    wake_webview_visibility(app, win);
 
     #[cfg(target_os = "windows")]
     if let Ok(raw) = win.hwnd() {
@@ -1280,6 +1217,63 @@ pub fn sync_desktop_widget(
             );
         }
     }
+}
+
+#[tauri::command]
+pub fn sync_desktop_widget(
+    app: AppHandle,
+    enabled: bool,
+    _pos: String,
+    _interactive: Option<bool>,
+) -> Result<(), String> {
+    static DESKTOP_WIDGET_CREATING: AtomicBool = AtomicBool::new(false);
+
+    crate::core::state::DESKTOP_WIDGET_ON.store(enabled, Ordering::SeqCst);
+    if !enabled {
+        if let Some(win) = app.get_webview_window("desktopwidget") {
+            let _ = win.destroy();
+        }
+        return Ok(());
+    }
+
+    if let Some(win) = app.get_webview_window("desktopwidget") {
+        configure_and_show_desktop_widget(&app, &win);
+        return Ok(());
+    }
+
+    if DESKTOP_WIDGET_CREATING.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    let app_c = app.clone();
+    std::thread::spawn(move || {
+        let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+        let m = get_monitor_metrics_by_index(&app_c, mon_idx);
+        let built = WebviewWindowBuilder::new(
+            &app_c,
+            "desktopwidget",
+            WebviewUrl::App("desktopwidget.html".into()),
+        )
+        .title("antiSky Desktop Widget")
+        .inner_size((m.w as f64 / m.scale).max(320.0), (m.h as f64 / m.scale).max(200.0))
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(false)
+        .skip_taskbar(true)
+        .resizable(false)
+        .focused(false)
+        .visible(false)
+        .build();
+
+        if let Ok(win) = built {
+            if crate::core::state::DESKTOP_WIDGET_ON.load(Ordering::SeqCst) {
+                configure_and_show_desktop_widget(&app_c, &win);
+            } else {
+                let _ = win.destroy();
+            }
+        }
+        DESKTOP_WIDGET_CREATING.store(false, Ordering::SeqCst);
+    });
     Ok(())
 }
 

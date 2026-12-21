@@ -316,7 +316,8 @@ const DRAW_MODES: Record<WaveMode, () => void> = {
 function loop(ts: number): void {
   // Pause 60fps canvas rendering whenever hidden, in fullscreen game, OR behind a maximized app -> 0% GPU/CPU!
   if (!document.hidden && !gameFullscreen && !hasMaximizedWindow) {
-    if (lowEndMode && ts - lastFrameAt < 48) {
+    const minFrameMs = lowEndMode ? 48 : !playing && energy <= 0.12 ? 80 : 0;
+    if (minFrameMs > 0 && ts - lastFrameAt < minFrameMs) {
       requestAnimationFrame(loop);
       return;
     }

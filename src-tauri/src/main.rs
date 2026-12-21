@@ -50,7 +50,21 @@ fn acquire_single_instance_lock() -> SingleInstanceStatus {
     }
 }
 
+#[cfg(target_os = "windows")]
+fn configure_webview2_args() {
+    const KEY: &str = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
+    const EXTRA: &str = "--renderer-process-limit=2 --disable-features=Translate,OptimizationHints,msEdgeEnableNurturingFramework,msWebOOUI,msPdfOOUI";
+    let merged = match std::env::var(KEY) {
+        Ok(cur) if !cur.trim().is_empty() => format!("{cur} {EXTRA}"),
+        _ => EXTRA.to_string(),
+    };
+    std::env::set_var(KEY, merged);
+}
+
 fn main() {
+    #[cfg(target_os = "windows")]
+    configure_webview2_args();
+
     #[cfg(target_os = "windows")]
     let _instance_guard = {
         let is_admin_restart = std::env::args().any(|a| a == "--restart-admin");

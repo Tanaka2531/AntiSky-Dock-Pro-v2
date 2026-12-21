@@ -125,3 +125,15 @@
   - `src-tauri/src/commands/windows.rs` (`toggle_launcher_window`): `win.show()` và `bring_popup_above_dock` trước khi emit `launcher:opened`, rồi chỉ 1 pass focus sau khi `VK_MENU` nhả.
   - `src/windows/launcher/main.ts`: gộp các lần `buildResults()` vào `scheduleBuildResults()` (`requestAnimationFrame`) và bỏ 3 `setTimeout` spam IPC.
 
+---
+
+## 12. Tối ưu WebView2 (giảm RAM/GPU, 0% gây khựng khi thao tác)
+- **Mục tiêu:** Giảm số lượng WebView2 thường trực từ 7 xuống 4 (`dock`, `launcher`, `contextmenu`, `preview`), loại bỏ page-fault khi mở popup và hạ tải GPU khi idle.
+- **Đã sửa:**
+  - **Gộp `calendar` vào `contextmenu`:** Tạo `src/windows/contextmenu/calendar-view.ts`, thêm mode `"calendar"` trong `src/windows/contextmenu/main.ts`, điều hướng `toggle_calendar_window` và `hide_window("calendar")` trong `src-tauri/src/commands/windows.rs` sang `contextmenu`, cập nhật `closeActivePopup()` ở `src/components/pro2-bar.ts`.
+  - **Lazy-create + `destroy()` cho `island` & `desktopwidget`:** Bỏ `calendar`, `island`, `desktopwidget` khỏi `src-tauri/tauri.conf.json`. `position_dynamic_island` (`src-tauri/src/core/window_manager.rs`) và `sync_desktop_widget` (`src-tauri/src/commands/windows.rs`) chỉ tạo WebView2 khi bật và `destroy()` ngay khi tắt. `src/windows/island/main.ts` gửi `settings:request` sau khi khởi tạo.
+  - **Giới hạn Renderer Process & tắt module thừa của Edge:** `configure_webview2_args()` ở đầu `src-tauri/src/main.rs` set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` (`--renderer-process-limit=2 --disable-features=Translate,OptimizationHints,msEdgeEnableNurturingFramework,msWebOOUI,msPdfOOUI`).
+  - **Bỏ `K32EmptyWorkingSet`:** `trim_hidden_window_memory` (`src-tauri/src/core/window_manager.rs`) chỉ gọi `SetIsVisible(false)` để dừng GPU compositing mà không đẩy RAM ra pagefile.
+  - **Hạ FPS canvas idle:** `src/windows/desktopwidget/main.ts` hạ `loop()` xuống ~12fps (`80ms/frame`) khi không phát nhạc và giữ 60fps khi có nhạc (hoặc ~20fps ở `lowEndMode`).
+- **Bất biến cần giữ:** Không `destroy()` 4 cửa sổ giữ sống (`dock`, `launcher`, `contextmenu`, `preview`) để đảm bảo phản hồi `<16ms`; không dùng lại `K32EmptyWorkingSet` trên `browser_pid`.
+

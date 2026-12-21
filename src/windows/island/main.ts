@@ -516,4 +516,5 @@ void getMediaState().then((m) => {
   }
 });
 
+void safeEmit("settings:request");
 render();

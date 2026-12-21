@@ -267,54 +267,21 @@ pub fn focus_webview_controller(app: &AppHandle, win: &WebviewWindow) {
 #[cfg(not(target_os = "windows"))]
 pub fn focus_webview_controller(_app: &AppHandle, _win: &WebviewWindow) {}
 
-/// Trims idle RAM working set of the main process and WebView2 renderer child processes
-/// whenever secondary popup windows (`settings`, `calendar`, `launcher`, `contextmenu`, `preview`) are hidden.
+/// Puts hidden secondary WebView2 windows into zero-GPU-compositing state (`SetIsVisible(false)`)
+/// WITHOUT calling `K32EmptyWorkingSet` (which caused page-fault lag when reopening popups).
 #[cfg(target_os = "windows")]
 pub fn trim_hidden_window_memory(app: &AppHandle, win: &WebviewWindow) {
     let label = win.label().to_string();
     let app_ui = app.clone();
     let _ = app.run_on_main_thread(move || {
-        use windows::Win32::Foundation::CloseHandle;
-        use windows::Win32::System::Threading::{
-            GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
-        };
-
-        #[link(name = "kernel32")]
-        extern "system" {
-            fn K32EmptyWorkingSet(h_process: *mut core::ffi::c_void) -> i32;
-        }
-
         let Some(w) = app_ui.get_webview_window(&label) else {
             return;
         };
         if w.is_visible().unwrap_or(false) {
             return;
         }
-        let _ = w.with_webview(move |wv| unsafe {
-            let ctrl = wv.controller();
-            // Hint WebView2 compositor that this hidden window needs zero frame composition
-            let _ = ctrl.SetIsVisible(false);
-            let mut browser_pid: u32 = 0;
-            if let Ok(core) = ctrl.CoreWebView2() {
-                let _ = core.BrowserProcessId(&mut browser_pid);
-            }
-            // Trim OS working set on background thread so UI thread never blocks
-            std::thread::spawn(move || {
-                let cur = GetCurrentProcess();
-                let _ = K32EmptyWorkingSet(cur.0);
-                if browser_pid != 0 {
-                    if let Ok(hproc) = OpenProcess(
-                        PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION,
-                        false,
-                        browser_pid,
-                    ) {
-                        if !hproc.0.is_null() {
-                            let _ = K32EmptyWorkingSet(hproc.0);
-                            let _ = CloseHandle(hproc);
-                        }
-                    }
-                }
-            });
+        let _ = w.with_webview(|wv| unsafe {
+            let _ = wv.controller().SetIsVisible(false);
         });
     });
 }
@@ -1054,23 +1021,28 @@ pub fn position_dynamic_island(
     expanded: bool,
     visible: bool,
 ) -> Result<(), String> {
-    crate::core::state::DYNAMIC_ISLAND_ON.store(enabled, Ordering::SeqCst);
-    let Some(island) = app.get_webview_window("island") else {
-        return Ok(());
-    };
+    use std::sync::atomic::AtomicBool;
+    static ISLAND_CREATING: AtomicBool = AtomicBool::new(false);
 
-    if !enabled || !visible {
-        let _ = island.hide();
-        trim_hidden_window_memory(app, &island);
+    crate::core::state::DYNAMIC_ISLAND_ON.store(enabled, Ordering::SeqCst);
+    if !enabled {
+        if let Some(island) = app.get_webview_window("island") {
+            let _ = island.destroy();
+        }
         return Ok(());
     }
-    wake_webview_visibility(app, &island);
 
+    if !visible {
+        if let Some(island) = app.get_webview_window("island") {
+            let _ = island.hide();
+            trim_hidden_window_memory(app, &island);
+        }
+        return Ok(());
+    }
+
+    let _ = expanded;
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(app, mon_idx);
-    // Keep a fixed transparent top-center stage (380x116) so CSS morphs the pill
-    // smoothly at 60fps (compact -> expand -> shrink -> close) with ZERO Win32 resize snapping!
-    let _ = expanded;
     let lw = 380.0;
     let lh = 116.0;
     let pw = (lw * m.scale).round() as u32;
@@ -1078,11 +1050,57 @@ pub fn position_dynamic_island(
     let px = m.x + ((m.w - pw as i32) / 2);
     let py = m.y + (6.0 * m.scale).round() as i32;
 
-    let _ = island.set_min_size(Some(PhysicalSize::new(32, 24)));
-    let _ = island.set_size(PhysicalSize::new(pw, ph));
-    let _ = island.set_position(PhysicalPosition::new(px, py));
-    force_webview_bounds_sync(&island, pw, ph);
-    let _ = island.show();
-    bring_popup_above_dock(app, &island, false);
+    if let Some(island) = app.get_webview_window("island") {
+        wake_webview_visibility(app, &island);
+        let _ = island.set_min_size(Some(PhysicalSize::new(32, 24)));
+        let _ = island.set_size(PhysicalSize::new(pw, ph));
+        let _ = island.set_position(PhysicalPosition::new(px, py));
+        force_webview_bounds_sync(&island, pw, ph);
+        win::vibrancy::strip_native_caption_buttons(&island, false);
+        let _ = island.show();
+        bring_popup_above_dock(app, &island, false);
+        return Ok(());
+    }
+
+    if ISLAND_CREATING.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    let app_c = app.clone();
+    std::thread::spawn(move || {
+        let built = tauri::WebviewWindowBuilder::new(
+            &app_c,
+            "island",
+            tauri::WebviewUrl::App("island.html".into()),
+        )
+        .title("antiSky Dynamic Island")
+        .inner_size(lw, lh)
+        .min_inner_size(32.0, 24.0)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .focused(false)
+        .visible(false)
+        .build();
+
+        if let Ok(island) = built {
+            win::vibrancy::strip_native_caption_buttons(&island, false);
+            win::vibrancy::configure_overlay_window(&island, true);
+            win::vibrancy::apply_dwm_theme(&island, false);
+            let _ = island.set_min_size(Some(PhysicalSize::new(32, 24)));
+            let _ = island.set_size(PhysicalSize::new(pw, ph));
+            let _ = island.set_position(PhysicalPosition::new(px, py));
+            force_webview_bounds_sync(&island, pw, ph);
+            if crate::core::state::DYNAMIC_ISLAND_ON.load(Ordering::SeqCst) {
+                let _ = island.show();
+                bring_popup_above_dock(&app_c, &island, false);
+            } else {
+                let _ = island.destroy();
+            }
+        }
+        ISLAND_CREATING.store(false, Ordering::SeqCst);
+    });
     Ok(())
 }
