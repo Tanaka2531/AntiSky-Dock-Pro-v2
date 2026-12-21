@@ -120,6 +120,7 @@ pub fn run() {
 
     log_info("boot", "Starting antiSky dock pro 2 v2.0.0");
     win::appbar::cleanup_stale_appbar_on_startup();
+    std::thread::spawn(win::autostart::sync_autostart_path_on_boot);
 
     let app = tauri::Builder::default()
         .register_uri_scheme_protocol("antiskymedia", |_ctx, req| {
