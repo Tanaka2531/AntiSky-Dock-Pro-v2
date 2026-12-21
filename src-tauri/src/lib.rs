@@ -105,6 +105,10 @@ fn build_empty_response(status: u16) -> tauri::http::Response<Vec<u8>> {
         .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()))
 }
 
+pub fn set_instance_mutex(h: isize) {
+    core::state::set_instance_mutex(h);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Crash safety: log panic & always restore Windows Taskbar + AppBar

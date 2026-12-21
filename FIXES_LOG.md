@@ -309,11 +309,15 @@
 
 ---
 
-## 27. Sửa lỗi rò rỉ handle mutex khiến "Khởi động lại Admin" tự tắt sau ~4s
-- **Nguyên nhân:** Trong `acquire_single_instance_lock` (`src-tauri/src/main.rs`), khi `CreateMutexW` trả về `ERROR_ALREADY_EXISTS`, code không gọi `CloseHandle(HANDLE(handle))` trước khi trả `AlreadyRunning`. Do đó trong vòng lặp retry `--restart-admin` (40 × 100ms), bản Admin mới tự giữ handle mutex bị rò rỉ từ lần thử đầu tiên và luôn thấy `ERROR_ALREADY_EXISTS` dù bản cũ đã thoát, rồi tự thoát sau 4 giây.
+## 27. Sửa lỗi nút "Khởi động lại Admin" (mutex handoff, UAC async, working directory)
+- **Nguyên nhân:**
+  1. Trong `acquire_single_instance_lock` (`src-tauri/src/main.rs`), khi `CreateMutexW` trả về `ERROR_ALREADY_EXISTS`, code không gọi `CloseHandle(HANDLE(handle))` trước khi trả `AlreadyRunning`, khiến bản Admin mới tự giữ handle mutex cũ trong vòng retry 4 giây rồi tự thoát.
+  2. `restart_as_admin` chạy đồng bộ trên UI thread với `lpDirectory = null`, chưa bỏ prefix `\\?\`, chưa ẩn `settings`/hạ `alwaysOnTop` trước UAC và chưa chủ động nhả `INSTANCE_MUTEX_HANDLE` trước `app.exit(0)`.
 - **Đã sửa:**
-  - `src-tauri/src/main.rs`: gọi `CloseHandle(HANDLE(handle))` ngay khi `GetLastError() == ERROR_ALREADY_EXISTS`.
-- **Bất biến cần giữ:** Mọi đường thoát `AlreadyRunning` trong `acquire_single_instance_lock` phải đóng `handle` mutex vừa mở trước khi return.
+  - `src-tauri/src/main.rs`, `src-tauri/src/core/state.rs`, `src-tauri/src/lib.rs`: đóng `handle` khi `ERROR_ALREADY_EXISTS`, lưu `INSTANCE_MUTEX_HANDLE` và thêm `release_instance_mutex()`.
+  - `src-tauri/src/commands/system.rs`: chuyển `restart_as_admin` sang `async` + `spawn_blocking`, chuẩn hóa path bỏ `\\?\`, truyền `lpDirectory` là thư mục chứa `.exe`, ẩn `settings` + hạ `alwaysOnTop` trước UAC, nhả `release_instance_mutex()` ngay sau khi `ShellExecuteW("runas")` thành công, và thêm `std::process::exit(0)` dự phòng sau 1500ms.
+  - `src/core/tauri-bridge.ts`, `src/windows/settings/main.ts`: hiển thị thông báo nếu người dùng hủy/lỗi UAC.
+- **Bất biến cần giữ:** Mọi đường thoát `AlreadyRunning` trong `acquire_single_instance_lock` phải đóng `handle` mutex, và `restart_as_admin` phải gọi `release_instance_mutex()` ngay sau khi `ShellExecuteW("runas")` thành công.
 
 
 

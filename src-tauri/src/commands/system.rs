@@ -151,38 +151,73 @@ pub fn is_running_as_admin() -> bool {
 }
 
 #[tauri::command]
-pub fn restart_as_admin(app: AppHandle) -> Result<(), String> {
+pub async fn restart_as_admin(app: AppHandle) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
         use std::ffi::OsStr;
         use std::os::windows::ffi::OsStrExt;
+        use tauri::Manager;
         use windows::core::PCWSTR;
         use windows::Win32::UI::Shell::ShellExecuteW;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let verb: Vec<u16> = OsStr::new("runas").encode_wide().chain(Some(0)).collect();
-        let file: Vec<u16> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
-        let params: Vec<u16> = OsStr::new("--restart-admin").encode_wide().chain(Some(0)).collect();
+        if let Some(st) = app.get_webview_window("settings") {
+            let _ = st.hide();
+        }
+        if let Some(dock) = app.get_webview_window("dock") {
+            let _ = dock.set_always_on_top(false);
+        }
 
-        let res = unsafe {
-            ShellExecuteW(
-                None,
-                PCWSTR(verb.as_ptr()),
-                PCWSTR(file.as_ptr()),
-                PCWSTR(params.as_ptr()),
-                PCWSTR::null(),
-                SW_SHOWNORMAL,
-            )
-        };
-        if (res.0 as isize) <= 32 {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let exe_str = exe.to_string_lossy();
+        let clean_exe = exe_str.strip_prefix(r"\\?\").unwrap_or(&exe_str).to_string();
+        let work_dir = std::path::Path::new(&clean_exe)
+            .parent()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default();
+
+        let launch_res = tauri::async_runtime::spawn_blocking(move || -> isize {
+            let verb: Vec<u16> = OsStr::new("runas").encode_wide().chain(Some(0)).collect();
+            let file: Vec<u16> = OsStr::new(&clean_exe).encode_wide().chain(Some(0)).collect();
+            let params: Vec<u16> = OsStr::new("--restart-admin").encode_wide().chain(Some(0)).collect();
+            let dir: Vec<u16> = OsStr::new(&work_dir).encode_wide().chain(Some(0)).collect();
+            let dir_ptr = if work_dir.is_empty() {
+                PCWSTR::null()
+            } else {
+                PCWSTR(dir.as_ptr())
+            };
+            let res = unsafe {
+                ShellExecuteW(
+                    None,
+                    PCWSTR(verb.as_ptr()),
+                    PCWSTR(file.as_ptr()),
+                    PCWSTR(params.as_ptr()),
+                    dir_ptr,
+                    SW_SHOWNORMAL,
+                )
+            };
+            res.0 as isize
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+
+        if launch_res <= 32 {
+            if let Some(dock) = app.get_webview_window("dock") {
+                let _ = dock.set_always_on_top(true);
+            }
             return Err("Người dùng đã hủy hoặc không thể nâng quyền Admin (UAC)".into());
         }
+
+        // Release single-instance mutex BEFORE exiting so the elevated process acquires it immediately!
+        crate::core::state::release_instance_mutex();
         crate::win::appbar::remove_appbar();
         if crate::win::taskbar::is_taskbar_hidden() {
             crate::win::taskbar::restore_windows_taskbar();
         }
-        // Cleanly exit current non-elevated instance so elevated instance takes over
+        std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+            std::process::exit(0);
+        });
         app.exit(0);
         Ok(())
     }

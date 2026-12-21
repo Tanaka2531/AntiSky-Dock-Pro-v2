@@ -80,7 +80,10 @@ fn main() {
             }
         }
         match status {
-            SingleInstanceStatus::Acquired(h) => Some(h),
+            SingleInstanceStatus::Acquired(h) => {
+                antisky_dock_lib::set_instance_mutex(h as isize);
+                Some(h)
+            }
             SingleInstanceStatus::FallbackAllow => None,
             SingleInstanceStatus::AlreadyRunning => return,
         }

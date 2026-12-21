@@ -530,8 +530,14 @@ export function isRunningAsAdmin(): Promise<boolean> {
   return safeInvoke<boolean>("is_running_as_admin").then((v) => Boolean(v));
 }
 
-export function restartAsAdmin(): Promise<void> {
-  return safeInvoke("restart_as_admin");
+export async function restartAsAdmin(): Promise<string | null> {
+  if (!isTauri()) return null;
+  try {
+    await invoke("restart_as_admin");
+    return null;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
 }
 
 export function broadcastSettings(settings: DockSettings): Promise<void> {

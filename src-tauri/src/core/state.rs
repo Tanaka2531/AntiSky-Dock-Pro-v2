@@ -121,6 +121,23 @@ pub fn set_last_external_fg_hwnd(hwnd: isize) {
     LAST_EXTERNAL_FG_HWND.store(hwnd, Ordering::SeqCst);
 }
 
+pub static INSTANCE_MUTEX_HANDLE: AtomicIsize = AtomicIsize::new(0);
+
+pub fn set_instance_mutex(handle: isize) {
+    INSTANCE_MUTEX_HANDLE.store(handle, Ordering::SeqCst);
+}
+
+pub fn release_instance_mutex() {
+    let h = INSTANCE_MUTEX_HANDLE.swap(0, Ordering::SeqCst);
+    #[cfg(target_os = "windows")]
+    if h != 0 {
+        use windows::Win32::Foundation::{CloseHandle, HANDLE};
+        unsafe {
+            let _ = CloseHandle(HANDLE(h as *mut core::ffi::c_void));
+        }
+    }
+}
+
 pub fn spawn_watchdog_once() {
     if WATCHDOG_SPAWNED.swap(true, Ordering::SeqCst) {
         return;
