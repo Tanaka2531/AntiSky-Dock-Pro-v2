@@ -211,6 +211,43 @@ export function setBrightness(percent: number): Promise<number | undefined> {
   return safeInvoke<number>("set_brightness", { percent });
 }
 
+export interface MonitorBrightnessInfo {
+  id: string;
+  name: string;
+  isPrimary: boolean;
+  brightness: number;
+  method: string;
+}
+
+export function listBrightnessMonitors(): Promise<MonitorBrightnessInfo[] | undefined> {
+  return safeInvoke<MonitorBrightnessInfo[]>("list_brightness_monitors");
+}
+
+export function setMonitorBrightness(monitorId: string, percent: number): Promise<number | undefined> {
+  return safeInvoke<number>("set_monitor_brightness", { monitorId, percent });
+}
+
+export interface WifiNetworkInfo {
+  ssid: string;
+  signal: number;
+  secured: boolean;
+  connected: boolean;
+  saved: boolean;
+  auth: string;
+}
+
+export function listWifiNetworks(): Promise<WifiNetworkInfo[] | undefined> {
+  return safeInvoke<WifiNetworkInfo[]>("list_wifi_networks");
+}
+
+export function connectWifiNetwork(ssid: string, password?: string): Promise<void> {
+  return safeInvoke("connect_wifi_network", { ssid, password: password ?? null });
+}
+
+export function disconnectWifi(): Promise<void> {
+  return safeInvoke("disconnect_wifi");
+}
+
 export function syncGlobalHotkeys(bindings: Array<{ combo: string; action: string }>): Promise<void> {
   return safeInvoke("sync_global_hotkeys", { bindings });
 }

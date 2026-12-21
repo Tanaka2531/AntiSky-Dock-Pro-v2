@@ -429,3 +429,26 @@ pub async fn install_github_update(
     .await
     .map_err(|e| e.to_string())?
 }
+
+#[tauri::command]
+pub async fn list_wifi_networks() -> Vec<win::wifi::WifiNetworkInfo> {
+    tauri::async_runtime::spawn_blocking(win::wifi::list_wifi_networks)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub async fn connect_wifi_network(ssid: String, password: Option<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        win::wifi::connect_wifi_network(&ssid, password.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn disconnect_wifi() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(win::wifi::disconnect_wifi)
+        .await
+        .map_err(|e| e.to_string())?
+}

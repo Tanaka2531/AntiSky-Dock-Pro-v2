@@ -16,5 +16,6 @@ pub mod systray;
 pub mod taskbar;
 pub mod vibrancy;
 pub mod wallpaper;
+pub mod wifi;
 pub mod win_event_hook;
 pub mod windows_tracker;

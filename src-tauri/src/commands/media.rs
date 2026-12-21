@@ -121,6 +121,22 @@ pub async fn set_brightness(percent: u32) -> Result<u32, String> {
 }
 
 #[tauri::command]
+pub async fn list_brightness_monitors() -> Vec<win::brightness::MonitorBrightnessInfo> {
+    tauri::async_runtime::spawn_blocking(win::brightness::list_monitors_brightness)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub async fn set_monitor_brightness(monitor_id: String, percent: u32) -> Result<u32, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        win::brightness::set_monitor_brightness(&monitor_id, percent)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub async fn save_media_file(kind: String, ext: String, bytes: Vec<u8>) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || storage::config::save_media_bytes(&kind, &ext, &bytes))
         .await

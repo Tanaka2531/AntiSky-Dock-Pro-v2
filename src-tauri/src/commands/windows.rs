@@ -500,7 +500,6 @@ pub fn show_multi_window_preview(
     let logical_w = count * card_w + (count - 1.0) * gap + outer;
     let logical_h = 204.0;
     let pv_size = clamp_popup_size(m, logical_w, logical_h);
-    let pv_w = pv_size.width;
     let pv_h = pv_size.height;
     let target_pos =
         compute_anchored_popup_pos(&app, pv_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, PopupAlign::Center);

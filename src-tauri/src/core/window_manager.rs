@@ -277,6 +277,7 @@ pub fn focus_webview_controller_now(w: &WebviewWindow) {
 }
 
 #[cfg(target_os = "windows")]
+#[allow(dead_code)]
 pub fn focus_webview_controller(app: &AppHandle, win: &WebviewWindow) {
     let label = win.label().to_string();
     let app_ui = app.clone();
@@ -1022,6 +1023,7 @@ pub fn set_dock_off(
     Ok(())
 }
 
+#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PopupAlign {
     Left,

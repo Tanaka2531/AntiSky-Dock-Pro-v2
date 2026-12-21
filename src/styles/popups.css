@@ -110,6 +110,171 @@
   width: 40%;
 }
 
+/* Quick Settings Wi-Fi Subview & Per-Monitor Brightness Sliders */
+.p2-qs-split {
+  display: flex;
+  align-items: stretch;
+  border-radius: 12px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.p2-qs-split.on {
+  background: rgba(96, 165, 250, 0.24);
+  border-color: rgba(96, 165, 250, 0.45);
+}
+.p2-qs-split .p2-qs-main {
+  flex: 1;
+  min-width: 0;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+.p2-qs-arrow {
+  width: 26px;
+  flex: none;
+  border: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background 0.14s;
+}
+.p2-qs-arrow:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.p2-qs-subhdr {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 13px;
+}
+.p2-wifi-msg {
+  font-size: 11.5px;
+  padding: 5px 8px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.07);
+  color: #dbeafe;
+}
+.p2-wifi-list,
+.p2-br-mon-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 215px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.p2-wifi-list::-webkit-scrollbar,
+.p2-br-mon-list::-webkit-scrollbar {
+  display: none;
+}
+.p2-wifi-item {
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.p2-wifi-item.connected {
+  background: rgba(96, 165, 250, 0.18);
+  border-color: rgba(96, 165, 250, 0.42);
+}
+.p2-wifi-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.p2-wifi-row:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.p2-wifi-sig {
+  font-size: 11px;
+  letter-spacing: -1px;
+  color: #60a5fa;
+  min-width: 24px;
+  text-align: center;
+}
+.p2-wifi-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.p2-wifi-name small {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 400;
+  opacity: 0.72;
+}
+.p2-wifi-act {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.1);
+  flex: none;
+}
+.p2-wifi-pw {
+  display: flex;
+  gap: 6px;
+  padding: 0 10px 9px;
+}
+.p2-wifi-pw input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(0, 0, 0, 0.35);
+  color: inherit;
+  font: 12px inherit;
+}
+.p2-wifi-empty {
+  padding: 20px 10px;
+  text-align: center;
+  font-size: 12px;
+  opacity: 0.75;
+  line-height: 1.5;
+}
+.p2-br-mon-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.p2-br-mon-top {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+}
+.p2-br-more {
+  font-size: 16px !important;
+  font-weight: 700;
+}
+
 /* Calendar popup */
 .cal-wrap {
   width: 100%;

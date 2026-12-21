@@ -25,12 +25,16 @@ import {
 import {
   activateApp,
   closeAppWindow,
+  connectWifiNetwork,
+  disconnectWifi,
   executeMacro,
   focusWindowInput,
   getDockApps,
   getQuickToggles,
   invokeSystrayIcon,
+  listBrightnessMonitors,
   listInstalledApps,
+  listWifiNetworks,
   loadAppState,
   mediaControl,
   mediaProtocolUrl,
@@ -49,7 +53,10 @@ import {
   setBrightness,
   setDefaultAudioOutput,
   setMasterVolume,
+  setMonitorBrightness,
   switchInputLanguage,
+  type MonitorBrightnessInfo,
+  type WifiNetworkInfo,
   toggleMute,
   toggleSettingsWindow,
   unpinApp,
@@ -106,6 +113,13 @@ let powerConfirmKey: string | null = null;
 let powerConfirmTimer = 0;
 let volDebounce = 0;
 let brDebounce = 0;
+let qsSubView: "main" | "wifi" | "brightness" = "main";
+let wifiNetworks: WifiNetworkInfo[] = [];
+let wifiLoading = false;
+let wifiStatusMsg = "";
+let wifiPromptSsid: string | null = null;
+let brMonitors: MonitorBrightnessInfo[] = [];
+const monBrDebounces = new Map<string, number>();
 let blurTimer = 0;
 let openedAt = 0;
 let suppressRowClick = false;
@@ -461,6 +475,76 @@ function renderQuickSettingsPopup(): void {
   volMode = true;
   currentFolder = null;
   ctx.classList.remove("extract-ready");
+
+  if (qsSubView === "wifi") {
+    const listHtml = wifiLoading
+      ? `<div class="p2-wifi-empty">⏳ Đang quét mạng Wi-Fi xung quanh…</div>`
+      : wifiNetworks.length
+        ? `<div class="p2-wifi-list">` +
+          wifiNetworks
+            .map((w) => {
+              const bars = w.signal >= 75 ? "▂▄▆█" : w.signal >= 45 ? "▂▄▆" : w.signal >= 20 ? "▂▄" : "▂";
+              const isPrompt = wifiPromptSsid === w.ssid;
+              return (
+                `<div class="p2-wifi-item${w.connected ? " connected" : ""}">` +
+                `<button type="button" class="p2-wifi-row" data-wifi-ssid="${esc(w.ssid)}" data-wifi-conn="${w.connected ? "1" : "0"}" data-wifi-saved="${w.saved ? "1" : "0"}" data-wifi-sec="${w.secured ? "1" : "0"}">` +
+                `<span class="p2-wifi-sig" title="${w.signal}%">${bars}</span>` +
+                `<span class="p2-wifi-name">${esc(w.ssid)}${w.connected ? `<small>Đã kết nối</small>` : w.saved ? `<small>Đã lưu · ${w.signal}%</small>` : `<small>${w.secured ? "🔒 " : ""}${w.signal}%</small>`}</span>` +
+                `<span class="p2-wifi-act">${w.connected ? "Ngắt" : "Kết nối"}</span>` +
+                `</button>` +
+                (isPrompt
+                  ? `<div class="p2-wifi-pw">` +
+                    `<input type="password" id="p2-wifi-pwinp" placeholder="Nhập mật khẩu Wi-Fi…" autocomplete="off" />` +
+                    `<button type="button" class="p2-st-chip on" data-wifi-pwgo="${esc(w.ssid)}">Kết nối</button>` +
+                    `</div>`
+                  : "") +
+                `</div>`
+              );
+            })
+            .join("") +
+          `</div>`
+        : `<div class="p2-wifi-empty">Không tìm thấy mạng Wi-Fi nào.<br/>Hãy bật Wi-Fi hoặc bấm ↻ Quét lại.</div>`;
+
+    ctx.innerHTML =
+      `<div class="p2-qs-card">` +
+      `<div class="p2-qs-subhdr">` +
+      `<button type="button" class="p2-st-chip" data-qs-back="1">← Quay lại</button>` +
+      `<b>Mạng Wi-Fi</b>` +
+      `<div class="p2-st-acts">` +
+      `<button type="button" class="p2-st-chip" data-wifi-scan="1" title="Quét lại">↻</button>` +
+      `<button type="button" class="p2-st-chip" data-wifi-win="1" title="Mở Wi-Fi Windows">↗</button>` +
+      `</div></div>` +
+      (wifiStatusMsg ? `<div class="p2-wifi-msg">${esc(wifiStatusMsg)}</div>` : "") +
+      listHtml +
+      `</div>`;
+    return;
+  }
+
+  if (qsSubView === "brightness") {
+    const monRows = brMonitors.length
+      ? brMonitors
+          .map(
+            (m) =>
+              `<div class="p2-br-mon-row">` +
+              `<div class="p2-br-mon-top"><span>${esc(m.name)}</span><b data-br-val="${esc(m.id)}">${m.brightness}%</b></div>` +
+              `<input type="range" class="p2-range" data-br-mon="${esc(m.id)}" min="15" max="100" value="${m.brightness}" style="--pct:${m.brightness}%" />` +
+              `</div>`
+          )
+          .join("")
+      : `<div class="p2-wifi-empty">Đang nhận diện màn hình…</div>`;
+
+    ctx.innerHTML =
+      `<div class="p2-qs-card">` +
+      `<div class="p2-qs-subhdr">` +
+      `<button type="button" class="p2-st-chip" data-qs-back="1">← Quay lại</button>` +
+      `<b>Độ sáng từng màn hình</b>` +
+      `<span></span>` +
+      `</div>` +
+      `<div class="p2-br-mon-list">${monRows}</div>` +
+      `</div>`;
+    return;
+  }
+
   const muted = volState.muted || volState.volume === 0;
   const volSvg = muted
     ? `<svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`
@@ -472,36 +556,42 @@ function renderQuickSettingsPopup(): void {
       key: "wifi",
       label: "Wi-Fi",
       on: quickToggles.wifi || quickState.online,
+      hasList: true,
       svg: `<svg viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/></svg>`,
     },
     {
       key: "bluetooth",
       label: "Bluetooth",
       on: quickToggles.bluetooth,
+      hasList: false,
       svg: `<svg viewBox="0 0 24 24"><polyline points="6.5 6.5 17.5 17.5 12 23 12 1 17.5 6.5 6.5 17.5"/></svg>`,
     },
     {
       key: "airplane",
       label: "Airplane",
       on: quickToggles.airplane,
+      hasList: false,
       svg: `<svg viewBox="0 0 24 24"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>`,
     },
     {
       key: "battery",
       label: "Battery saver",
       on: quickToggles.batterySaver,
+      hasList: false,
       svg: `<svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`,
     },
     {
       key: "nightlight",
       label: "Night light",
       on: quickToggles.nightLight,
+      hasList: false,
       svg: `<svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`,
     },
     {
       key: "hotspot",
       label: "Hotspot",
       on: quickToggles.hotspot,
+      hasList: false,
       svg: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49M7.76 16.24a6 6 0 0 1 0-8.49M19.07 4.93a10 10 0 0 1 0 14.14M4.93 19.07a10 10 0 0 1 0-14.14"/></svg>`,
     },
   ];
@@ -510,19 +600,30 @@ function renderQuickSettingsPopup(): void {
     `<div class="p2-qs-card">` +
     `<div class="p2-qs-grid">` +
     tiles
-      .map(
-        (t) =>
-          `<button type="button" class="p2-qs-tile${t.on ? " on" : ""}" data-p2-qs="${t.key}">` +
-          `<span class="p2-qs-ico">${t.svg}</span>` +
-          `<span class="p2-qs-lbl">${t.label}</span>` +
-          `</button>`
+      .map((t) =>
+        t.hasList
+          ? `<div class="p2-qs-split${t.on ? " on" : ""}">` +
+            `<button type="button" class="p2-qs-tile p2-qs-main${t.on ? " on" : ""}" data-p2-qs="${t.key}">` +
+            `<span class="p2-qs-ico">${t.svg}</span>` +
+            `<span class="p2-qs-lbl">${t.label}</span>` +
+            `</button>` +
+            `<button type="button" class="p2-qs-arrow" data-qs-wifi-list="1" title="Chọn mạng Wi-Fi để kết nối">›</button>` +
+            `</div>`
+          : `<button type="button" class="p2-qs-tile${t.on ? " on" : ""}" data-p2-qs="${t.key}">` +
+            `<span class="p2-qs-ico">${t.svg}</span>` +
+            `<span class="p2-qs-lbl">${t.label}</span>` +
+            `</button>`
       )
       .join("") +
     `</div>` +
     `<div class="p2-qs-sliders">` +
     `<div class="p2-slider-row">` +
     `<span class="p2-sico">${sunSvg}</span>` +
-    `<input type="range" class="p2-range" id="ctx-br-r" min="10" max="100" value="${volState.brightness}" style="--pct:${volState.brightness}%" />` +
+    `<input type="range" class="p2-range" id="ctx-br-r" min="15" max="100" value="${volState.brightness}" style="--pct:${volState.brightness}%" />` +
+    `<span class="p2-sval" id="ctx-br-b">${volState.brightness}%</span>` +
+    (brMonitors.length >= 2
+      ? `<button type="button" class="p2-sico p2-br-more" data-qs-br-list="1" title="Chỉnh độ sáng riêng từng màn hình">›</button>`
+      : "") +
     `</div>` +
     `<div class="p2-slider-row p2-vol-slider-row">` +
     `<button type="button" class="p2-sico" data-vol-mute="1" title="Mute / Unmute">${volSvg}</button>` +
@@ -663,8 +764,22 @@ ctx.addEventListener("input", (e) => {
     inp.style.setProperty("--pct", `${volState.brightness}%`);
     const b = document.querySelector<HTMLElement>("#ctx-br-b");
     if (b) b.textContent = `${volState.brightness}%`;
+    brMonitors = brMonitors.map((m) => ({ ...m, brightness: volState.brightness }));
     window.clearTimeout(brDebounce);
     brDebounce = window.setTimeout(() => void setBrightness(volState.brightness), 60);
+  } else if (inp.dataset.brMon) {
+    const monId = inp.dataset.brMon;
+    const val = Number(inp.value);
+    inp.style.setProperty("--pct", `${val}%`);
+    const lbl = ctx.querySelector<HTMLElement>(`[data-br-val="${CSS.escape(monId)}"]`);
+    if (lbl) lbl.textContent = `${val}%`;
+    brMonitors = brMonitors.map((m) => (m.id === monId ? { ...m, brightness: val } : m));
+    const prevT = monBrDebounces.get(monId);
+    if (prevT) window.clearTimeout(prevT);
+    monBrDebounces.set(
+      monId,
+      window.setTimeout(() => void setMonitorBrightness(monId, val), 60)
+    );
   }
 });
 
@@ -978,6 +1093,133 @@ ctx.addEventListener("click", (e) => {
       }
       return;
     }
+  }
+
+  if (target.closest("[data-qs-wifi-list]")) {
+    qsSubView = "wifi";
+    wifiLoading = true;
+    wifiStatusMsg = "";
+    wifiPromptSsid = null;
+    renderQuickSettingsPopup();
+    void listWifiNetworks().then((list) => {
+      wifiLoading = false;
+      wifiNetworks = list || [];
+      if (popupMode === "quick" && qsSubView === "wifi") renderQuickSettingsPopup();
+    });
+    return;
+  }
+
+  if (target.closest("[data-qs-br-list]")) {
+    qsSubView = "brightness";
+    renderQuickSettingsPopup();
+    void listBrightnessMonitors().then((list) => {
+      if (list) brMonitors = list;
+      if (popupMode === "quick" && qsSubView === "brightness") renderQuickSettingsPopup();
+    });
+    return;
+  }
+
+  if (target.closest("[data-qs-back]")) {
+    qsSubView = "main";
+    wifiPromptSsid = null;
+    wifiStatusMsg = "";
+    renderQuickSettingsPopup();
+    return;
+  }
+
+  if (target.closest("[data-wifi-scan]")) {
+    wifiLoading = true;
+    wifiStatusMsg = "";
+    renderQuickSettingsPopup();
+    void listWifiNetworks().then((list) => {
+      wifiLoading = false;
+      wifiNetworks = list || [];
+      if (popupMode === "quick" && qsSubView === "wifi") renderQuickSettingsPopup();
+    });
+    return;
+  }
+
+  if (target.closest("[data-wifi-win]")) {
+    void openWifiSettings();
+    closeMenu();
+    return;
+  }
+
+  const wifiPwGo = target.closest<HTMLElement>("[data-wifi-pwgo]");
+  if (wifiPwGo?.dataset.wifiPwgo) {
+    const ssid = wifiPwGo.dataset.wifiPwgo;
+    const pw = document.querySelector<HTMLInputElement>("#p2-wifi-pwinp")?.value || "";
+    if (!pw.trim()) {
+      wifiStatusMsg = "Vui lòng nhập mật khẩu Wi-Fi";
+      renderQuickSettingsPopup();
+      return;
+    }
+    wifiStatusMsg = `⏳ Đang kết nối ${ssid}…`;
+    wifiPromptSsid = null;
+    renderQuickSettingsPopup();
+    void connectWifiNetwork(ssid, pw)
+      .then(() => {
+        wifiStatusMsg = `✅ Đã kết nối ${ssid}`;
+        return listWifiNetworks();
+      })
+      .then((list) => {
+        if (list) wifiNetworks = list;
+        if (popupMode === "quick" && qsSubView === "wifi") renderQuickSettingsPopup();
+      })
+      .catch((err) => {
+        wifiStatusMsg = `❌ ${String(err || "Kết nối thất bại")}`;
+        if (popupMode === "quick" && qsSubView === "wifi") renderQuickSettingsPopup();
+      });
+    return;
+  }
+
+  const wifiRow = target.closest<HTMLElement>("[data-wifi-ssid]");
+  if (wifiRow?.dataset.wifiSsid) {
+    const ssid = wifiRow.dataset.wifiSsid;
+    const isConn = wifiRow.dataset.wifiConn === "1";
+    const isSaved = wifiRow.dataset.wifiSaved === "1";
+    const isSec = wifiRow.dataset.wifiSec === "1";
+    if (isConn) {
+      wifiStatusMsg = `⏳ Đang ngắt kết nối ${ssid}…`;
+      renderQuickSettingsPopup();
+      void disconnectWifi()
+        .then(() => listWifiNetworks())
+        .then((list) => {
+          wifiStatusMsg = "Đã ngắt kết nối Wi-Fi";
+          if (list) wifiNetworks = list;
+          if (popupMode === "quick" && qsSubView === "wifi") renderQuickSettingsPopup();
+        });
+      return;
+    }
+    if (!isSaved && isSec) {
+      wifiPromptSsid = wifiPromptSsid === ssid ? null : ssid;
+      wifiStatusMsg = "";
+      renderQuickSettingsPopup();
+      window.setTimeout(() => {
+        const inp = document.querySelector<HTMLInputElement>("#p2-wifi-pwinp");
+        if (inp) {
+          if (document.hasFocus()) inp.focus();
+          else void focusWindowInput("contextmenu").then(() => inp.focus());
+        }
+      }, 40);
+      return;
+    }
+    wifiStatusMsg = `⏳ Đang kết nối ${ssid}…`;
+    renderQuickSettingsPopup();
+    void connectWifiNetwork(ssid)
+      .then(() => {
+        wifiStatusMsg = `✅ Đã kết nối ${ssid}`;
+        return listWifiNetworks();
+      })
+      .then((list) => {
+        if (list) wifiNetworks = list;
+        if (popupMode === "quick" && qsSubView === "wifi") renderQuickSettingsPopup();
+      })
+      .catch((err) => {
+        wifiStatusMsg = `❌ ${String(err || "Kết nối thất bại")}`;
+        if (popupMode === "quick" && qsSubView === "wifi") renderQuickSettingsPopup();
+      });
+    return;
   }
 
   if (target.closest("[data-vol-mute]") && volMode) {
@@ -1517,7 +1759,16 @@ void safeListen<{
   if (q.toggles) {
     quickToggles = q.toggles;
   }
+  qsSubView = "main";
+  wifiPromptSsid = null;
+  wifiStatusMsg = "";
   renderQuickSettingsPopup();
+  void listBrightnessMonitors().then((list) => {
+    if (list && list.length) {
+      brMonitors = list;
+      if (popupMode === "quick" && qsSubView === "main") renderQuickSettingsPopup();
+    }
+  });
 });
 
 void safeListen<WeatherForecastPayload>("ctxmenu:weather", (w) => {
