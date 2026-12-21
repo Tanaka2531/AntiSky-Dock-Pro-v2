@@ -194,6 +194,7 @@ pub fn toggle_launcher_window(app: AppHandle, open: Option<bool>) -> Result<(), 
         });
         let _ = win.show();
         bring_popup_above_dock(&app, &win, true);
+        let _ = win.eval("window.focus();const el=document.getElementById('ln-q');if(el){el.focus();}");
         let _ = app.emit("launcher:opened", ());
         // Wait for Alt key release (when triggered via Alt+Space) then perform one clean focus pass,
         // AND watch VK_ESCAPE while launcher is visible so Esc ALWAYS closes it 100% reliably
@@ -212,23 +213,23 @@ pub fn toggle_launcher_window(app: AppHandle, open: Option<bool>) -> Result<(), 
                 }
             }
             // Let Chromium finish processing WM_SYSKEYUP(VK_MENU) before focusing the input
-            std::thread::sleep(std::time::Duration::from_millis(50));
+            std::thread::sleep(std::time::Duration::from_millis(45));
             let app_ui = app_delayed.clone();
             let _ = app_delayed.run_on_main_thread(move || {
                 if let Some(w) = app_ui.get_webview_window("launcher") {
                     if w.is_visible().unwrap_or(false) {
                         bring_popup_above_dock(&app_ui, &w, true);
                         let _ = app_ui.emit("launcher:focus", ());
-                        let _ = w.eval("const el=document.getElementById('ln-q');if(el){el.focus();}");
+                        let _ = w.eval("window.focus();const el=document.getElementById('ln-q');if(el){el.focus();}");
                     }
                 }
             });
-            std::thread::sleep(std::time::Duration::from_millis(100));
+            std::thread::sleep(std::time::Duration::from_millis(90));
             let app_ui2 = app_delayed.clone();
             let _ = app_delayed.run_on_main_thread(move || {
                 if let Some(w) = app_ui2.get_webview_window("launcher") {
                     if w.is_visible().unwrap_or(false) {
-                        let _ = w.eval("const el=document.getElementById('ln-q');if(el&&document.activeElement!==el){el.focus();}");
+                        let _ = w.eval("window.focus();const el=document.getElementById('ln-q');if(el&&document.activeElement!==el){el.focus();}");
                     }
                 }
             });
@@ -300,7 +301,7 @@ pub fn toggle_calendar_window(
     let _ = ctx.set_size(cal_size);
     win::vibrancy::apply_rounded_rgn_win10(&ctx, cal_size.width, cal_size.height, (8.0 * m.scale).round() as i32);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, cal_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, PopupAlign::Right)
+        compute_anchored_popup_pos(&app, cal_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, PopupAlign::Center)
     {
         let _ = ctx.set_position(target_pos);
     }
@@ -574,7 +575,7 @@ pub fn show_app_context_popup(
 
     let _ = ctx.set_size(size);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Right)
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Center)
     {
         let _ = ctx.set_position(target_pos);
     }
@@ -634,7 +635,7 @@ pub fn show_folder_popup(
 
     let _ = ctx.set_size(size);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Right)
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Center)
     {
         let _ = ctx.set_position(target_pos);
     }
@@ -672,7 +673,7 @@ pub fn show_volume_popup(
     let _ = ctx.set_size(size);
     win::vibrancy::apply_rounded_rgn_win10(&ctx, size.width, size.height, (8.0 * m.scale).round() as i32);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Right)
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Center)
     {
         let _ = ctx.set_position(target_pos);
     }
@@ -714,7 +715,7 @@ pub fn show_systray_popup(
 
     let _ = ctx.set_size(size);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Right)
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Center)
     {
         let _ = ctx.set_position(target_pos);
     }
@@ -767,7 +768,7 @@ pub fn show_start_menu_popup(
 
     let _ = ctx.set_size(size);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Left)
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Center)
     {
         let _ = ctx.set_position(target_pos);
     }
@@ -806,7 +807,7 @@ pub fn show_quick_settings_popup(
     let _ = ctx.set_size(size);
     win::vibrancy::apply_rounded_rgn_win10(&ctx, size.width, size.height, (8.0 * m.scale).round() as i32);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Right)
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Center)
     {
         let _ = ctx.set_position(target_pos);
     }
@@ -909,7 +910,7 @@ pub fn show_weather_popup(
     let _ = ctx.set_size(size);
     win::vibrancy::apply_rounded_rgn_win10(&ctx, size.width, size.height, (8.0 * m.scale).round() as i32);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Left)
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Center)
     {
         let _ = ctx.set_position(target_pos);
     }
@@ -942,7 +943,7 @@ pub fn show_media_popup(
     let _ = ctx.set_size(size);
     win::vibrancy::apply_rounded_rgn_win10(&ctx, size.width, size.height, (8.0 * m.scale).round() as i32);
     if let Some(target_pos) =
-        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Left)
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Center)
     {
         let _ = ctx.set_position(target_pos);
     }

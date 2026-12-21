@@ -111,6 +111,7 @@ export class Pro2Bar {
   private previewHovered = false;
   private previewHwnd: number | null = null;
   private openPopupKey: string | null = null;
+  private lastClosedPopup: { key: string; at: number } | null = null;
   private dragReorder: {
     pointerId: number;
     fromIdx: number;
@@ -151,16 +152,19 @@ export class Pro2Bar {
       }
     });
     void safeListen<{ label: string; open: boolean }>("popup:visibility", ({ label, open }) => {
-      if (!open) {
-        if (label === "calendar" && this.openPopupKey === "cal") this.openPopupKey = null;
-        else if (label === "contextmenu" && this.openPopupKey && this.openPopupKey !== "cal") {
+      if (!open && this.openPopupKey) {
+        if (
+          (label === "calendar" && this.openPopupKey === "cal") ||
+          (label === "contextmenu" && this.openPopupKey !== "cal")
+        ) {
+          this.lastClosedPopup = { key: this.openPopupKey, at: Date.now() };
           this.openPopupKey = null;
         }
       }
     });
     void safeListen("dock:toggle-video-card", () => {
       const r = this.leftPill.getBoundingClientRect();
-      const ax = Math.round(r.left);
+      const ax = Math.round(r.left + r.width / 2);
       const ay = Math.round(r.top);
       void broadcastSettings(this.store.settings);
       const payload = {
@@ -638,8 +642,21 @@ export class Pro2Bar {
 
   private closeActivePopup(): void {
     if (!this.openPopupKey) return;
+    this.lastClosedPopup = { key: this.openPopupKey, at: Date.now() };
     this.openPopupKey = null;
     void safeInvoke("hide_window", { label: "contextmenu" });
+  }
+
+  private shouldToggleClose(key: string): boolean {
+    if (this.openPopupKey === key) {
+      this.closeActivePopup();
+      return true;
+    }
+    if (this.lastClosedPopup?.key === key && Date.now() - this.lastClosedPopup.at < 380) {
+      this.lastClosedPopup = null;
+      return true;
+    }
+    return false;
   }
 
   private scheduleHidePreview(delayMs = 340): void {
@@ -737,10 +754,14 @@ export class Pro2Bar {
         return;
       }
       if (target.dataset.folderId) {
+        const fKey = `folder:${target.dataset.folderId}`;
+        if (this.shouldToggleClose(fKey)) return;
+        if (this.openPopupKey) this.closeActivePopup();
         const folder = (this.store.settings.appFolders || []).find(
           (f) => f.id === target.dataset.folderId
         );
         if (folder) {
+          this.openPopupKey = fKey;
           const enriched = {
             ...folder,
             mode: "view",
@@ -760,7 +781,7 @@ export class Pro2Bar {
           void showFolderPopupWindow(
             enriched,
             Math.round(r.left + r.width / 2),
-            Math.round(r.top),
+            this.getAnchorTop(this.centerPill),
             this.store.settings.pos
           );
         }
@@ -786,7 +807,7 @@ export class Pro2Bar {
           targetHwnd = wins[0].hwnd;
         }
       }
-      void activateApp(targetHwnd, app.path, true);
+      void activateApp(targetHwnd, app.path, wins.length > 1);
       this.onAppActivated();
     });
 
@@ -838,7 +859,9 @@ export class Pro2Bar {
 
     // Drag-to-reorder app icons directly on Center Pill
     this.centerPill.addEventListener("pointerdown", (e) => {
-      if (this.openPopupKey) this.closeActivePopup();
+      if (this.openPopupKey && !(e.target as HTMLElement | null)?.closest("[data-folder-id]")) {
+        this.closeActivePopup();
+      }
       if (e.button !== 0) return;
       const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-app-idx]");
       if (!btn || btn.dataset.appIdx === undefined) return;
@@ -900,20 +923,15 @@ export class Pro2Bar {
         return;
       }
       const key = btn.dataset.p2 || "";
-      if (this.openPopupKey === key) {
-        this.closeActivePopup();
-        return;
-      }
+      if (this.shouldToggleClose(key)) return;
       if (this.openPopupKey) this.closeActivePopup();
-      const dockLeftEdge = Math.round(
-        (this.root.classList.contains("pro2-unified") ? this.root : this.leftPill).getBoundingClientRect().left
-      );
+      const br = btn.getBoundingClientRect();
+      const ax = Math.round(br.left + br.width / 2);
       const ay = this.getAnchorTop(this.leftPill);
       void broadcastSettings(this.store.settings);
       if (key === "weather") {
         this.openPopupKey = "weather";
-        // Align Weather card flush with the left border of its parent Dock pill
-        void showWeatherPopupWindow(this.weather, dockLeftEdge, ay, this.store.settings.pos);
+        void showWeatherPopupWindow(this.weather, ax, ay, this.store.settings.pos);
       } else if (key === "video") {
         void safeInvoke("toggle_video_player", { open: null, payload: null });
       } else if (key === "media" && this.media) {
@@ -922,8 +940,7 @@ export class Pro2Bar {
         const mediaPayload = resolved.src
           ? { ...this.media, coverDataUrl: resolved.src }
           : this.media;
-        // Align Media card flush with the left border of its parent Dock pill
-        void showMediaPopupWindow(mediaPayload, dockLeftEdge, ay, this.store.settings.pos);
+        void showMediaPopupWindow(mediaPayload, ax, ay, this.store.settings.pos);
       }
     });
 
@@ -942,17 +959,13 @@ export class Pro2Bar {
         return;
       }
       const key = btn.dataset.p2 || "";
-      if (["tray", "vol", "cal", "qs"].includes(key) && this.openPopupKey === key) {
-        this.closeActivePopup();
+      if (["tray", "vol", "cal", "qs"].includes(key) && this.shouldToggleClose(key)) {
         return;
       }
       if (this.openPopupKey) this.closeActivePopup();
       const r = btn.getBoundingClientRect();
       const ax = Math.round(r.left + r.width / 2);
       const ay = this.getAnchorTop(this.rightPill);
-      const dockRightEdge = Math.round(
-        (this.root.classList.contains("pro2-unified") ? this.root : this.rightPill).getBoundingClientRect().right
-      );
       const pos = this.store.settings.pos;
       void broadcastSettings(this.store.settings);
 
@@ -978,7 +991,7 @@ export class Pro2Bar {
         case "cal": {
           this.openPopupKey = "cal";
           void safeEmit("calendar:state", this.store.calendar);
-          void toggleCalendarWindow(dockRightEdge, pos, true, ay);
+          void toggleCalendarWindow(ax, pos, true, ay);
           break;
         }
         case "qs":
@@ -993,7 +1006,7 @@ export class Pro2Bar {
               ecoMode: Boolean(this.store.settings.ecoMode),
               dynamicIsland: Boolean(this.store.settings.dynamicIsland),
             },
-            dockRightEdge,
+            ax,
             ay,
             pos
           );

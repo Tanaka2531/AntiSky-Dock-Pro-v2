@@ -204,65 +204,87 @@ pub fn enforce_z_order(app: &AppHandle) {
 #[cfg(not(target_os = "windows"))]
 pub fn enforce_z_order(_app: &AppHandle) {}
 
-/// Transfers Win32 keyboard focus directly into WebView2's `ICoreWebView2Controller`
-/// and deepest `Chrome_RenderWidgetHostHWND` child (NOT the outer `TaoWindowClass` wrapper!).
+/// Transfers Win32 keyboard focus synchronously into WebView2's `ICoreWebView2Controller`
+/// and deepest `Chrome_RenderWidgetHostHWND` child (attaching to Chrome's thread if needed).
+#[cfg(target_os = "windows")]
+pub fn focus_webview_controller_now(w: &WebviewWindow) {
+    use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{SetActiveWindow, SetFocus};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumChildWindows, GetClassNameW, GetWindowThreadProcessId,
+    };
+
+    if let Ok(raw) = w.hwnd() {
+        unsafe {
+            let _ = SetActiveWindow(HWND(raw.0));
+        }
+    }
+
+    // 1) Ask WebView2 COM controller directly to take programmatic focus (`COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC = 0`)
+    let _ = w.with_webview(|wv| unsafe {
+        let ctrl = wv.controller();
+        let _ = ctrl.MoveFocus(std::mem::transmute(0i32));
+    });
+
+    // 2) Ensure Win32 HWND focus sits on Chrome's inner widget window rather than outer TaoWindowClass
+    if let Ok(raw) = w.hwnd() {
+        let top = HWND(raw.0);
+        struct FindChrome {
+            best: HWND,
+        }
+        unsafe extern "system" fn enum_child(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            let st = &mut *(lparam.0 as *mut FindChrome);
+            let mut buf = [0u16; 96];
+            let len = GetClassNameW(hwnd, &mut buf);
+            if len > 0 {
+                let cls = String::from_utf16_lossy(&buf[..len as usize]);
+                if cls == "Chrome_RenderWidgetHostHWND" {
+                    st.best = hwnd;
+                    return BOOL(0);
+                }
+                if cls.starts_with("Chrome_WidgetWin_") && st.best.0.is_null() {
+                    st.best = hwnd;
+                }
+            }
+            BOOL(1)
+        }
+        let mut finder = FindChrome {
+            best: HWND(std::ptr::null_mut()),
+        };
+        unsafe {
+            let _ = EnumChildWindows(
+                top,
+                Some(enum_child),
+                LPARAM(&mut finder as *mut FindChrome as isize),
+            );
+            if !finder.best.0.is_null() {
+                let cur_tid = GetCurrentThreadId();
+                let chrome_tid = GetWindowThreadProcessId(finder.best, None);
+                let attached = chrome_tid != 0 && chrome_tid != cur_tid
+                    && AttachThreadInput(cur_tid, chrome_tid, true).as_bool();
+                let _ = SetFocus(finder.best);
+                if attached {
+                    let _ = AttachThreadInput(cur_tid, chrome_tid, false);
+                }
+            }
+        }
+    }
+}
+
 #[cfg(target_os = "windows")]
 pub fn focus_webview_controller(app: &AppHandle, win: &WebviewWindow) {
     let label = win.label().to_string();
     let app_ui = app.clone();
     let _ = app.run_on_main_thread(move || {
-        use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
-        use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
-        use windows::Win32::UI::WindowsAndMessaging::{EnumChildWindows, GetClassNameW};
-
-        let Some(w) = app_ui.get_webview_window(&label) else {
-            return;
-        };
-
-        // 1) Ask WebView2 COM controller directly to take programmatic focus (`COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC = 0`)
-        let _ = w.with_webview(|wv| unsafe {
-            let ctrl = wv.controller();
-            let _ = ctrl.MoveFocus(std::mem::transmute(0i32));
-        });
-
-        // 2) Ensure Win32 HWND focus sits on Chrome's inner widget window rather than outer TaoWindowClass
-        if let Ok(raw) = w.hwnd() {
-            let top = HWND(raw.0);
-            struct FindChrome {
-                best: HWND,
-            }
-            unsafe extern "system" fn enum_child(hwnd: HWND, lparam: LPARAM) -> BOOL {
-                let st = &mut *(lparam.0 as *mut FindChrome);
-                let mut buf = [0u16; 96];
-                let len = GetClassNameW(hwnd, &mut buf);
-                if len > 0 {
-                    let cls = String::from_utf16_lossy(&buf[..len as usize]);
-                    if cls == "Chrome_RenderWidgetHostHWND" {
-                        st.best = hwnd;
-                        return BOOL(0);
-                    }
-                    if cls.starts_with("Chrome_WidgetWin_") && st.best.0.is_null() {
-                        st.best = hwnd;
-                    }
-                }
-                BOOL(1)
-            }
-            let mut finder = FindChrome {
-                best: HWND(std::ptr::null_mut()),
-            };
-            unsafe {
-                let _ = EnumChildWindows(
-                    top,
-                    Some(enum_child),
-                    LPARAM(&mut finder as *mut FindChrome as isize),
-                );
-                if !finder.best.0.is_null() {
-                    let _ = SetFocus(finder.best);
-                }
-            }
+        if let Some(w) = app_ui.get_webview_window(&label) {
+            focus_webview_controller_now(&w);
         }
     });
 }
+
+#[cfg(not(target_os = "windows"))]
+pub fn focus_webview_controller_now(_w: &WebviewWindow) {}
 
 #[cfg(not(target_os = "windows"))]
 pub fn focus_webview_controller(_app: &AppHandle, _win: &WebviewWindow) {}
@@ -366,25 +388,44 @@ pub fn bring_popup_above_dock(app: &AppHandle, win: &WebviewWindow, focus: bool)
 
                     let _ = ShowWindow(hwnd, SW_SHOW);
                     let _ = BringWindowToTop(hwnd);
+                    let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetActiveWindow(hwnd);
                     if !SetForegroundWindow(hwnd).as_bool() {
                         use windows::Win32::UI::Input::KeyboardAndMouse::{
-                            SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
-                            KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, VK_MENU,
+                            GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
+                            KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, VK_MENU,
                         };
-                        let dummy = [INPUT {
-                            r#type: INPUT_KEYBOARD,
-                            Anonymous: INPUT_0 {
-                                ki: KEYBDINPUT {
-                                    wVk: VK_MENU,
-                                    wScan: 0,
-                                    dwFlags: KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP,
-                                    time: 0,
-                                    dwExtraInfo: 0,
+                        let alt_held = (GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0;
+                        if !alt_held {
+                            let dummy = [
+                                INPUT {
+                                    r#type: INPUT_KEYBOARD,
+                                    Anonymous: INPUT_0 {
+                                        ki: KEYBDINPUT {
+                                            wVk: VK_MENU,
+                                            wScan: 0,
+                                            dwFlags: KEYBD_EVENT_FLAGS(0),
+                                            time: 0,
+                                            dwExtraInfo: 0,
+                                        },
+                                    },
                                 },
-                            },
-                        }];
-                        let _ = SendInput(&dummy, std::mem::size_of::<INPUT>() as i32);
+                                INPUT {
+                                    r#type: INPUT_KEYBOARD,
+                                    Anonymous: INPUT_0 {
+                                        ki: KEYBDINPUT {
+                                            wVk: VK_MENU,
+                                            wScan: 0,
+                                            dwFlags: KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP,
+                                            time: 0,
+                                            dwExtraInfo: 0,
+                                        },
+                                    },
+                                },
+                            ];
+                            let _ = SendInput(&dummy, std::mem::size_of::<INPUT>() as i32);
+                        }
                         let _ = BringWindowToTop(hwnd);
+                        let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetActiveWindow(hwnd);
                         let _ = SetForegroundWindow(hwnd);
                     }
 
@@ -414,9 +455,9 @@ pub fn bring_popup_above_dock(app: &AppHandle, win: &WebviewWindow, focus: bool)
 
     // CRITICAL: Never call `win.set_focus()` here — in Tauri v2, `WebviewWindow::set_focus()` calls
     // `tao::Window::set_focus()` which sets Win32 focus on the OUTER `TaoWindowClass` HWND, stealing
-    // keyboard focus AWAY from `Chrome_RenderWidgetHostHWND`! Always use `focus_webview_controller` instead.
+    // keyboard focus AWAY from `Chrome_RenderWidgetHostHWND`! Always use `focus_webview_controller_now` instead.
     if focus {
-        focus_webview_controller(app, win);
+        focus_webview_controller_now(win);
     }
 }
 
@@ -1000,6 +1041,8 @@ pub fn clamp_popup_size(m: MonitorMetrics, logical_w: f64, logical_h: f64) -> Ph
 }
 
 /// Computes smart popup position anchored to an element inside Dock for any of the 4 edges.
+/// Centers on the parent element when space allows, and clamps to the visible Dock/Taskbar span
+/// FIRST before falling back to the monitor edge.
 pub fn compute_anchored_popup_pos(
     app: &AppHandle,
     popup_size: PhysicalSize<u32>,
@@ -1069,15 +1112,39 @@ pub fn compute_anchored_popup_pos(
         }
     };
 
-    let min_x = m.x + pad;
-    let max_x = (m.x + m.w - pw - pad).max(min_x);
-    let min_y = m.y + pad;
-    let max_y = (m.y + m.h - ph - pad).max(min_y);
+    let mon_min_x = m.x + pad;
+    let mon_max_x = (m.x + m.w - pw - pad).max(mon_min_x);
+    let mon_min_y = m.y + pad;
+    let mon_max_y = (m.y + m.h - ph - pad).max(mon_min_y);
 
-    Some(PhysicalPosition::new(
-        raw_x.clamp(min_x, max_x),
-        raw_y.clamp(min_y, max_y),
-    ))
+    let (final_x, final_y) = if edge == "left" || edge == "right" {
+        let bar_min_y = dock_pos.y.max(mon_min_y);
+        let bar_max_y = (dock_pos.y + dock_size.height as i32 - ph).min(mon_max_y);
+        let y = if bar_max_y >= bar_min_y {
+            raw_y.clamp(bar_min_y, bar_max_y)
+        } else {
+            raw_y.clamp(mon_min_y, mon_max_y)
+        };
+        (raw_x.clamp(mon_min_x, mon_max_x), y)
+    } else {
+        let (bar_left, bar_right) = match crate::core::state::get_bar_span_x() {
+            Some((lx, rx)) => (
+                dock_pos.x + (lx as f64 * m.scale).floor() as i32,
+                dock_pos.x + (rx as f64 * m.scale).ceil() as i32,
+            ),
+            None => (dock_pos.x, dock_pos.x + dock_size.width as i32),
+        };
+        let bar_min_x = bar_left.max(mon_min_x);
+        let bar_max_x = (bar_right - pw).min(mon_max_x);
+        let x = if bar_max_x >= bar_min_x {
+            raw_x.clamp(bar_min_x, bar_max_x)
+        } else {
+            raw_x.clamp(mon_min_x, mon_max_x)
+        };
+        (x, raw_y.clamp(mon_min_y, mon_max_y))
+    };
+
+    Some(PhysicalPosition::new(final_x, final_y))
 }
 
 /// Positions, sizes, and toggles the top-center Dynamic Island window.

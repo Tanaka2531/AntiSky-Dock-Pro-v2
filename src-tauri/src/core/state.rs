@@ -1,5 +1,5 @@
 use crate::win::windows_tracker::InstalledAppEntry;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 pub fn lock_safe<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -42,11 +42,13 @@ pub static PINNED_BAR_ON: AtomicBool = AtomicBool::new(false);
 pub static DYNAMIC_ISLAND_ON: AtomicBool = AtomicBool::new(false);
 pub static DESKTOP_WIDGET_ON: AtomicBool = AtomicBool::new(false);
 pub static ACTIVE_MONITOR_IDX: AtomicUsize = AtomicUsize::new(0);
+pub static LAST_EXTERNAL_FG_HWND: AtomicIsize = AtomicIsize::new(0);
 
 pub static CURRENT_EDGE: Mutex<String> = Mutex::new(String::new());
 pub static LAST_REPLACE_CFG: Mutex<Option<ReplaceTaskbarConfig>> = Mutex::new(None);
 pub static LAST_DOCK_GEO: Mutex<(i32, i32, u32, u32)> = Mutex::new((0, 0, 0, 0));
 pub static LAST_FULL_DOCK_GEO: Mutex<(i32, i32, u32, u32)> = Mutex::new((0, 0, 0, 0));
+pub static LAST_BAR_SPAN_X: Mutex<Option<(i32, i32)>> = Mutex::new(None);
 pub static INSTALLED_CACHE: Mutex<Option<Vec<InstalledAppEntry>>> = Mutex::new(None);
 
 pub fn get_current_edge() -> String {
@@ -101,6 +103,22 @@ pub fn get_replace_cfg() -> ReplaceTaskbarConfig {
 
 pub fn set_replace_cfg(cfg: ReplaceTaskbarConfig) {
     *lock_safe(&LAST_REPLACE_CFG) = Some(cfg);
+}
+
+pub fn get_bar_span_x() -> Option<(i32, i32)> {
+    *lock_safe(&LAST_BAR_SPAN_X)
+}
+
+pub fn set_bar_span_x(span: Option<(i32, i32)>) {
+    *lock_safe(&LAST_BAR_SPAN_X) = span;
+}
+
+pub fn get_last_external_fg_hwnd() -> isize {
+    LAST_EXTERNAL_FG_HWND.load(Ordering::SeqCst)
+}
+
+pub fn set_last_external_fg_hwnd(hwnd: isize) {
+    LAST_EXTERNAL_FG_HWND.store(hwnd, Ordering::SeqCst);
 }
 
 pub fn spawn_watchdog_once() {

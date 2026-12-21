@@ -234,7 +234,9 @@ fn get_external_foreground_hwnd() -> Option<isize> {
         if pid == 0 || pid == std::process::id() {
             return None;
         }
-        Some(fg.0 as isize)
+        let hwnd_raw = fg.0 as isize;
+        crate::core::state::set_last_external_fg_hwnd(hwnd_raw);
+        Some(hwnd_raw)
     }
 }
 

@@ -171,10 +171,10 @@
   1. `pro2-bar.ts` từng cộng bù pixel cứng (`dockLeftEdge + 169`, `dockLeftEdge + 178`, `dockRightEdge - 16`) để căn popup Thời tiết/Media/Lịch, dễ lệch khi đổi kích thước popup hoặc trên màn hình nhỏ.
   2. Các lệnh `show_*_popup`, `toggle_calendar_window`, `toggle_launcher_window` nhân thẳng kích thước logic với `m.scale` mà không kẹp theo kích thước màn hình (`m.w`, `m.h`), có thể tràn màn hình 1280×720 / 1366×768 hoặc DPI 150%+.
 - **Đã sửa:**
-  - `src-tauri/src/core/window_manager.rs`: thêm `PopupAlign::{Left, Center, Right}` và `clamp_popup_size(m, logical_w, logical_h)` kẹp kích thước tối đa theo `m.w - 16*scale` và `m.h - 80*scale`; cập nhật `compute_anchored_popup_pos` căn theo `PopupAlign` (mép trái/giữa/mép phải phần tử cha) rồi clamp an toàn trong màn hình.
-  - `src-tauri/src/commands/windows.rs`: chuyển toàn bộ popup sang `clamp_popup_size` và `PopupAlign` (`Left` cho Weather/Media/StartMenu, `Right` cho Calendar & Quick Settings neo vào `dockRightEdge`, `Center` cho Preview/Volume/Systray/Folder/Context).
-  - `src/components/pro2-bar.ts`: bỏ toàn bộ offset pixel cứng, truyền trực tiếp tọa độ phần tử cha (`dockLeftEdge`, `r.right`, `r.left`).
-- **Bất biến cần giữ:** Không cộng/trừ nửa chiều rộng popup bằng số pixel cứng ở frontend; mọi kích thước popup mới phải đi qua `clamp_popup_size`.
+  - `src-tauri/src/core/state.rs` & `src-tauri/src/commands/dock.rs`: lưu dải hiển thị thực tế của thanh Dock (`LAST_BAR_SPAN_X`) từ `set_dock_hit_regions`.
+  - `src-tauri/src/core/window_manager.rs`: thêm `PopupAlign::{Left, Center, Right}` và `clamp_popup_size(m, logical_w, logical_h)` kẹp kích thước tối đa theo `m.w - 16*scale` và `m.h - 80*scale`; `compute_anchored_popup_pos` căn **giữa phần tử cha** (`PopupAlign::Center`) và ưu tiên kẹp trong **rìa thanh Dock/Taskbar (`LAST_BAR_SPAN_X`) trước**, sau đó mới kẹp tới rìa màn hình (`m.x + pad .. m.x + m.w - pw - pad`).
+  - `src-tauri/src/commands/windows.rs` & `src/components/pro2-bar.ts`: chuyển toàn bộ popup (Weather, Media, Calendar, Quick Settings, Systray, Volume, Folder/Ghim app, Context, Preview, Start Menu) sang `PopupAlign::Center` với tọa độ tâm nút cha `r.left + r.width / 2` — đủ chỗ thì nằm giữa nút cha, sát rìa Taskbar thì tự bám sát mép trái/phải của Taskbar.
+- **Bất biến cần giữ:** Không cộng/trừ bù pixel cứng ở frontend; mọi popup phải truyền tâm phần tử cha và qua `compute_anchored_popup_pos` + `clamp_popup_size`.
 
 ---
 
@@ -194,4 +194,28 @@
   - `src/core/store.ts` (`hydrate`): tự động migrate `autoHideMode === "line"` về `"off"`.
   - `src-tauri/src/core/window_manager.rs` (`set_dock_off`): nếu `off == true` mà không có cửa sổ `"restore"`, ghi log và bỏ qua thay vì ẩn `dock`.
 - **Bất biến cần giữ:** Không bao giờ cho phép `set_dock_off(true)` ẩn `dock` khi không tồn tại cửa sổ `"restore"`.
+
+---
+
+## 18. Bấm lần 2 vào app đang mở để thu nhỏ (`SW_MINIMIZE`) & toggle đóng popup khi bấm lại
+- **Nguyên nhân:**
+  1. Khi bấm vào icon app trên Dock, cửa sổ `dock` tạm nhận focus hoặc `pro2-bar.ts` truyền `forceFocus = true` nên `activate_or_launch_app` luôn gọi `ShowWindow(SW_SHOW)` thay vì `SW_MINIMIZE`.
+  2. Khi popup (`contextmenu` / `calendar` / `folder`) đang mở và người dùng bấm lại chính nút mở đó trên Dock, `outside-click` watcher (40ms) hoặc `blur` đóng popup ngay trước khi sự kiện `click` tới `pro2-bar.ts`, khiến `openPopupKey` vừa bị reset về `null` và click lại mở popup thêm lần nữa (repeat).
+- **Đã sửa:**
+  - `src-tauri/src/core/state.rs`, `src-tauri/src/workers/mod.rs`, `src-tauri/src/win/windows_tracker.rs`: lưu `LAST_EXTERNAL_FG_HWND`; khi `activate_or_launch_app` nhận `!force_focus` và cửa sổ đích đang active (hoặc là cửa sổ ngoài gần nhất trước khi bấm Dock), gọi `ShowWindow(hwnd, SW_MINIMIZE)`. `src/components/pro2-bar.ts` truyền `wins.length > 1` cho `forceFocus`.
+  - `src/components/pro2-bar.ts`: thêm `lastClosedPopup` + `shouldToggleClose(key)` (cửa sổ 380ms chống mở lại ngay sau khi `outside-click`/`blur` vừa đóng) và áp dụng cho toàn bộ popup (Weather, Media, Folder/Ghim app, Systray, Volume, Calendar, Quick Settings).
+- **Bất biến cần giữ:** Mọi nút mở popup trên `Pro2Bar` phải đi qua `shouldToggleClose(key)` và gán `this.openPopupKey` khi mở.
+
+---
+
+## 19. Khắc phục triệt để focus `Alt + Space` vào ô tìm kiếm `#ln-q`
+- **Nguyên nhân:**
+  1. `SetFocus(Chrome_RenderWidgetHostHWND)` trước đó gọi thẳng từ main thread nhưng `Chrome_RenderWidgetHostHWND` của WebView2 có thể chạy trên thread khác, nên `SetFocus` cross-thread bị Windows bỏ qua nếu chưa `AttachThreadInput`.
+  2. `focus_webview_controller` trước đó bọc lại trong `app.run_on_main_thread` nên bị trễ 1 tick sau `SetForegroundWindow`, đồng thời không chặn `WM_SYSCOMMAND(SC_KEYMENU)` khi nhả phím `Alt`.
+  3. `SendInput` fallback chỉ gửi mỗi `KEYEVENTF_KEYUP` khi `SetForegroundWindow` thất bại.
+- **Đã sửa:**
+  - `src-tauri/src/win/vibrancy.rs` (`install_frameless_subclass`): chặn `WM_SYSCOMMAND` khi `(wparam & 0xFFF0) == SC_KEYMENU` (`0xF100`) để nhả `Alt` không cướp focus.
+  - `src-tauri/src/core/window_manager.rs`: tách `focus_webview_controller_now` gọi đồng bộ `SetActiveWindow` + `MoveFocus(0)` + `AttachThreadInput` tới thread của `Chrome_RenderWidgetHostHWND` + `SetFocus`; `SendInput` fallback gửi đủ cặp `VK_MENU` down/up khi `Alt` không còn giữ.
+  - `src-tauri/src/commands/windows.rs` (`toggle_launcher_window`): gọi `win.eval("window.focus();...")` ngay sau `bring_popup_above_dock`, và sau khi `VK_MENU` nhả + 45ms gọi lại `bring_popup_above_dock` + `w.eval(...)`.
+- **Bất biến cần giữ:** Luôn giữ `SC_KEYMENU` filter trong `install_frameless_subclass` và `AttachThreadInput` trong `focus_webview_controller_now`.
 

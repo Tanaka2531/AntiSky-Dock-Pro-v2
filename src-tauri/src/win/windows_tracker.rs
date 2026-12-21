@@ -771,18 +771,23 @@ pub fn activate_or_launch_app(
         unsafe {
             if IsWindow(hwnd).as_bool() {
                 let fg = GetForegroundWindow();
-                if !force_focus && fg == hwnd && !IsIconic(hwnd).as_bool() {
+                let mut fg_pid: u32 = 0;
+                let fg_tid = if !fg.0.is_null() {
+                    GetWindowThreadProcessId(fg, Some(&mut fg_pid))
+                } else {
+                    0
+                };
+                let was_active = fg == hwnd
+                    || (fg_pid == std::process::id()
+                        && crate::core::state::get_last_external_fg_hwnd() == raw);
+                if !force_focus && was_active && !IsIconic(hwnd).as_bool() {
                     let _ = ShowWindow(hwnd, SW_MINIMIZE);
+                    crate::core::state::set_last_external_fg_hwnd(0);
                     return Ok(());
                 }
 
                 // Reliably bring target window to foreground on Windows 10/11
                 let cur_tid = GetCurrentThreadId();
-                let fg_tid = if !fg.0.is_null() {
-                    GetWindowThreadProcessId(fg, None)
-                } else {
-                    0
-                };
                 let target_tid = GetWindowThreadProcessId(hwnd, None);
                 let _ = AllowSetForegroundWindow(ASFW_ANY);
 
@@ -800,6 +805,7 @@ pub fn activate_or_launch_app(
                 }
                 let _ = BringWindowToTop(hwnd);
                 let _ = SetForegroundWindow(hwnd);
+                crate::core::state::set_last_external_fg_hwnd(raw);
 
                 if target_tid != 0 && target_tid != cur_tid && target_tid != fg_tid {
                     let _ = AttachThreadInput(cur_tid, target_tid, false);

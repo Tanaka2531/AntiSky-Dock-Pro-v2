@@ -68,6 +68,8 @@ fn install_frameless_subclass(hwnd: windows::Win32::Foundation::HWND) {
     const WM_NCCALCSIZE: u32 = 0x0083;
     const WM_NCPAINT: u32 = 0x0085;
     const WM_NCACTIVATE: u32 = 0x0086;
+    const WM_SYSCOMMAND: u32 = 0x0112;
+    const SC_KEYMENU: usize = 0xF100;
 
     static INSTALLED: OnceLock<Mutex<HashSet<isize>>> = OnceLock::new();
     fn registry() -> &'static Mutex<HashSet<isize>> {
@@ -86,6 +88,8 @@ fn install_frameless_subclass(hwnd: windows::Win32::Foundation::HWND) {
             WM_NCPAINT => LRESULT(0),
             WM_NCACTIVATE => LRESULT(1),
             WM_NCCALCSIZE if wparam.0 != 0 => LRESULT(0),
+            // Prevent Alt key release from activating a hidden menu bar on frameless windows
+            WM_SYSCOMMAND if (wparam.0 & 0xFFF0) == SC_KEYMENU => LRESULT(0),
             WM_NCDESTROY => {
                 if let Ok(mut set) = registry().lock() {
                     set.remove(&(hwnd.0 as isize));

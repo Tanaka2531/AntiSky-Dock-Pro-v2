@@ -160,6 +160,14 @@ pub fn set_intellihide(enabled: bool) -> Result<(), String> {
 
 #[tauri::command]
 pub fn set_dock_hit_regions(app: AppHandle, rects: Vec<win::vibrancy::HitRect>) -> Result<(), String> {
+    let span = if rects.is_empty() {
+        None
+    } else {
+        let min_x = rects.iter().map(|r| r.x).min().unwrap_or(0);
+        let max_x = rects.iter().map(|r| r.x + r.w).max().unwrap_or(0);
+        (max_x > min_x).then_some((min_x, max_x))
+    };
+    crate::core::state::set_bar_span_x(span);
     if let Some(dock) = app.get_webview_window("dock") {
         win::vibrancy::set_window_hit_regions(&dock, &rects);
     }
