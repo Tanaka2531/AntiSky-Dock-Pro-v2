@@ -355,14 +355,20 @@ export function showSystrayPopupWindow(anchorX: number, anchorY: number, pos: Do
   return safeInvoke("show_systray_popup", { anchorX, anchorY, pos });
 }
 
-export function invokeSystrayIcon(
+export async function invokeSystrayIcon(
   hwnd: number,
   uid: number,
   callbackMsg: number,
   version: number,
   button: "left" | "right" | "double"
-): Promise<void> {
-  return safeInvoke("invoke_systray_icon", { hwnd, uid, callbackMsg, version, button });
+): Promise<string | null> {
+  if (!isTauri()) return null;
+  try {
+    await invoke("invoke_systray_icon", { hwnd, uid, callbackMsg, version, button });
+    return null;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
 }
 
 export function refreshSystrayIcons(): Promise<void> {

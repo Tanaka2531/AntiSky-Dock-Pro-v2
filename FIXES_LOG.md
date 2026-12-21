@@ -296,6 +296,27 @@
   - `src/components/pro2-bar.ts`: khi `previewHwnd !== null` (preview đang mở), giảm debounce chuyển app xuống `70ms` (giữ `320ms` khi mở mới) và tăng `scheduleHidePreview` trên khe icon lên `380ms`.
 - **Bất biến cần giữ:** Luôn dùng `position_preview_atomic` cho `show_window_preview` / `show_multi_window_preview` và tránh gọi `pv.show()` lại khi preview đã hiển thị.
 
+---
+
+## 26. Khắc phục bật app sau `Win + D` & thông báo UIPI cho app Admin ở traybar
+- **Nguyên nhân:**
+  1. Sau `Win + D` (Show Desktop), Windows đưa `WorkerW`/`Progman` (`SHELLDLL_DefView`) lên trên các cửa sổ app mà không thu nhỏ một số cửa sổ, nên `activate_or_launch_app` tưởng app đang `was_active` (hoặc gọi `ShowWindow(SW_SHOW)` / `SetForegroundWindow` bị giữ nguyên thứ tự nằm *dưới* Desktop), khiến app chỉ sáng trên Dock/Taskbar mà không hiện lên giao diện.
+  2. Các app chạy quyền Admin (`xampp-control`, `EVKey`, `Windows Security`) bị Windows UIPI chặn `PostMessageW` khi antiSky Dock chạy quyền thường, nhưng `safeInvoke` nuốt lỗi nên người dùng không biết lý do.
+- **Đã sửa:**
+  - `src-tauri/src/win/windows_tracker.rs`: thêm `is_window_behind_desktop(hwnd)` kiểm tra Z-order trước `WorkerW`/`Progman` có `SHELLDLL_DefView`; không click-to-minimize khi `behind_desktop == true`; gọi `SwitchToThisWindow(hwnd, true)` + `SetWindowPos(hwnd, HWND_TOP, ...)` + `AllowSetForegroundWindow(ASFW_ANY)` để kéo cửa sổ lên trên Desktop ngay cả sau `Win + D`; `close_window` trả về `Err` nếu bị UIPI chặn.
+  - `src/core/tauri-bridge.ts`, `src/components/pro2-bar.ts`, `src/windows/contextmenu/main.ts`: `invokeSystrayIcon` trả lỗi UIPI và hiển thị thông báo `🔒 Cần quyền Admin` hướng dẫn bật Admin trong Cài đặt → Game & Hệ thống (hoặc mở `↗` khay gốc).
+- **Bất biến cần giữ:** Giữ `is_window_behind_desktop` + `SwitchToThisWindow(hwnd, true)` trong `activate_or_launch_app` để thoát trạng thái `Win + D` ổn định trên cả Win 10 và Win 11.
+
+---
+
+## 27. Sửa lỗi rò rỉ handle mutex khiến "Khởi động lại Admin" tự tắt sau ~4s
+- **Nguyên nhân:** Trong `acquire_single_instance_lock` (`src-tauri/src/main.rs`), khi `CreateMutexW` trả về `ERROR_ALREADY_EXISTS`, code không gọi `CloseHandle(HANDLE(handle))` trước khi trả `AlreadyRunning`. Do đó trong vòng lặp retry `--restart-admin` (40 × 100ms), bản Admin mới tự giữ handle mutex bị rò rỉ từ lần thử đầu tiên và luôn thấy `ERROR_ALREADY_EXISTS` dù bản cũ đã thoát, rồi tự thoát sau 4 giây.
+- **Đã sửa:**
+  - `src-tauri/src/main.rs`: gọi `CloseHandle(HANDLE(handle))` ngay khi `GetLastError() == ERROR_ALREADY_EXISTS`.
+- **Bất biến cần giữ:** Mọi đường thoát `AlreadyRunning` trong `acquire_single_instance_lock` phải đóng `handle` mutex vừa mở trước khi return.
+
+
+
 
 
 

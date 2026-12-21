@@ -737,7 +737,9 @@ pub fn close_window(hwnd_raw: isize) -> Result<(), String> {
     let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
     unsafe {
         if IsWindow(hwnd).as_bool() {
-            let _ = PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
+            PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0)).map_err(|_| {
+                "Không thể đóng cửa sổ (app có thể đang chạy quyền Admin / UIPI)".to_string()
+            })?;
         }
     }
     Ok(())
@@ -768,6 +770,48 @@ pub fn minimize_window(_hwnd_raw: isize) -> Result<(), String> {
 }
 
 #[cfg(target_os = "windows")]
+unsafe fn is_window_behind_desktop(target: windows::Win32::Foundation::HWND) -> bool {
+    use windows::core::w;
+    use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, FindWindowExW, GetClassNameW, IsWindowVisible,
+    };
+    struct Ctx {
+        target: isize,
+        behind: bool,
+    }
+    unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let ctx = &mut *(lparam.0 as *mut Ctx);
+        if hwnd.0 as isize == ctx.target {
+            ctx.behind = false;
+            return BOOL(0);
+        }
+        if IsWindowVisible(hwnd).as_bool() {
+            let mut cls_buf = [0u16; 64];
+            let len = GetClassNameW(hwnd, &mut cls_buf);
+            if len > 0 {
+                let cls = String::from_utf16_lossy(&cls_buf[..len as usize]);
+                if (cls == "WorkerW" || cls == "Progman")
+                    && FindWindowExW(hwnd, None, w!("SHELLDLL_DefView"), None)
+                        .map(|dv| !dv.0.is_null())
+                        .unwrap_or(false)
+                {
+                    ctx.behind = true;
+                    return BOOL(0);
+                }
+            }
+        }
+        BOOL(1)
+    }
+    let mut ctx = Ctx {
+        target: target.0 as isize,
+        behind: false,
+    };
+    let _ = EnumWindows(Some(enum_cb), LPARAM(&mut ctx as *mut Ctx as isize));
+    ctx.behind
+}
+
+#[cfg(target_os = "windows")]
 pub fn activate_or_launch_app(
     hwnd_raw: Option<isize>,
     path: &str,
@@ -781,14 +825,16 @@ pub fn activate_or_launch_app(
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::{
         AllowSetForegroundWindow, BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId,
-        IsIconic, IsWindow, SetForegroundWindow, ShowWindow, ASFW_ANY, SW_MINIMIZE, SW_RESTORE,
-        SW_SHOW, SW_SHOWNORMAL,
+        IsIconic, IsWindow, SetForegroundWindow, SetWindowPos, ShowWindow, SwitchToThisWindow,
+        ASFW_ANY, HWND_TOP, SWP_NOMOVE, SWP_NOSIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW,
+        SW_SHOWNORMAL,
     };
 
     if let Some(raw) = hwnd_raw {
         let hwnd = HWND(raw as *mut core::ffi::c_void);
         unsafe {
             if IsWindow(hwnd).as_bool() {
+                let behind_desktop = is_window_behind_desktop(hwnd);
                 let fg = GetForegroundWindow();
                 let mut fg_pid: u32 = 0;
                 let fg_tid = if !fg.0.is_null() {
@@ -799,13 +845,13 @@ pub fn activate_or_launch_app(
                 let was_active = fg == hwnd
                     || (fg_pid == std::process::id()
                         && crate::core::state::get_last_external_fg_hwnd() == raw);
-                if !force_focus && was_active && !IsIconic(hwnd).as_bool() {
+                if !force_focus && was_active && !IsIconic(hwnd).as_bool() && !behind_desktop {
                     let _ = ShowWindow(hwnd, SW_MINIMIZE);
                     crate::core::state::set_last_external_fg_hwnd(0);
                     return Ok(());
                 }
 
-                // Reliably bring target window to foreground on Windows 10/11
+                // Reliably bring target window to foreground on Windows 10/11 (even after Win+D)
                 let cur_tid = GetCurrentThreadId();
                 let target_tid = GetWindowThreadProcessId(hwnd, None);
                 let _ = AllowSetForegroundWindow(ASFW_ANY);
@@ -817,11 +863,15 @@ pub fn activate_or_launch_app(
                     let _ = AttachThreadInput(cur_tid, target_tid, true);
                 }
 
+                if behind_desktop || IsIconic(hwnd).as_bool() {
+                    SwitchToThisWindow(hwnd, true);
+                }
                 if IsIconic(hwnd).as_bool() {
                     let _ = ShowWindow(hwnd, SW_RESTORE);
                 } else {
                     let _ = ShowWindow(hwnd, SW_SHOW);
                 }
+                let _ = SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
                 let _ = BringWindowToTop(hwnd);
                 let _ = SetForegroundWindow(hwnd);
                 crate::core::state::set_last_external_fg_hwnd(raw);
@@ -843,6 +893,7 @@ pub fn activate_or_launch_app(
 
     let wide: Vec<u16> = OsStr::new(path).encode_wide().chain(Some(0)).collect();
     unsafe {
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
         ShellExecuteW(
             None,
             w!("open"),

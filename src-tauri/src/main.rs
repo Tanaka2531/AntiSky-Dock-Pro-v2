@@ -12,7 +12,7 @@ enum SingleInstanceStatus {
 #[cfg(target_os = "windows")]
 fn acquire_single_instance_lock() -> SingleInstanceStatus {
     use windows::core::w;
-    use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+    use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE};
 
     #[link(name = "kernel32")]
     extern "system" {
@@ -34,6 +34,7 @@ fn acquire_single_instance_lock() -> SingleInstanceStatus {
             return SingleInstanceStatus::FallbackAllow;
         }
         if GetLastError() == ERROR_ALREADY_EXISTS {
+            let _ = CloseHandle(HANDLE(handle));
             // Wake existing Dock window if it's already running
             use windows::Win32::UI::WindowsAndMessaging::{
                 FindWindowW, SetForegroundWindow, ShowWindow, SW_SHOW,

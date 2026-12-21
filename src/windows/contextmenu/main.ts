@@ -882,7 +882,17 @@ ctx.addEventListener("click", (e) => {
       const ic = trayIcons[Number(tile.dataset.stI)];
       if (ic) {
         closeMenu();
-        void invokeSystrayIcon(ic.hwnd, ic.uid, ic.callbackMsg, ic.version, "left");
+        void invokeSystrayIcon(ic.hwnd, ic.uid, ic.callbackMsg, ic.version, "left").then((err) => {
+          if (err) {
+            void pushNotification(
+              {
+                title: "🔒 Cần quyền Admin",
+                body: "App này đang chạy quyền Admin — hãy bật 'Khởi động lại với quyền Admin' trong Cài đặt → Game & Hệ thống (hoặc bấm ↗ khay gốc).",
+              },
+              currentPos
+            );
+          }
+        });
       }
       return;
     }
@@ -1276,7 +1286,17 @@ ctx.addEventListener("contextmenu", (e) => {
   const ic = trayIcons[Number(tile.dataset.stI)];
   if (ic) {
     closeMenu();
-    void invokeSystrayIcon(ic.hwnd, ic.uid, ic.callbackMsg, ic.version, "right");
+    void invokeSystrayIcon(ic.hwnd, ic.uid, ic.callbackMsg, ic.version, "right").then((err) => {
+      if (err) {
+        void pushNotification(
+          {
+            title: "🔒 Cần quyền Admin",
+            body: "App này đang chạy quyền Admin — hãy bật 'Khởi động lại với quyền Admin' trong Cài đặt → Game & Hệ thống (hoặc bấm ↗ khay gốc).",
+          },
+          currentPos
+        );
+      }
+    });
   }
 });
 

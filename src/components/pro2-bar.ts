@@ -1013,7 +1013,19 @@ export class Pro2Bar {
       if (trayIco) {
         this.closeActivePopup();
         const ic = this.trayIcons[Number(trayIco.dataset.trayIdx)];
-        if (ic) void invokeSystrayIcon(ic.hwnd, ic.uid, ic.callbackMsg, ic.version, "left");
+        if (ic) {
+          void invokeSystrayIcon(ic.hwnd, ic.uid, ic.callbackMsg, ic.version, "left").then((err) => {
+            if (err) {
+              void pushNotification(
+                {
+                  title: "🔒 Cần quyền Admin",
+                  body: "App này đang chạy quyền Admin — hãy bật 'Khởi động lại với quyền Admin' trong Cài đặt → Game & Hệ thống (hoặc bấm ↗ khay gốc).",
+                },
+                this.store.settings.pos
+              );
+            }
+          });
+        }
         return;
       }
       const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-p2]");
@@ -1095,7 +1107,19 @@ export class Pro2Bar {
       const trayIco = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-tray-idx]");
       if (trayIco) {
         const ic = this.trayIcons[Number(trayIco.dataset.trayIdx)];
-        if (ic) void invokeSystrayIcon(ic.hwnd, ic.uid, ic.callbackMsg, ic.version, "right");
+        if (ic) {
+          void invokeSystrayIcon(ic.hwnd, ic.uid, ic.callbackMsg, ic.version, "right").then((err) => {
+            if (err) {
+              void pushNotification(
+                {
+                  title: "🔒 Cần quyền Admin",
+                  body: "App này đang chạy quyền Admin — hãy bật 'Khởi động lại với quyền Admin' trong Cài đặt → Game & Hệ thống (hoặc bấm ↗ khay gốc).",
+                },
+                this.store.settings.pos
+              );
+            }
+          });
+        }
         return;
       }
       void toggleSettingsWindow(true);
