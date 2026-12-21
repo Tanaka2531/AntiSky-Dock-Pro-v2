@@ -57,6 +57,44 @@ fn is_windows_11() -> bool {
 }
 
 #[cfg(target_os = "windows")]
+pub fn strip_native_caption_buttons(window: &WebviewWindow, keep_thickframe: bool) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongW, SetWindowLongW, SetWindowPos, GWL_STYLE, SWP_FRAMECHANGED,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_CAPTION, WS_MAXIMIZEBOX,
+        WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
+    };
+
+    if let Ok(raw_hwnd) = window.hwnd() {
+        let hwnd = HWND(raw_hwnd.0);
+        unsafe {
+            let style = GetWindowLongW(hwnd, GWL_STYLE);
+            let mut mask =
+                (WS_CAPTION.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0 | WS_MAXIMIZEBOX.0) as i32;
+            if !keep_thickframe {
+                mask |= WS_THICKFRAME.0 as i32;
+            }
+            let next = style & !mask;
+            if next != style {
+                SetWindowLongW(hwnd, GWL_STYLE, next);
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn strip_native_caption_buttons(_window: &WebviewWindow, _keep_thickframe: bool) {}
+
+#[cfg(target_os = "windows")]
 pub fn configure_overlay_window(window: &WebviewWindow, no_activate: bool) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Dwm::{
@@ -169,8 +207,8 @@ pub fn apply_acrylic_backdrop(window: &WebviewWindow, enabled: bool, is_light: b
     let Ok(raw_hwnd) = window.hwnd() else {
         return;
     };
+    strip_native_caption_buttons(window, false);
     let hwnd = HWND(raw_hwnd.0);
-
     // Light translucent tint (0x26 = ~15% opacity) so live blurred desktop wallpaper shines clearly
     let tint_abgr: u32 = if is_light { 0x38_F4_F7_FC } else { 0x26_12_16_1E };
     let mut policy = if enabled {
@@ -315,8 +353,8 @@ pub fn apply_rounded_rgn_win10(window: &WebviewWindow, phys_w: u32, phys_h: u32,
     unsafe {
         let rgn = CreateRoundRectRgn(0, 0, phys_w as i32 + 1, phys_h as i32 + 1, radius_px * 2, radius_px * 2);
         if !rgn.is_invalid() {
-            // SetWindowRgn takes ownership of rgn on success
-            let _ = SetWindowRgn(hwnd, rgn, true);
+            // SetWindowRgn takes ownership of rgn on success; pass bRedraw=false to avoid Win10 GDI grey flash
+            let _ = SetWindowRgn(hwnd, rgn, false);
         }
     }
 }
@@ -341,7 +379,7 @@ pub fn set_window_hit_regions(window: &WebviewWindow, rects: &[HitRect]) {
 
     unsafe {
         if rects.is_empty() {
-            let _ = SetWindowRgn(hwnd, HRGN::default(), true);
+            let _ = SetWindowRgn(hwnd, HRGN::default(), false);
             return;
         }
         let scale = window.scale_factor().unwrap_or(1.0).max(0.5);
@@ -365,7 +403,7 @@ pub fn set_window_hit_regions(window: &WebviewWindow, rects: &[HitRect]) {
                 let _ = DeleteObject(part);
             }
         }
-        let _ = SetWindowRgn(hwnd, combined, true);
+        let _ = SetWindowRgn(hwnd, combined, false);
     }
 }
 

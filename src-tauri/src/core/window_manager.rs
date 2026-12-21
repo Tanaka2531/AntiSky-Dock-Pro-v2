@@ -981,7 +981,7 @@ pub fn compute_anchored_popup_pos(
     let (raw_x, raw_y) = match edge {
         "top" => {
             let ax = dock_pos.x + (anchor_x * m.scale).round() as i32;
-            let x = if center_on_anchor { ax - pw / 2 } else { ax };
+            let x = if center_on_anchor { ax - pw / 2 } else { ax - pw };
             let y = dock_pos.y + dock_size.height as i32 + gap;
             (x, y)
         }

@@ -220,6 +220,9 @@ export class AppStore {
       if (!saved) return;
 
       this.settings = migrateSettings(saved.settings);
+      // Legacy toggles removed from Settings UI; force off so saved state never gets stuck active
+      this.settings.pinnedBar = false;
+      this.settings.hideTaskbarOnly = false;
 
       if (saved.calendar) {
         this.calendar.notes = saved.calendar.notes || {};

@@ -761,17 +761,23 @@ window.addEventListener("focus", () => {
 window.addEventListener("blur", () => {
   window.clearTimeout(blurTimer);
   // Never auto-dismiss while chatting with AI or right after opening
-  if (launcherMode === "ai" || aiPanel || chatSending || Date.now() - openedAt < 650) return;
+  if (launcherMode === "ai" || aiPanel || chatSending || Date.now() - openedAt < 800) return;
   blurTimer = window.setTimeout(() => {
-    if (!document.hasFocus() && launcherMode === "search" && !aiPanel && Date.now() - openedAt >= 650) {
+    if (!document.hasFocus() && launcherMode === "search" && !aiPanel && Date.now() - openedAt >= 800) {
       closeLauncher();
     }
   }, 240);
 });
 
+void safeListen("launcher:focus", () => {
+  if (document.activeElement !== inp) {
+    inp.focus();
+  }
+});
+
 void safeListen("window:switched", () => {
   if (launcherMode === "ai" || aiPanel || chatSending) return;
-  if (Date.now() - openedAt >= 450) {
+  if (Date.now() - openedAt >= 800) {
     closeLauncher();
   }
 });

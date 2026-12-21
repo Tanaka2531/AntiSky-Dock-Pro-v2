@@ -1202,6 +1202,8 @@ void safeListen("settings:request", () => {
 });
 
 void safeListen("launcher:opened", () => {
+  void broadcastSettings(store.settings);
+  void safeEmit("shortcuts:sync", store.shortcuts);
   void safeEmit("tabs:sync", tabsWidget.tabs);
   void safeEmit("clips:sync", store.clips);
 });

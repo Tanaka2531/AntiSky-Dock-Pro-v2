@@ -40,6 +40,7 @@ pub static GAME_FULLSCREEN_ACTIVE: AtomicBool = AtomicBool::new(false);
 pub static HIDE_TASKBAR_ONLY: AtomicBool = AtomicBool::new(false);
 pub static PINNED_BAR_ON: AtomicBool = AtomicBool::new(false);
 pub static DYNAMIC_ISLAND_ON: AtomicBool = AtomicBool::new(false);
+pub static DESKTOP_WIDGET_ON: AtomicBool = AtomicBool::new(false);
 pub static ACTIVE_MONITOR_IDX: AtomicUsize = AtomicUsize::new(0);
 
 pub static CURRENT_EDGE: Mutex<String> = Mutex::new(String::new());

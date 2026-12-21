@@ -500,8 +500,6 @@ function renderTabBody(): string {
     return (
       `<div class="sp-ph"><span class="sp-ic" style="--c:#ffb454">🖥️</span><div><h1>Game & Hệ thống</h1><p>Taskbar, tiện ích nhanh, Gemini AI, khởi động, cập nhật & sao lưu</p></div></div>` +
       `<div class="sp-g2"><section class="sp-card"><h3>Thanh Taskbar Windows</h3>` +
-      spTg("pinnedBar", "📌", "#ffb454", "Ghim cố định sát cạnh", "App tự chừa chỗ cho Dock") +
-      spTg("hideTaskbarOnly", "🙈", "#b794ff", "Tạm ẩn Taskbar gốc") +
       spTg("replaceTaskbar", "🖥️", "#4cc2ff", "Thay thế hoàn toàn", "Ẩn Taskbar + giữ chỗ AppBar") +
       spTg("autoHideFullscreen", "🎮", "#4ade80", "Tự ẩn dock khi chơi game / xem phim") +
       spRow("🛡️", "#ff7070", "Phím cứu hộ", `<kbd>Ctrl+Alt+Shift+T</kbd>`, `<button class="sb" data-rtb="1">↻ Khôi phục Taskbar</button>`) +

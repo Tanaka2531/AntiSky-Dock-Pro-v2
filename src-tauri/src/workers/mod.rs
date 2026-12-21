@@ -300,6 +300,7 @@ pub fn spawn_all_workers(app: AppHandle) {
                     let _ = app.emit("window:switched", ());
                 }
             }
+            crate::commands::windows::keep_desktop_widget_visible_on_desktop(&app);
 
             let max_wait = if is_eco_mode() && !DYNAMIC_ISLAND_ON.load(Ordering::SeqCst) {
                 Duration::from_secs(18)
@@ -345,7 +346,7 @@ pub fn spawn_all_workers(app: AppHandle) {
                     m.playing as u8,
                     m.position,
                     m.duration,
-                    m.cover_data_url.is_some() as u8
+                    m.cover_data_url.as_ref().map(|s| s.len()).unwrap_or(0)
                 );
                 if msig != last_media_sig {
                     last_media_sig = msig;
@@ -522,6 +523,9 @@ pub fn spawn_all_workers(app: AppHandle) {
             let dock_hwnd = dock.hwnd().map(|h| h.0 as isize).unwrap_or(0);
 
             let fs = win::fullscreen::is_fullscreen_active_on_monitor(m.x, m.y, m.w, m.h, dock_hwnd);
+            if !fs {
+                crate::commands::windows::keep_desktop_widget_visible_on_desktop(&app);
+            }
             if fs && !hidden_for_fs {
                 hidden_for_fs = true;
                 GAME_FULLSCREEN_ACTIVE.store(true, Ordering::SeqCst);

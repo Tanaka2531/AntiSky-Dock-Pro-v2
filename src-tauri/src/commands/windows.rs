@@ -121,6 +121,7 @@ pub fn toggle_settings_window(app: AppHandle, open: Option<bool>) -> Result<(), 
             .build()
         {
             let _ = position_and_show_settings(&app_c, Some(true));
+            win::vibrancy::strip_native_caption_buttons(&_win, false);
             let _ = app_c.emit("popup:visibility", serde_json::json!({ "label": "settings", "open": true }));
         }
     });
@@ -155,22 +156,40 @@ pub fn toggle_launcher_window(app: AppHandle, open: Option<bool>) -> Result<(), 
         let ly = m.y + ((m.h - lh as i32) / 3).max(24);
         let _ = win.set_size(PhysicalSize::new(lw, lh));
         let _ = win.set_position(PhysicalPosition::new(lx, ly));
+        win::vibrancy::strip_native_caption_buttons(&win, false);
         win::vibrancy::apply_rounded_rgn_win10(&win, lw, lh, (8.0 * m.scale).round() as i32);
-        wake_webview_visibility(&app, &win);
+        let _ = win.with_webview(|wv| unsafe {
+            let _ = wv.controller().SetIsVisible(true);
+        });
         let _ = app.emit("launcher:opened", ());
         let _ = win.show();
         bring_popup_above_dock(&app, &win, true);
-        // Re-assert foreground + WebView2 keyboard focus across Alt-key release timings
+        // Wait for Alt key release (when triggered via Alt+Space) then re-assert foreground + WebView2 focus,
         // AND watch VK_ESCAPE while launcher is visible so Esc ALWAYS closes it 100% reliably
         let app_delayed = app.clone();
         std::thread::spawn(move || {
-            for ms in [60u64, 110u64, 150u64] {
-                std::thread::sleep(std::time::Duration::from_millis(ms));
+            #[cfg(target_os = "windows")]
+            {
+                use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_MENU};
+                for _ in 0..30 {
+                    let alt_down =
+                        unsafe { (GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0 };
+                    if !alt_down {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(15));
+                }
+            }
+            for ms in [0u64, 80u64] {
+                if ms > 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(ms));
+                }
                 let app_ui = app_delayed.clone();
                 let _ = app_delayed.run_on_main_thread(move || {
                     if let Some(w) = app_ui.get_webview_window("launcher") {
                         if w.is_visible().unwrap_or(false) {
                             bring_popup_above_dock(&app_ui, &w, true);
+                            let _ = app_ui.emit("launcher:focus", ());
                         }
                     }
                 });
@@ -289,11 +308,11 @@ pub fn show_tab_preview(
 
     let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
     let m = get_monitor_metrics_by_index(&app, mon_idx);
-    let pv_size = PhysicalSize::new(
-        (290.0 * m.scale).round() as u32,
-        (190.0 * m.scale).round() as u32,
-    );
+    let pv_w = (290.0 * m.scale).round() as u32;
+    let pv_h = (190.0 * m.scale).round() as u32;
+    let pv_size = PhysicalSize::new(pv_w, pv_h);
     let _ = pv.set_size(pv_size);
+    win::vibrancy::apply_rounded_rgn_win10(&pv, pv_w, pv_h, (8.0 * m.scale).round() as i32);
     if let Some(target_pos) =
         compute_anchored_popup_pos(&app, pv_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, true)
     {
@@ -338,6 +357,7 @@ pub fn show_window_preview(
     let pv_h = (196.0 * m.scale).round() as u32;
     let pv_size = PhysicalSize::new(pv_w, pv_h);
     let _ = pv.set_size(pv_size);
+    win::vibrancy::apply_rounded_rgn_win10(&pv, pv_w, pv_h, (8.0 * m.scale).round() as i32);
     if let Some(target_pos) =
         compute_anchored_popup_pos(&app, pv_size, anchor_x, anchor_y.unwrap_or(0.0), &pos, true)
     {
@@ -1000,6 +1020,7 @@ fn launch_snip_overlay(app: AppHandle, mode: &str) -> Result<(), String> {
         {
             let _ = win.set_position(PhysicalPosition::new(m.x, m.y));
             let _ = win.set_size(PhysicalSize::new(m.w as u32, m.h as u32));
+            win::vibrancy::strip_native_caption_buttons(&win, false);
             let _ = app_c.emit("snip:ready", mode_s);
             let _ = win.show();
             bring_popup_above_dock(&app_c, &win, true);
@@ -1097,6 +1118,7 @@ pub fn toggle_video_player(
         {
             let _ = win.set_size(PhysicalSize::new(vw, vh));
             let _ = win.set_position(PhysicalPosition::new(x, y));
+            win::vibrancy::strip_native_caption_buttons(&win, true);
             if let Some(p) = payload {
                 let _ = app_c.emit("videoplayer:load", p);
             }
@@ -1203,6 +1225,7 @@ pub fn sync_desktop_widget(
     _pos: String,
     _interactive: Option<bool>,
 ) -> Result<(), String> {
+    crate::core::state::DESKTOP_WIDGET_ON.store(enabled, Ordering::SeqCst);
     let Some(win) = app.get_webview_window("desktopwidget") else {
         return Ok(());
     };
@@ -1252,6 +1275,80 @@ pub fn sync_desktop_widget(
     }
     Ok(())
 }
+
+/// Keeps `desktopwidget` visible when the user presses Win+D (Show Desktop),
+/// placing it directly above `WorkerW` / `Progman` without ever covering normal app windows.
+#[cfg(target_os = "windows")]
+pub fn keep_desktop_widget_visible_on_desktop(app: &AppHandle) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetClassNameW, GetForegroundWindow, GetWindow, IsIconic, IsWindowVisible, SetWindowPos,
+        ShowWindow, GW_HWNDPREV, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SW_SHOWNOACTIVATE,
+    };
+
+    if !crate::core::state::DESKTOP_WIDGET_ON.load(Ordering::SeqCst)
+        || crate::core::state::GAME_FULLSCREEN_ACTIVE.load(Ordering::SeqCst)
+        || crate::core::state::is_dock_off()
+    {
+        return;
+    }
+    let Some(win) = app.get_webview_window("desktopwidget") else {
+        return;
+    };
+    let Ok(raw) = win.hwnd() else {
+        return;
+    };
+    let dw_hwnd = HWND(raw.0);
+
+    unsafe {
+        if IsIconic(dw_hwnd).as_bool() || !IsWindowVisible(dw_hwnd).as_bool() {
+            let _ = ShowWindow(dw_hwnd, SW_SHOWNOACTIVATE);
+        }
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() || fg == dw_hwnd {
+            return;
+        }
+        let mut class_buf = [0u16; 64];
+        let len = GetClassNameW(fg, &mut class_buf);
+        if len <= 0 {
+            return;
+        }
+        let cls = String::from_utf16_lossy(&class_buf[..len as usize]);
+        if cls == "WorkerW" || cls == "Progman" {
+            match GetWindow(fg, GW_HWNDPREV) {
+                Ok(prev) if !prev.0.is_null() => {
+                    if prev != dw_hwnd {
+                        let _ = SetWindowPos(
+                            dw_hwnd,
+                            prev,
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                        );
+                    }
+                }
+                _ => {
+                    let _ = SetWindowPos(
+                        dw_hwnd,
+                        HWND_TOP,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    );
+                    enforce_z_order(app);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn keep_desktop_widget_visible_on_desktop(_app: &AppHandle) {}
 
 #[tauri::command]
 pub async fn copy_screenshot_rgba(width: u32, height: u32, rgba: Vec<u8>) -> Result<(), String> {

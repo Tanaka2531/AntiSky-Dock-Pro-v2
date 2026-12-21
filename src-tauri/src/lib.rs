@@ -183,6 +183,22 @@ pub fn run() {
         .setup(|app| {
             // NOTE: Never apply WS_EX_TOOLWINDOW to interactive dialogs ("settings", "launcher", "calendar", "contextmenu");
             // `skipTaskbar: true` in tauri.conf.json already hides them from Taskbar without breaking WebView2 focus!
+            for lbl in [
+                "dock",
+                "preview",
+                "notifications",
+                "restore",
+                "island",
+                "settings",
+                "launcher",
+                "calendar",
+                "contextmenu",
+                "desktopwidget",
+            ] {
+                if let Some(w) = app.get_webview_window(lbl) {
+                    win::vibrancy::strip_native_caption_buttons(&w, false);
+                }
+            }
             for (lbl, no_activate) in [
                 ("dock", false),
                 ("preview", true),

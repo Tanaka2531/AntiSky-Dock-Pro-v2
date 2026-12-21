@@ -1,0 +1,87 @@
+# AntiSky Dock Pro 2 — Nhật ký sửa lỗi & Ràng buộc tương thích (Win 10 & Win 11)
+
+> **Quy tắc làm việc bắt buộc trước khi sửa code:**
+> 1. Luôn `git fetch upstream` và `git pull` / `merge --ff-only upstream/main` để đồng bộ thay đổi mới nhất trước khi chỉnh sửa.
+> 2. Mọi thay đổi Win32 / DWM / WebView2 / CSS **bắt buộc tương thích cả Windows 10 và Windows 11**.
+> 3. Đọc kỹ các bất biến (invariants) dưới đây để không làm hỏng lại các lỗi đã khắc phục.
+
+---
+
+## 0. Autostart khi di chuyển thư mục Portable (PR #1)
+- **Nguyên nhân:** `is_autostart_enabled()` trước đây chỉ kiểm tra khóa `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\antiSkyDock` có tồn tại hay không, không đối chiếu với `std::env::current_exe()`. Khi người dùng di chuyển thư mục portable sang vị trí mới, Windows không khởi chạy được app lúc boot nhưng Settings vẫn báo đang bật.
+- **Đã sửa:**
+  - `src-tauri/src/win/autostart.rs`: `is_autostart_enabled()` kiểm tra giá trị `REG_SZ` khớp `current_exe()`; thêm `sync_autostart_path_on_boot()` tự cập nhật Registry nếu phát hiện đường dẫn cũ bị lệch.
+  - `src-tauri/src/lib.rs`: gọi `std::thread::spawn(win::autostart::sync_autostart_path_on_boot)` lúc khởi động.
+- **Bất biến cần giữ:** Không hardcode đường dẫn `.exe`; luôn lấy động qua `std::env::current_exe()`.
+
+---
+
+## 1. Lỗi Windows 10 render thanh xám / viền lỗi khi hover Dock
+- **Nguyên nhân:**
+  1. `SetWindowRgn(..., true)` ép GDI Windows 10 vẽ lại (`WM_ERASEBKGND`) vùng nền xám trước khi WebView2 kịp composite frame trong suốt.
+  2. Khi hover trong chế độ `pro2-unified` hoặc 3-pill, `syncHitRegionsNow()` mở rộng vùng hit-region lên tận `y = 0` toàn bộ chiều ngang Dock, tạo vùng GDI rỗng lớn phía trên Dock trên Win 10.
+  3. Cửa sổ `preview` thiếu `apply_rounded_rgn_win10` ở `show_window_preview` và `show_tab_preview`.
+- **Đã sửa:**
+  - `src-tauri/src/win/vibrancy.rs`: đổi `bRedraw` từ `true` sang `false` trong mọi lệnh `SetWindowRgn` ở `apply_rounded_rgn_win10` và `set_window_hit_regions`.
+  - `src/components/pro2-bar.ts` (`syncHitRegionsNow`): giữ capsule `pro2-unified` đúng chiều cao pill; khi hover chỉ thêm 1 rect nhỏ `centerHeadroomRect` phía trên `centerPill` (cao tối đa `42px` thay vì `y = 0`), và giới hạn tương tự cho 3-pill mode.
+  - `src-tauri/src/commands/windows.rs`: gọi `apply_rounded_rgn_win10` cho `show_window_preview` và `show_tab_preview`.
+- **Bất biến cần giữ:** Không bao giờ truyền `bRedraw = true` vào `SetWindowRgn` trên HWND chứa WebView2 trong suốt; không mở rộng hit-region lên `y = 0` toàn chiều rộng.
+
+---
+
+## 2. Dời Lịch & Popup Thời tiết / Media vào trong cho cân đối
+- **Nguyên nhân:** `weather` dùng offset `dockLeftEdge + 134` (lệch trái vì popup rộng `322px`, nửa chiều rộng là `161px`), `cal` bám sát mép phải icon lịch nên nhô ra ngoài mép Dock, và nhánh `"top"` trong `compute_anchored_popup_pos` không trừ `pw` khi `center_on_anchor = false`.
+- **Đã sửa:**
+  - `src/components/pro2-bar.ts`: chỉnh `weather` sang `dockLeftEdge + 169` (`161 + 8px` lùi vào trong), `media` sang `dockLeftEdge + 178` (`170 + 8px`), và `cal` kẹp `Math.min(Math.round(r.right), dockRightEdge - 16)`.
+  - `src-tauri/src/core/window_manager.rs` (`compute_anchored_popup_pos`): nhánh `"top"` dùng `ax - pw` khi `!center_on_anchor`.
+- **Bất biến cần giữ:** Khi đổi kích thước popup `weather` (`322px`) hoặc `media` (`340px`), phải cập nhật lại offset tương ứng ở `pro2-bar.ts`.
+
+---
+
+## 3. Lỗi mất Widget nhạc & đồng hồ Desktop khi bấm `Win + D`
+- **Nguyên nhân:** `desktopwidget` đặt `HWND_BOTTOM`, nên khi bấm `Win + D` (Show Desktop), Windows đẩy/ẩn cửa sổ hoặc đưa `WorkerW`/`Progman` lên trước `desktopwidget` mà không có cơ chế khôi phục Z-order tương đối trên Desktop.
+- **Đã sửa:**
+  - `src-tauri/src/core/state.rs`: thêm `DESKTOP_WIDGET_ON: AtomicBool`.
+  - `src-tauri/src/commands/windows.rs`: `sync_desktop_widget` cập nhật `DESKTOP_WIDGET_ON`; thêm `keep_desktop_widget_visible_on_desktop(app)` — nếu `desktopwidget` bị thu nhỏ/ẩn thì gọi `ShowWindow(..., SW_SHOWNOACTIVATE)`, và nếu cửa sổ foreground là `WorkerW` hoặc `Progman` (Desktop đang active) thì đặt `desktopwidget` ngay phía trên `WorkerW`/`Progman` qua `GetWindow(fg, GW_HWNDPREV)` + `SetWindowPos(..., SWP_NOACTIVATE)` (không bao giờ đè lên app thường).
+  - `src-tauri/src/workers/mod.rs`: gọi `keep_desktop_widget_visible_on_desktop(&app)` trong worker `apps` (event-driven) và worker `fullscreen`.
+- **Bất biến cần giữ:** Chỉ nâng `desktopwidget` khi foreground là `WorkerW` hoặc `Progman` và luôn dùng `SWP_NOACTIVATE` / `SW_SHOWNOACTIVATE`.
+
+---
+
+## 4. Lỗi Popup bị hiện 3 nút mặc định của Windows (`— □ ×`)
+- **Nguyên nhân:** Tauri v2 trên Windows (đặc biệt Win 10 và Win 11 24H2) có thể giữ hoặc khôi phục style `WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_THICKFRAME` trên HWND frameless khi khởi tạo hoặc đổi backdrop/size.
+- **Đã sửa:**
+  - `src-tauri/src/win/vibrancy.rs`: thêm `strip_native_caption_buttons(window, keep_thickframe)` xóa các cờ caption/system-menu/min/max (và `WS_THICKFRAME` nếu `!keep_thickframe`) kèm `SWP_FRAMECHANGED`; gọi tự động trong `apply_acrylic_backdrop`.
+  - `src-tauri/src/lib.rs`: gọi `strip_native_caption_buttons(&w, false)` cho toàn bộ các cửa sổ lúc `.setup`.
+  - `src-tauri/src/commands/windows.rs`: gọi `strip_native_caption_buttons` cho các cửa sổ lazy-create (`settings`, `snip`, `videoplayer` với `keep_thickframe = true`) và `launcher`.
+- **Bất biến cần giữ:** Mọi cửa sổ frameless tạo mới qua `WebviewWindowBuilder` đều phải gọi `strip_native_caption_buttons`.
+
+---
+
+## 5. `Alt + Space` mở Quick Launcher bị mất focus
+- **Nguyên nhân:**
+  1. `Alt + Space` đi qua đường dynamic hotkey → emit `"hotkey:fired"` về JS `dock` rồi mới IPC ngược lại Rust `toggle_launcher_window` (tốn thêm round-trip và dễ mất quyền `SetForegroundWindow`).
+  2. Lúc mở `launcher`, `wake_webview_visibility` chạy bất đồng bộ qua `run_on_main_thread` trong khi `win.show()` và `bring_popup_above_dock` chạy trước; ngoài ra khi phím `Alt` nhả ra, Windows có thể trả focus về menu bar/cửa sổ nền.
+- **Đã sửa:**
+  - `src-tauri/src/win/hotkey.rs`: xử lý `action == "launcher"` trực tiếp trên main thread trong `WM_HOTKEY` (giống `Alt+V`, `Alt+S`).
+  - `src-tauri/src/commands/windows.rs` (`toggle_launcher_window`): gọi `SetIsVisible(true)` đồng bộ trước `win.show()`, chờ phím `Alt` (`VK_MENU`) nhả ra (tối đa 450ms) rồi ép lại `bring_popup_above_dock` và emit `"launcher:focus"`.
+  - `src/windows/dock/main.ts`: `launcher:opened` đồng bộ luôn `settings` và `shortcuts`.
+  - `src/windows/launcher/main.ts`: lắng nghe `"launcher:focus"` để focus `#ln-q`, tăng grace window chống auto-blur lúc mới mở lên `800ms`.
+- **Bất biến cần giữ:** Không chuyển `launcher` hotkey qua round-trip JS; luôn chờ `VK_MENU` nhả trước khi chốt focus cuối.
+
+---
+
+## 6. Ảnh thumbnail YouTube đôi lúc lấy nhầm logo Cốc Cốc
+- **Nguyên nhân:** Trình duyệt (nhất là Cốc Cốc / Chrome) thường đẩy logo trình duyệt qua Windows GSMTC trong vài giây đầu khi đổi video, trước khi tải xong ảnh bìa YouTube. `win/media.rs` trước đây cache vĩnh viễn `cover_data_url` đầu tiên theo `title|artist`, và `pro2-bar.ts` chưa ưu tiên `i.ytimg.com/vi/<id>/hqdefault.jpg` từ tab trình duyệt như `now-playing-widget.ts`.
+- **Đã sửa:**
+  - `src-tauri/src/win/media.rs`: cache lưu kèm `(first_seen_secs, raw_bytes_len)`; trong 12 giây đầu hoặc khi ảnh nhỏ `< 12KB` vẫn re-poll GSMTC để thay thế ngay khi trình duyệt cập nhật ảnh bìa thật.
+  - `src-tauri/src/workers/mod.rs`: `msig` dùng độ dài `cover_data_url` thay vì chỉ `is_some()` để phát hiện khi ảnh bìa được thay thế.
+  - `src/components/pro2-bar.ts`: lắng nghe `tabs:sync` / `browser:tabs` và ưu tiên `https://i.ytimg.com/vi/<id>/hqdefault.jpg` (fallback về `m.coverDataUrl` nếu lỗi tải).
+- **Bất biến cần giữ:** `msig` phải phân biệt được hai `cover_data_url` khác nhau cùng `Some(...)`.
+
+---
+
+## 7. Bỏ 2 tùy chọn "Ghim cố định sát cạnh" và "Tạm ẩn Taskbar gốc"
+- **Đã sửa:**
+  - `src/windows/settings/main.ts`: gỡ bỏ 2 dòng toggle `pinnedBar` và `hideTaskbarOnly` khỏi mục *Thanh Taskbar Windows* (chỉ giữ *Thay thế hoàn toàn* và *Tự ẩn dock khi chơi game / xem phim*).
+  - `src/core/store.ts`: ép `pinnedBar = false` và `hideTaskbarOnly = false` khi hydrate `state.json` cũ để người dùng từng bật trước đó không bị kẹt trạng thái ẩn.

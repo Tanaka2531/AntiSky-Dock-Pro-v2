@@ -29,16 +29,16 @@ impl Default for MediaState {
     }
 }
 
-static LAST_COVER: OnceLock<Mutex<(String, Option<String>)>> = OnceLock::new();
+static LAST_COVER: OnceLock<Mutex<(String, Option<String>, u64, usize)>> = OnceLock::new();
 
-fn cover_cache() -> &'static Mutex<(String, Option<String>)> {
-    LAST_COVER.get_or_init(|| Mutex::new((String::new(), None)))
+fn cover_cache() -> &'static Mutex<(String, Option<String>, u64, usize)> {
+    LAST_COVER.get_or_init(|| Mutex::new((String::new(), None, 0, 0)))
 }
 
 #[cfg(target_os = "windows")]
 fn read_thumbnail_data_url(
     thumb: &windows::Storage::Streams::IRandomAccessStreamReference,
-) -> Option<String> {
+) -> Option<(String, usize)> {
     use base64::Engine;
     use windows::Storage::Streams::DataReader;
 
@@ -62,8 +62,9 @@ fn read_thumbnail_data_url(
     let loaded = reader.LoadAsync(size as u32).ok()?.get().ok()?;
     let mut buf = vec![0u8; loaded as usize];
     reader.ReadBytes(&mut buf).ok()?;
+    let len = buf.len();
     let b64 = base64::engine::general_purpose::STANDARD.encode(&buf);
-    Some(format!("data:{mime};base64,{b64}"))
+    Some((format!("data:{mime};base64,{b64}"), len))
 }
 
 #[cfg(target_os = "windows")]
@@ -150,14 +151,32 @@ pub fn get_media_state() -> MediaState {
         .unwrap_or((0, 0));
 
     let track_key = format!("{title}|{artist}");
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
     let cover_data_url = {
         let mut cache = cover_cache().lock().unwrap_or_else(|e| e.into_inner());
-        if cache.0 == track_key && cache.1.is_some() {
+        let same_track = cache.0 == track_key;
+        // Browsers (especially Cốc Cốc / Chrome) often publish their app logo as GSMTC thumbnail
+        // for the first few seconds before the real YouTube thumbnail finishes downloading.
+        // Re-poll thumbnail for the first 12s (or while small < 12KB) so real artwork replaces it.
+        if same_track && cache.1.is_some() && now_secs.saturating_sub(cache.2) >= 12 && cache.3 >= 12_000 {
             cache.1.clone()
         } else {
             let fetched = thumb_ref.as_ref().and_then(read_thumbnail_data_url);
-            *cache = (track_key, fetched.clone());
-            fetched
+            let first_seen = if same_track { cache.2 } else { now_secs };
+            match fetched {
+                Some((url, len)) => {
+                    *cache = (track_key, Some(url.clone()), first_seen, len);
+                    Some(url)
+                }
+                None if same_track => cache.1.clone(),
+                None => {
+                    *cache = (track_key, None, first_seen, 0);
+                    None
+                }
+            }
         }
     };
 

@@ -4,6 +4,7 @@ import {
   type DockAppEntry,
   type MediaState,
   type SystemStatus,
+  type TabItem,
   type WeatherForecastPayload,
 } from "../core/state";
 import type { AppStore } from "../core/store";
@@ -69,6 +70,7 @@ const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export class Pro2Bar {
   private apps: DockAppEntry[] = [];
   private media: MediaState | null = null;
+  private tabs: TabItem[] = [];
   private status: SystemStatus = { online: true, layout: "VIE" };
   private audio: AudioState = { volume: 50, muted: false };
   private brightness = 100;
@@ -128,6 +130,18 @@ export class Pro2Bar {
     void this.refreshInlineTray();
     window.setInterval(() => void this.refreshInlineTray(), 5000);
     void safeListen<string[]>("systray:pins-changed", () => void this.refreshInlineTray());
+    void safeListen<TabItem[]>("tabs:sync", (list) => {
+      if (Array.isArray(list)) {
+        this.tabs = list;
+        if (this.media?.hasSession) this.renderLeftPill();
+      }
+    });
+    void safeListen<{ tabs?: TabItem[] }>("browser:tabs", (p) => {
+      if (Array.isArray(p.tabs)) {
+        this.tabs = p.tabs;
+        if (this.media?.hasSession) this.renderLeftPill();
+      }
+    });
     void safeListen<boolean>("preview:hovered", (hovered) => {
       this.previewHovered = Boolean(hovered);
       if (this.previewHovered) {
@@ -257,18 +271,32 @@ export class Pro2Bar {
     if (this.root.classList.contains("pro2-unified")) {
       const br = this.root.getBoundingClientRect();
       if (br.width < 10) return;
-      const top = this.isCenterHovered ? 0 : Math.max(0, Math.floor(br.top - 4));
-      const rect = {
+      const capsuleTop = Math.max(0, Math.floor(br.top - 4));
+      const capsuleRect = {
         x: Math.max(0, Math.floor(br.left - 4)),
-        y: top,
+        y: capsuleTop,
         w: Math.ceil(br.width + 8),
-        h: Math.ceil(br.bottom - top + 8),
+        h: Math.ceil(br.bottom - capsuleTop + 8),
         r: 26,
       };
-      const sig = `UNI:${rect.x},${rect.y},${rect.w},${rect.h}`;
+      const rects = [capsuleRect];
+      if (this.isCenterHovered) {
+        const cr = this.centerPill.getBoundingClientRect();
+        if (cr.width >= 10) {
+          const headTop = Math.max(0, Math.floor(cr.top - 42));
+          rects.push({
+            x: Math.max(0, Math.floor(cr.left - 18)),
+            y: headTop,
+            w: Math.ceil(cr.width + 36),
+            h: Math.ceil(cr.bottom - headTop + 6),
+            r: 18,
+          });
+        }
+      }
+      const sig = `UNI:${rects.map((r) => `${r.x},${r.y},${r.w},${r.h}`).join("|")}`;
       if (sig === this.lastHitSig) return;
       this.lastHitSig = sig;
-      void setDockHitRegions([rect]);
+      void setDockHitRegions(rects);
       return;
     }
 
@@ -279,7 +307,9 @@ export class Pro2Bar {
 
     // Only expand Center Pill hit region upward while actively hovered for magnification/tooltip;
     // when idle, keep exact pill bounds so there is ZERO invisible dead zone above the dock!
-    const centerTop = this.isCenterHovered ? 0 : Math.max(0, Math.floor(cr.top - 4));
+    const centerTop = this.isCenterHovered
+      ? Math.max(0, Math.floor(cr.top - 42))
+      : Math.max(0, Math.floor(cr.top - 4));
     const centerSidePad = this.isCenterHovered ? 26 : 4;
 
     const rects = [
@@ -309,6 +339,31 @@ export class Pro2Bar {
     if (sig === this.lastHitSig) return;
     this.lastHitSig = sig;
     void setDockHitRegions(rects);
+  }
+
+  private resolveMediaCover(m: MediaState): { src: string | null; fallback: string } {
+    if (this.tabs.length) {
+      const ytTabs = this.tabs
+        .map((t) => ({
+          tab: t,
+          id: (t.url.match(/(?:v=|youtu\.be\/|embed\/|shorts\/)([\w-]{11})/) || [])[1] ?? null,
+        }))
+        .filter((x): x is { tab: TabItem; id: string } => Boolean(x.id));
+      if (ytTabs.length) {
+        const titleLower = (m.title || "").toLowerCase().trim();
+        const matched =
+          (titleLower
+            ? ytTabs.find((x) => x.tab.title.toLowerCase().includes(titleLower.slice(0, 18)))
+            : undefined) || ytTabs.find((x) => x.tab.active);
+        if (matched) {
+          return {
+            src: `https://i.ytimg.com/vi/${matched.id}/hqdefault.jpg`,
+            fallback: m.coverDataUrl || "",
+          };
+        }
+      }
+    }
+    return { src: m.coverDataUrl || null, fallback: "" };
   }
 
   public setApps(apps: DockAppEntry[]): void {
@@ -448,8 +503,9 @@ export class Pro2Bar {
     }
 
     const m = this.media;
-    const artHtml = m.coverDataUrl
-      ? `<img class="pro2-media-art" src="${esc(m.coverDataUrl)}" alt="" />`
+    const { src: coverSrc, fallback: coverFallback } = this.resolveMediaCover(m);
+    const artHtml = coverSrc
+      ? `<img class="pro2-media-art" src="${esc(coverSrc)}"${coverFallback ? ` onerror="this.onerror=null;this.src='${esc(coverFallback)}'"` : ""} alt="" />`
       : `<div class="pro2-media-art"></div>`;
 
     this.leftPill.innerHTML =
@@ -864,14 +920,18 @@ export class Pro2Bar {
       void broadcastSettings(this.store.settings);
       if (key === "weather") {
         this.openPopupKey = "weather";
-        // Align Weather card (268px wide) flush with the left border of the Dock pill
-        void showWeatherPopupWindow(this.weather, dockLeftEdge + 134, ay, this.store.settings.pos);
+        // Align Weather card (322px wide) 8px inward from the left border of the Dock pill
+        void showWeatherPopupWindow(this.weather, dockLeftEdge + 169, ay, this.store.settings.pos);
       } else if (key === "video") {
         void safeInvoke("toggle_video_player", { open: null, payload: null });
       } else if (key === "media" && this.media) {
         this.openPopupKey = "media";
-        // Align Media card (340px wide) flush with the left border of the Dock pill
-        void showMediaPopupWindow(this.media, dockLeftEdge + 170, ay, this.store.settings.pos);
+        const resolved = this.resolveMediaCover(this.media);
+        const mediaPayload = resolved.src
+          ? { ...this.media, coverDataUrl: resolved.src }
+          : this.media;
+        // Align Media card (340px wide) 8px inward from the left border of the Dock pill
+        void showMediaPopupWindow(mediaPayload, dockLeftEdge + 178, ay, this.store.settings.pos);
       }
     });
 
@@ -920,11 +980,15 @@ export class Pro2Bar {
             pos
           );
           break;
-        case "cal":
+        case "cal": {
           this.openPopupKey = "cal";
+          const dockRightEdge = Math.round(
+            (this.root.classList.contains("pro2-unified") ? this.root : this.rightPill).getBoundingClientRect().right
+          );
           void safeEmit("calendar:state", this.store.calendar);
-          void toggleCalendarWindow(Math.round(r.right), pos, true, ay);
+          void toggleCalendarWindow(Math.min(Math.round(r.right), dockRightEdge - 16), pos, true, ay);
           break;
+        }
         case "qs":
           this.openPopupKey = "qs";
           void showQuickSettingsPopupWindow(
