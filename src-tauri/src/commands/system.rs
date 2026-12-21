@@ -163,19 +163,24 @@ pub fn restart_as_admin(app: AppHandle) -> Result<(), String> {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let verb: Vec<u16> = OsStr::new("runas").encode_wide().chain(Some(0)).collect();
         let file: Vec<u16> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
+        let params: Vec<u16> = OsStr::new("--restart-admin").encode_wide().chain(Some(0)).collect();
 
         let res = unsafe {
             ShellExecuteW(
                 None,
                 PCWSTR(verb.as_ptr()),
                 PCWSTR(file.as_ptr()),
-                PCWSTR::null(),
+                PCWSTR(params.as_ptr()),
                 PCWSTR::null(),
                 SW_SHOWNORMAL,
             )
         };
         if (res.0 as isize) <= 32 {
             return Err("Người dùng đã hủy hoặc không thể nâng quyền Admin (UAC)".into());
+        }
+        crate::win::appbar::remove_appbar();
+        if crate::win::taskbar::is_taskbar_hidden() {
+            crate::win::taskbar::restore_windows_taskbar();
         }
         // Cleanly exit current non-elevated instance so elevated instance takes over
         app.exit(0);

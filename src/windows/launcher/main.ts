@@ -528,6 +528,15 @@ function buildResults(): void {
   renderList();
 }
 
+let buildRaf = 0;
+function scheduleBuildResults(): void {
+  if (buildRaf) return;
+  buildRaf = window.requestAnimationFrame(() => {
+    buildRaf = 0;
+    if (launcherMode === "search" && !aiPanel) buildResults();
+  });
+}
+
 function renderList(): void {
   if (launcherMode === "ai") {
     const msgsHtml = chatHistory
@@ -794,24 +803,24 @@ void safeListen<DockSettings>("settings:sync", (s) => {
 void safeListen<TabItem[]>("tabs:sync", (list) => {
   if (Array.isArray(list)) {
     tabs = list;
-    if (launcherMode === "search" && !aiPanel) buildResults();
+    if (launcherMode === "search" && !aiPanel) scheduleBuildResults();
   }
 });
 void safeListen<ClipItem[]>("clips:sync", (list) => {
   if (Array.isArray(list)) {
     clips = list;
-    if (launcherMode === "search" && !aiPanel) buildResults();
+    if (launcherMode === "search" && !aiPanel) scheduleBuildResults();
   }
 });
 void safeListen<{ tabs?: TabItem[] }>("browser:tabs", (p) => {
   if (Array.isArray(p.tabs) && !tabs.length) {
     tabs = p.tabs;
-    if (launcherMode === "search" && !aiPanel) buildResults();
+    if (launcherMode === "search" && !aiPanel) scheduleBuildResults();
   }
 });
 void safeListen<ShortcutItem[]>("shortcuts:sync", (list) => {
   shortcuts = list;
-  if (launcherMode === "search" && !aiPanel) buildResults();
+  if (launcherMode === "search" && !aiPanel) scheduleBuildResults();
 });
 
 void safeListen("launcher:opened", () => {
@@ -824,22 +833,15 @@ void safeListen("launcher:opened", () => {
       void listInstalledApps().then((list) => {
         if (list) {
           installed = list;
-          if (launcherMode === "search" && !aiPanel) buildResults();
+          if (launcherMode === "search" && !aiPanel) scheduleBuildResults();
         }
       });
     }
-    buildResults();
+    scheduleBuildResults();
   } else {
     updateModeUi();
   }
   inp.focus();
-  window.setTimeout(() => focusSearchInput(), 60);
-  window.setTimeout(() => {
-    if (document.activeElement !== inp) focusSearchInput();
-  }, 180);
-  window.setTimeout(() => {
-    if (document.activeElement !== inp) focusSearchInput();
-  }, 340);
 });
 
 void safeEmit("settings:request");

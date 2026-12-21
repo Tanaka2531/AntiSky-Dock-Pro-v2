@@ -120,8 +120,9 @@ pub fn toggle_settings_window(app: AppHandle, open: Option<bool>) -> Result<(), 
             .visible(false)
             .build()
         {
-            let _ = position_and_show_settings(&app_c, Some(true));
             win::vibrancy::strip_native_caption_buttons(&_win, false);
+            win::vibrancy::apply_dwm_theme(&_win, false);
+            let _ = position_and_show_settings(&app_c, Some(true));
             let _ = app_c.emit("popup:visibility", serde_json::json!({ "label": "settings", "open": true }));
         }
     });
@@ -161,17 +162,17 @@ pub fn toggle_launcher_window(app: AppHandle, open: Option<bool>) -> Result<(), 
         let _ = win.with_webview(|wv| unsafe {
             let _ = wv.controller().SetIsVisible(true);
         });
-        let _ = app.emit("launcher:opened", ());
         let _ = win.show();
         bring_popup_above_dock(&app, &win, true);
-        // Wait for Alt key release (when triggered via Alt+Space) then re-assert foreground + WebView2 focus,
+        let _ = app.emit("launcher:opened", ());
+        // Wait for Alt key release (when triggered via Alt+Space) then perform one clean focus pass,
         // AND watch VK_ESCAPE while launcher is visible so Esc ALWAYS closes it 100% reliably
         let app_delayed = app.clone();
         std::thread::spawn(move || {
             #[cfg(target_os = "windows")]
             {
                 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_MENU};
-                for _ in 0..30 {
+                for _ in 0..24 {
                     let alt_down =
                         unsafe { (GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0 };
                     if !alt_down {
@@ -180,20 +181,15 @@ pub fn toggle_launcher_window(app: AppHandle, open: Option<bool>) -> Result<(), 
                     std::thread::sleep(std::time::Duration::from_millis(15));
                 }
             }
-            for ms in [0u64, 80u64] {
-                if ms > 0 {
-                    std::thread::sleep(std::time::Duration::from_millis(ms));
-                }
-                let app_ui = app_delayed.clone();
-                let _ = app_delayed.run_on_main_thread(move || {
-                    if let Some(w) = app_ui.get_webview_window("launcher") {
-                        if w.is_visible().unwrap_or(false) {
-                            bring_popup_above_dock(&app_ui, &w, true);
-                            let _ = app_ui.emit("launcher:focus", ());
-                        }
+            let app_ui = app_delayed.clone();
+            let _ = app_delayed.run_on_main_thread(move || {
+                if let Some(w) = app_ui.get_webview_window("launcher") {
+                    if w.is_visible().unwrap_or(false) {
+                        bring_popup_above_dock(&app_ui, &w, true);
+                        let _ = app_ui.emit("launcher:focus", ());
                     }
-                });
-            }
+                }
+            });
             #[cfg(target_os = "windows")]
             {
                 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
@@ -223,7 +219,6 @@ pub fn toggle_launcher_window(app: AppHandle, open: Option<bool>) -> Result<(), 
         });
     } else {
         let _ = win.hide();
-        trim_hidden_window_memory(&app, &win);
         enforce_z_order(&app);
     }
     let _ = app.emit("popup:visibility", serde_json::json!({ "label": "launcher", "open": should_open }));
@@ -268,6 +263,7 @@ pub fn toggle_calendar_window(
         let _ = cal.set_position(target_pos);
     }
     let _ = app.emit("calendar:opened", ());
+    win::vibrancy::strip_native_caption_buttons(&cal, false);
     let _ = cal.show();
     bring_popup_above_dock(&app, &cal, true);
     spawn_calendar_outside_click_watcher(&app);
@@ -319,6 +315,7 @@ pub fn show_tab_preview(
         let _ = pv.set_position(target_pos);
     }
     wake_webview_visibility(&app, &pv);
+    win::vibrancy::strip_native_caption_buttons(&pv, false);
     let _ = pv.show();
     bring_popup_above_dock(&app, &pv, false);
     Ok(())
@@ -364,6 +361,7 @@ pub fn show_window_preview(
         let _ = pv.set_position(target_pos);
     }
     wake_webview_visibility(&app, &pv);
+    win::vibrancy::strip_native_caption_buttons(&pv, false);
     let _ = pv.show();
     bring_popup_above_dock(&app, &pv, false);
 
@@ -432,6 +430,7 @@ pub fn show_multi_window_preview(
         let _ = pv.set_position(target_pos);
     }
     wake_webview_visibility(&app, &pv);
+    win::vibrancy::strip_native_caption_buttons(&pv, false);
     let _ = pv.show();
     bring_popup_above_dock(&app, &pv, false);
 
@@ -539,6 +538,7 @@ pub fn show_app_context_popup(
 
     let _ = app.emit("ctxmenu:data", &entry);
     wake_webview_visibility(&app, &ctx);
+    win::vibrancy::strip_native_caption_buttons(&ctx, false);
     let _ = ctx.show();
     bring_popup_above_dock(&app, &ctx, true);
     spawn_ctxmenu_outside_click_watcher(&app);
@@ -604,6 +604,7 @@ pub fn show_folder_popup(
 
     let _ = app.emit("ctxmenu:folder", &folder);
     wake_webview_visibility(&app, &ctx);
+    win::vibrancy::strip_native_caption_buttons(&ctx, false);
     let _ = ctx.show();
     bring_popup_above_dock(&app, &ctx, true);
     spawn_ctxmenu_outside_click_watcher(&app);
@@ -651,6 +652,7 @@ pub fn show_volume_popup(
         }),
     );
     wake_webview_visibility(&app, &ctx);
+    win::vibrancy::strip_native_caption_buttons(&ctx, false);
     let _ = ctx.show();
     bring_popup_above_dock(&app, &ctx, true);
     spawn_ctxmenu_outside_click_watcher(&app);
@@ -686,6 +688,7 @@ pub fn show_systray_popup(
 
     let _ = app.emit("ctxmenu:systray", &icons);
     wake_webview_visibility(&app, &ctx);
+    win::vibrancy::strip_native_caption_buttons(&ctx, false);
     let _ = ctx.show();
     bring_popup_above_dock(&app, &ctx, true);
     spawn_ctxmenu_outside_click_watcher(&app);
@@ -740,6 +743,7 @@ pub fn show_start_menu_popup(
 
     let _ = app.emit("ctxmenu:start", ());
     wake_webview_visibility(&app, &ctx);
+    win::vibrancy::strip_native_caption_buttons(&ctx, false);
     let _ = ctx.show();
     bring_popup_above_dock(&app, &ctx, true);
     let _ = app.emit("popup:visibility", serde_json::json!({ "label": "contextmenu", "open": true }));
@@ -792,6 +796,7 @@ pub fn show_quick_settings_popup(
         }),
     );
     wake_webview_visibility(&app, &ctx);
+    win::vibrancy::strip_native_caption_buttons(&ctx, false);
     let _ = ctx.show();
     bring_popup_above_dock(&app, &ctx, true);
     spawn_ctxmenu_outside_click_watcher(&app);
@@ -941,6 +946,7 @@ pub fn show_weather_popup(
 
     let _ = app.emit("ctxmenu:weather", &weather);
     wake_webview_visibility(&app, &ctx);
+    win::vibrancy::strip_native_caption_buttons(&ctx, false);
     let _ = ctx.show();
     bring_popup_above_dock(&app, &ctx, true);
     spawn_ctxmenu_outside_click_watcher(&app);
@@ -975,6 +981,7 @@ pub fn show_media_popup(
 
     let _ = app.emit("ctxmenu:media", &media);
     wake_webview_visibility(&app, &ctx);
+    win::vibrancy::strip_native_caption_buttons(&ctx, false);
     let _ = ctx.show();
     bring_popup_above_dock(&app, &ctx, true);
     spawn_ctxmenu_outside_click_watcher(&app);

@@ -374,7 +374,27 @@ pub fn bring_popup_above_dock(app: &AppHandle, win: &WebviewWindow, focus: bool)
 
                     let _ = ShowWindow(hwnd, SW_SHOW);
                     let _ = BringWindowToTop(hwnd);
-                    let _ = SetForegroundWindow(hwnd);
+                    if !SetForegroundWindow(hwnd).as_bool() {
+                        use windows::Win32::UI::Input::KeyboardAndMouse::{
+                            SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
+                            KEYEVENTF_KEYUP, VIRTUAL_KEY,
+                        };
+                        let dummy = [INPUT {
+                            r#type: INPUT_KEYBOARD,
+                            Anonymous: INPUT_0 {
+                                ki: KEYBDINPUT {
+                                    wVk: VIRTUAL_KEY(0),
+                                    wScan: 0,
+                                    dwFlags: KEYEVENTF_KEYUP,
+                                    time: 0,
+                                    dwExtraInfo: 0,
+                                },
+                            },
+                        }];
+                        let _ = SendInput(&dummy, std::mem::size_of::<INPUT>() as i32);
+                        let _ = BringWindowToTop(hwnd);
+                        let _ = SetForegroundWindow(hwnd);
+                    }
 
                     if target_tid != 0 && target_tid != cur_tid && target_tid != fg_tid {
                         let _ = AttachThreadInput(cur_tid, target_tid, false);
@@ -874,6 +894,7 @@ pub fn position_and_show_settings(app: &AppHandle, open: Option<bool>) -> Result
     let _ = win.set_size(PhysicalSize::new(final_w as u32, final_h as u32));
     let _ = win.set_position(PhysicalPosition::new(px, py));
     force_webview_bounds_sync(&win, final_w as u32, final_h as u32);
+    win::vibrancy::strip_native_caption_buttons(&win, false);
     let _ = win.show();
     bring_popup_above_dock(app, &win, true);
     Ok(())

@@ -85,3 +85,43 @@
 - **Đã sửa:**
   - `src/windows/settings/main.ts`: gỡ bỏ 2 dòng toggle `pinnedBar` và `hideTaskbarOnly` khỏi mục *Thanh Taskbar Windows* (chỉ giữ *Thay thế hoàn toàn* và *Tự ẩn dock khi chơi game / xem phim*).
   - `src/core/store.ts`: ép `pinnedBar = false` và `hideTaskbarOnly = false` khi hydrate `state.json` cũ để người dùng từng bật trước đó không bị kẹt trạng thái ẩn.
+
+---
+
+## 8. Triệt để lỗi nháy 3 nút mặc định Windows (`— □ ×`) trước khi tự ẩn trên mọi popup/form riêng
+- **Nguyên nhân:** Ở một số popup/form (`settings`, `calendar`, `contextmenu`, `preview`, v.v.), `strip_native_caption_buttons` trước đó chỉ chạy lúc `.setup` hoặc sau khi `.show()`, và vẫn còn cờ `WS_BORDER | WS_DLGFRAME` hoặc DWM transition animation nên Windows kịp vẽ 1 frame thanh tiêu đề có 3 nút `— □ ×` rồi mới ẩn.
+- **Đã sửa:**
+  - `src-tauri/src/win/vibrancy.rs` (`strip_native_caption_buttons`): xóa thêm `WS_BORDER | WS_DLGFRAME` và set `DWMWA_TRANSITIONS_FORCEDISABLED = 1` để tắt animation chuyển cảnh non-client của DWM.
+  - `src-tauri/src/commands/windows.rs` & `src-tauri/src/core/window_manager.rs` (`position_and_show_settings`): gọi `strip_native_caption_buttons` **trước** `.show()` trên tất cả popup/form (`settings`, `calendar`, `preview`, `contextmenu` các loại).
+- **Bất biến cần giữ:** Mọi lệnh `.show()` cho cửa sổ frameless (hoặc tạo mới qua `WebviewWindowBuilder`) đều phải gọi `strip_native_caption_buttons` **trước** khi hiện cửa sổ.
+
+---
+
+## 9. Lỗi hover vào thanh icon Dock bị cắt chữ / cắt góc trên
+- **Nguyên nhân:** Khi giới hạn `centerHeadroomRect` / `centerTop` ở mức `cr.top - 42` và lề ngang `18px–26px`, phần chữ tooltip và icon phóng đại (`mag`) nổi lên trên bị `SetWindowRgn` cắt mất phần đỉnh.
+- **Đã sửa:**
+  - `src/components/pro2-bar.ts` (`syncHitRegionsNow`): khi `isCenterHovered = true`, mở `headTop = 0` và mở rộng ngang `±48px` **chỉ riêng** cho `centerPill` (vẫn giữ `capsuleRect` sát pill trong `pro2-unified`, kết hợp `SetWindowRgn(..., false)` để không bị vệt xám Win 10).
+- **Bất biến cần giữ:** Không giới hạn chiều cao vùng `centerHeadroomRect` khi `isCenterHovered = true` dưới chiều cao phóng đại + tooltip (`~60px+`).
+
+---
+
+## 10. Lỗi nút "Khởi động lại với quyền Admin" không tự mở lại
+- **Nguyên nhân:** `restart_as_admin` gọi `ShellExecuteW("runas")` rồi `app.exit(0)`. Tiến trình mới (Admin) chạy song song khi tiến trình cũ chưa kịp thoát và giải phóng mutex `Local\antiSky_Dock_SingleInstance_v1`, khiến tiến trình Admin tưởng đã có instance chạy nên tự thoát ngay (`AlreadyRunning => return`), đồng thời không dọn AppBar/Taskbar trước khi thoát.
+- **Đã sửa:**
+  - `src-tauri/src/commands/system.rs` (`restart_as_admin`): truyền tham số `--restart-admin` cho `ShellExecuteW`, dọn `remove_appbar()` và khôi phục Taskbar (nếu đang ẩn) trước `app.exit(0)`.
+  - `src-tauri/src/main.rs`: nếu có cờ `--restart-admin`, retry `acquire_single_instance_lock()` tối đa 40 lần × 100ms (4 giây) để chờ tiến trình cũ thoát hẳn thay vì thoát sớm.
+- **Bất biến cần giữ:** Luôn giữ cơ chế retry mutex với `--restart-admin` khi đổi logic single-instance.
+
+---
+
+## 11. Tối ưu `Alt + Space` (focus chắc chắn + mở tức thì, không nặng)
+- **Nguyên nhân:**
+  1. Cửa sổ `launcher` bị `trim_hidden_window_memory` (`K32EmptyWorkingSet`) sau khi boot, mỗi 5 phút, và mỗi lần đóng → mở lại bị page-fault WebView2 gây khựng/nặng.
+  2. `launcher:opened` gọi `buildResults()` nhiều lần liên tiếp cho từng event (`tabs:sync`, `clips:sync`, `shortcuts:sync`, `opened`) và spam 3 timer `focusSearchInput()` qua IPC.
+  3. Windows có thể chặn `SetForegroundWindow` nếu chưa có input event mở khóa foreground lock.
+- **Đã sửa:**
+  - `src-tauri/src/lib.rs`, `src-tauri/src/workers/mod.rs`, `src-tauri/src/commands/windows.rs`: bỏ `"launcher"` khỏi `trim_hidden_window_memory` để giữ WebView2 warm trong RAM.
+  - `src-tauri/src/core/window_manager.rs` (`bring_popup_above_dock`): nếu `SetForegroundWindow` trả về `false`, gửi 1 `SendInput` `KEYEVENTF_KEYUP` (`VIRTUAL_KEY(0)`) rồi gọi lại `BringWindowToTop` + `SetForegroundWindow`.
+  - `src-tauri/src/commands/windows.rs` (`toggle_launcher_window`): `win.show()` và `bring_popup_above_dock` trước khi emit `launcher:opened`, rồi chỉ 1 pass focus sau khi `VK_MENU` nhả.
+  - `src/windows/launcher/main.ts`: gộp các lần `buildResults()` vào `scheduleBuildResults()` (`requestAnimationFrame`) và bỏ 3 `setTimeout` spam IPC.
+

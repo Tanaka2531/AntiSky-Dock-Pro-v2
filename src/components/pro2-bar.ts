@@ -283,12 +283,11 @@ export class Pro2Bar {
       if (this.isCenterHovered) {
         const cr = this.centerPill.getBoundingClientRect();
         if (cr.width >= 10) {
-          const headTop = Math.max(0, Math.floor(cr.top - 42));
           rects.push({
-            x: Math.max(0, Math.floor(cr.left - 18)),
-            y: headTop,
-            w: Math.ceil(cr.width + 36),
-            h: Math.ceil(cr.bottom - headTop + 6),
+            x: Math.max(0, Math.floor(cr.left - 48)),
+            y: 0,
+            w: Math.ceil(cr.width + 96),
+            h: Math.ceil(cr.bottom + 6),
             r: 18,
           });
         }
@@ -307,10 +306,8 @@ export class Pro2Bar {
 
     // Only expand Center Pill hit region upward while actively hovered for magnification/tooltip;
     // when idle, keep exact pill bounds so there is ZERO invisible dead zone above the dock!
-    const centerTop = this.isCenterHovered
-      ? Math.max(0, Math.floor(cr.top - 42))
-      : Math.max(0, Math.floor(cr.top - 4));
-    const centerSidePad = this.isCenterHovered ? 26 : 4;
+    const centerTop = this.isCenterHovered ? 0 : Math.max(0, Math.floor(cr.top - 4));
+    const centerSidePad = this.isCenterHovered ? 48 : 4;
 
     const rects = [
       {

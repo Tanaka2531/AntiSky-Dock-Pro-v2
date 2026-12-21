@@ -564,7 +564,7 @@ pub fn spawn_all_workers(app: AppHandle) {
     {
         let app = app.clone();
         spawn_safe_loop("ram-gc", move || {
-            for lbl in ["calendar", "contextmenu", "preview", "notifications", "settings", "launcher", "restore", "island", "snip", "desktopwidget", "videoplayer"] {
+            for lbl in ["calendar", "contextmenu", "preview", "notifications", "settings", "restore", "island", "snip", "desktopwidget", "videoplayer"] {
                 if let Some(w) = app.get_webview_window(lbl) {
                     if !w.is_visible().unwrap_or(false) {
                         trim_hidden_window_memory(&app, &w);

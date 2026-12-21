@@ -222,8 +222,8 @@ pub fn run() {
                     win::vibrancy::apply_acrylic_backdrop(&w, true, false);
                 }
             }
-            // Trim idle RAM of all hidden secondary WebView2 windows immediately after boot
-            for lbl in ["settings", "launcher", "calendar", "contextmenu", "preview", "notifications", "restore", "island"] {
+            // Trim idle RAM of secondary WebView2 windows after boot (keep launcher warm for instant Alt+Space)
+            for lbl in ["settings", "calendar", "contextmenu", "preview", "notifications", "restore", "island"] {
                 if let Some(w) = app.get_webview_window(lbl) {
                     if !w.is_visible().unwrap_or(false) {
                         window_manager::trim_hidden_window_memory(app.handle(), &w);

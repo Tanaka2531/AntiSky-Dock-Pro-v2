@@ -59,18 +59,25 @@ fn is_windows_11() -> bool {
 #[cfg(target_os = "windows")]
 pub fn strip_native_caption_buttons(window: &WebviewWindow, keep_thickframe: bool) {
     use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
         GetWindowLongW, SetWindowLongW, SetWindowPos, GWL_STYLE, SWP_FRAMECHANGED,
-        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_CAPTION, WS_MAXIMIZEBOX,
-        WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_BORDER, WS_CAPTION,
+        WS_DLGFRAME, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
     };
 
     if let Ok(raw_hwnd) = window.hwnd() {
         let hwnd = HWND(raw_hwnd.0);
         unsafe {
             let style = GetWindowLongW(hwnd, GWL_STYLE);
-            let mut mask =
-                (WS_CAPTION.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0 | WS_MAXIMIZEBOX.0) as i32;
+            let mut mask = (WS_CAPTION.0
+                | WS_SYSMENU.0
+                | WS_MINIMIZEBOX.0
+                | WS_MAXIMIZEBOX.0
+                | WS_BORDER.0
+                | WS_DLGFRAME.0) as i32;
             if !keep_thickframe {
                 mask |= WS_THICKFRAME.0 as i32;
             }
@@ -87,6 +94,13 @@ pub fn strip_native_caption_buttons(window: &WebviewWindow, keep_thickframe: boo
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
                 );
             }
+            let disable: i32 = 1;
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_TRANSITIONS_FORCEDISABLED,
+                &disable as *const i32 as *const _,
+                std::mem::size_of::<i32>() as u32,
+            );
         }
     }
 }

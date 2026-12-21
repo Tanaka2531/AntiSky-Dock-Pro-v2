@@ -52,10 +52,23 @@ fn acquire_single_instance_lock() -> SingleInstanceStatus {
 
 fn main() {
     #[cfg(target_os = "windows")]
-    let _instance_guard = match acquire_single_instance_lock() {
-        SingleInstanceStatus::Acquired(h) => Some(h),
-        SingleInstanceStatus::FallbackAllow => None,
-        SingleInstanceStatus::AlreadyRunning => return,
+    let _instance_guard = {
+        let is_admin_restart = std::env::args().any(|a| a == "--restart-admin");
+        let mut status = acquire_single_instance_lock();
+        if is_admin_restart {
+            for _ in 0..40 {
+                if !matches!(status, SingleInstanceStatus::AlreadyRunning) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                status = acquire_single_instance_lock();
+            }
+        }
+        match status {
+            SingleInstanceStatus::Acquired(h) => Some(h),
+            SingleInstanceStatus::FallbackAllow => None,
+            SingleInstanceStatus::AlreadyRunning => return,
+        }
     };
 
     antisky_dock_lib::run();
