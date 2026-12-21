@@ -203,6 +203,9 @@ pub fn spawn_emergency_hotkey(app: AppHandle) {
                     let _ = app.emit("dock:toggle-profile", ());
                 } else if let Some(action) = registered.get(&id) {
                     if action == "launcher" {
+                        let _ = windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(
+                            std::process::id(),
+                        );
                         let app_c = app.clone();
                         let _ = app.run_on_main_thread(move || {
                             let _ = crate::commands::windows::toggle_launcher_window(app_c, None);

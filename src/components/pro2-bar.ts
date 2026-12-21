@@ -106,6 +106,7 @@ export class Pro2Bar {
   private hitRegionTimer = 0;
   private lastHitSig = "";
   private isCenterHovered = false;
+  private centerHoverWatchdog = 0;
   private previewTimer = 0;
   private previewHideTimer = 0;
   private previewHovered = false;
@@ -131,6 +132,7 @@ export class Pro2Bar {
     void this.refreshInlineTray();
     window.setInterval(() => void this.refreshInlineTray(), 5000);
     void safeListen<string[]>("systray:pins-changed", () => void this.refreshInlineTray());
+    void safeListen("systray:changed", () => void this.refreshInlineTray());
     void safeListen<TabItem[]>("tabs:sync", (list) => {
       if (Array.isArray(list)) {
         this.tabs = list;
@@ -161,6 +163,15 @@ export class Pro2Bar {
           this.openPopupKey = null;
         }
       }
+    });
+    void safeListen("window:switched", () => {
+      this.resetCenterHover();
+    });
+    window.addEventListener("blur", () => {
+      this.resetCenterHover();
+    });
+    document.addEventListener("mouseleave", () => {
+      this.resetCenterHover();
     });
     void safeListen("dock:toggle-video-card", () => {
       const r = this.leftPill.getBoundingClientRect();
@@ -224,6 +235,25 @@ export class Pro2Bar {
     this.updateClock();
     this.scheduleHitRegionsSync();
     window.addEventListener("resize", () => this.scheduleHitRegionsSync());
+  }
+
+  private resetCenterHover(): void {
+    window.clearTimeout(this.centerHoverWatchdog);
+    window.cancelAnimationFrame(this.magRaf);
+    this.applyMagnification(null);
+    if (this.isCenterHovered) {
+      this.isCenterHovered = false;
+      this.syncHitRegionsNow();
+    }
+  }
+
+  private bumpCenterHoverWatchdog(): void {
+    window.clearTimeout(this.centerHoverWatchdog);
+    this.centerHoverWatchdog = window.setTimeout(() => {
+      if (this.isCenterHovered && !this.centerPill.matches(":hover")) {
+        this.resetCenterHover();
+      }
+    }, 1500);
   }
 
   public scheduleHitRegionsSync(): void {
@@ -677,6 +707,7 @@ export class Pro2Bar {
         this.isCenterHovered = true;
         this.syncHitRegionsNow();
       }
+      this.bumpCenterHoverWatchdog();
     });
     this.centerPill.addEventListener("pointermove", (e) => {
       if (this.dragReorder?.active) return;
@@ -684,17 +715,13 @@ export class Pro2Bar {
         this.isCenterHovered = true;
         this.syncHitRegionsNow();
       }
+      this.bumpCenterHoverWatchdog();
       const x = e.clientX;
       window.cancelAnimationFrame(this.magRaf);
       this.magRaf = window.requestAnimationFrame(() => this.applyMagnification(x));
     });
     this.centerPill.addEventListener("pointerleave", () => {
-      window.cancelAnimationFrame(this.magRaf);
-      this.applyMagnification(null);
-      if (this.isCenterHovered) {
-        this.isCenterHovered = false;
-        this.scheduleHitRegionsSync();
-      }
+      this.resetCenterHover();
       // Give 340ms grace so the user can move cursor UP onto the Live Preview cards without it vanishing!
       this.scheduleHidePreview(340);
     });
@@ -754,6 +781,7 @@ export class Pro2Bar {
         return;
       }
       if (target.dataset.folderId) {
+        this.resetCenterHover();
         const fKey = `folder:${target.dataset.folderId}`;
         if (this.shouldToggleClose(fKey)) return;
         if (this.openPopupKey) this.closeActivePopup();
@@ -808,6 +836,7 @@ export class Pro2Bar {
         }
       }
       void activateApp(targetHwnd, app.path, wins.length > 1);
+      this.resetCenterHover();
       this.onAppActivated();
     });
 

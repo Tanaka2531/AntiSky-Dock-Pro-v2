@@ -220,7 +220,7 @@ pub fn toggle_launcher_window(app: AppHandle, open: Option<bool>) -> Result<(), 
                     if w.is_visible().unwrap_or(false) {
                         bring_popup_above_dock(&app_ui, &w, true);
                         let _ = app_ui.emit("launcher:focus", ());
-                        let _ = w.eval("window.focus();const el=document.getElementById('ln-q');if(el){el.focus();}");
+                        let _ = w.eval("window.focus();const el=document.getElementById('ln-q');if(el){el.focus();el.setSelectionRange(el.value.length,el.value.length);}");
                     }
                 }
             });
@@ -229,7 +229,8 @@ pub fn toggle_launcher_window(app: AppHandle, open: Option<bool>) -> Result<(), 
             let _ = app_delayed.run_on_main_thread(move || {
                 if let Some(w) = app_ui2.get_webview_window("launcher") {
                     if w.is_visible().unwrap_or(false) {
-                        let _ = w.eval("window.focus();const el=document.getElementById('ln-q');if(el&&document.activeElement!==el){el.focus();}");
+                        bring_popup_above_dock(&app_ui2, &w, true);
+                        let _ = w.eval("window.focus();const el=document.getElementById('ln-q');if(el){el.focus();el.setSelectionRange(el.value.length,el.value.length);}");
                     }
                 }
             });
@@ -360,6 +361,7 @@ pub fn show_tab_preview(
     win::vibrancy::strip_native_caption_buttons(&pv, false);
     let _ = pv.show();
     bring_popup_above_dock(&app, &pv, false);
+    spawn_preview_auto_hide_watcher(&app);
     Ok(())
 }
 
@@ -419,6 +421,7 @@ pub fn show_window_preview(
             (pv_h as i32 - pad).max(top + 1),
         );
     }
+    spawn_preview_auto_hide_watcher(&app);
     Ok(())
 }
 
@@ -487,8 +490,80 @@ pub fn show_multi_window_preview(
         }
         let _ = win::dwm_preview::attach_thumbnails(dst_raw.0 as isize, &slots);
     }
+    spawn_preview_auto_hide_watcher(&app);
     Ok(())
 }
+
+#[cfg(target_os = "windows")]
+fn spawn_preview_auto_hide_watcher(app: &AppHandle) {
+    use std::sync::atomic::AtomicBool;
+    static PREVIEW_WATCHER_RUNNING: AtomicBool = AtomicBool::new(false);
+    if PREVIEW_WATCHER_RUNNING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app_c = app.clone();
+    std::thread::spawn(move || {
+        use windows::Win32::Foundation::{HWND, POINT, RECT};
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect};
+
+        let mut outside_ticks: u32 = 0;
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            let Some(pv) = app_c.get_webview_window("preview") else {
+                break;
+            };
+            if !pv.is_visible().unwrap_or(false) {
+                break;
+            }
+            let mut pt = POINT::default();
+            if unsafe { GetCursorPos(&mut pt) }.is_err() {
+                continue;
+            }
+            let in_rect = |w: &tauri::WebviewWindow, pad: i32| -> bool {
+                if let Ok(raw) = w.hwnd() {
+                    let mut rc = RECT::default();
+                    if unsafe { GetWindowRect(HWND(raw.0), &mut rc) }.is_ok() {
+                        return pt.x >= rc.left - pad
+                            && pt.x <= rc.right + pad
+                            && pt.y >= rc.top - pad
+                            && pt.y <= rc.bottom + pad;
+                    }
+                }
+                false
+            };
+            let inside_pv = in_rect(&pv, 12);
+            let inside_dock = app_c
+                .get_webview_window("dock")
+                .map(|d| in_rect(&d, 12))
+                .unwrap_or(false);
+
+            let clicked = unsafe {
+                ((GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0)
+                    || ((GetAsyncKeyState(VK_RBUTTON.0 as i32) as u16 & 0x8000) != 0)
+            };
+
+            if inside_pv || inside_dock {
+                outside_ticks = 0;
+            } else {
+                outside_ticks += 1;
+                if clicked || outside_ticks >= 4 {
+                    win::dwm_preview::unregister_thumbnail();
+                    let _ = pv.hide();
+                    trim_hidden_window_memory(&app_c, &pv);
+                    enforce_z_order(&app_c);
+                    break;
+                }
+            }
+        }
+        PREVIEW_WATCHER_RUNNING.store(false, Ordering::SeqCst);
+    });
+}
+
+#[cfg(not(target_os = "windows"))]
+fn spawn_preview_auto_hide_watcher(_app: &AppHandle) {}
 
 #[tauri::command]
 pub fn hide_tab_preview(app: AppHandle) -> Result<(), String> {
@@ -731,14 +806,20 @@ pub fn show_systray_popup(
 }
 
 #[tauri::command]
-pub fn invoke_systray_icon(
+pub async fn invoke_systray_icon(
     hwnd: isize,
     uid: u32,
     callback_msg: u32,
     version: u32,
     button: String,
 ) -> Result<(), String> {
-    win::systray::invoke_tray_icon(hwnd, uid, callback_msg, version, &button)
+    tauri::async_runtime::spawn_blocking(move || {
+        // Let hide_window("contextmenu") + enforce_z_order finish before activating the target app/menu
+        std::thread::sleep(std::time::Duration::from_millis(35));
+        win::systray::invoke_tray_icon(hwnd, uid, callback_msg, version, &button)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -778,6 +859,7 @@ pub fn show_start_menu_popup(
     win::vibrancy::strip_native_caption_buttons(&ctx, false);
     let _ = ctx.show();
     bring_popup_above_dock(&app, &ctx, true);
+    spawn_ctxmenu_outside_click_watcher(&app);
     let _ = app.emit("popup:visibility", serde_json::json!({ "label": "contextmenu", "open": true }));
     Ok(())
 }

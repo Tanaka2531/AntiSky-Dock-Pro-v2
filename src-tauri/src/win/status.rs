@@ -136,10 +136,9 @@ pub fn open_tray_overflow_at(
             }
         }
 
-        // Windows 10: click the real TrayNotifyWnd chevron Button so all live tray icons populate & work natively
-        if let Ok(tray) = FindWindowW(w!("Shell_TrayWnd"), None) {
-            if !tray.0.is_null() {
-                if let Ok(notify) = FindWindowExW(tray, None, w!("TrayNotifyWnd"), None) {
+        // Windows 10: click the real Explorer TrayNotifyWnd chevron Button so all live tray icons populate & work natively
+        if let Some(tray) = crate::win::systray::find_real_explorer_tray_hwnd() {
+            if let Ok(notify) = FindWindowExW(tray, None, w!("TrayNotifyWnd"), None) {
                     if !notify.0.is_null() {
                         if let Ok(btn) = FindWindowExW(notify, None, w!("Button"), None) {
                             if !btn.0.is_null() {
@@ -201,7 +200,6 @@ pub fn open_tray_overflow_at(
                 }
             }
         }
-    }
 
     // Windows 11 (22H2/24H2 XAML overflow) & Win10 reliable fallback:
     // Win+B focuses system tray overflow chevron, then Space opens the native overflow popup!

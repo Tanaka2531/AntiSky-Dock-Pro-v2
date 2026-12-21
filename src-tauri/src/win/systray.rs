@@ -5,7 +5,7 @@
 //! - Extracts `HICON` -> PNG Data URL (with `.exe` icon cache fallback) and sends standard Win32 callback messages on left/right click.
 
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -24,6 +24,29 @@ pub struct TrayIconEntry {
 static TRAY_STARTED: AtomicBool = AtomicBool::new(false);
 static REAL_EXPLORER_TRAY: AtomicIsize = AtomicIsize::new(0);
 static TRAY_ICONS: OnceLock<Mutex<Vec<TrayIconEntry>>> = OnceLock::new();
+static TRAY_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+static LAST_TRAY_EMIT_MS: AtomicU64 = AtomicU64::new(0);
+
+fn notify_tray_changed() {
+    use tauri::Emitter;
+    let Some(app) = TRAY_APP.get() else {
+        return;
+    };
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let prev = LAST_TRAY_EMIT_MS.load(Ordering::Relaxed);
+    if now_ms.saturating_sub(prev) < 250 {
+        return;
+    }
+    if LAST_TRAY_EMIT_MS
+        .compare_exchange(prev, now_ms, Ordering::SeqCst, Ordering::Relaxed)
+        .is_ok()
+    {
+        let _ = app.emit("systray:changed", ());
+    }
+}
 
 fn tray_icons() -> &'static Mutex<Vec<TrayIconEntry>> {
     TRAY_ICONS.get_or_init(|| Mutex::new(Vec::new()))
@@ -195,8 +218,14 @@ mod imp {
         }
 
         if header.message == NIM_DELETE {
+            let mut removed = false;
             if let Ok(mut list) = tray_icons().lock() {
+                let before = list.len();
                 list.retain(|it| it.id != key);
+                removed = list.len() != before;
+            }
+            if removed {
+                notify_tray_changed();
             }
             return;
         }
@@ -216,8 +245,14 @@ mod imp {
         }
 
         if (flags & NIF_STATE) != 0 && (nid.dw_state_mask & NIS_HIDDEN) != 0 && (nid.dw_state & NIS_HIDDEN) != 0 {
+            let mut removed = false;
             if let Ok(mut list) = tray_icons().lock() {
+                let before = list.len();
                 list.retain(|it| it.id != key);
+                removed = list.len() != before;
+            }
+            if removed {
+                notify_tray_changed();
             }
             return;
         }
@@ -323,6 +358,18 @@ mod imp {
                 });
             }
         }
+        notify_tray_changed();
+    }
+
+    pub fn find_real_explorer_tray_hwnd() -> Option<HWND> {
+        let mut raw = REAL_EXPLORER_TRAY.load(Ordering::Relaxed);
+        if raw == 0 || unsafe { !IsWindow(HWND(raw as *mut _)).as_bool() } {
+            raw = find_real_explorer_tray();
+            if raw != 0 {
+                REAL_EXPLORER_TRAY.store(raw, Ordering::SeqCst);
+            }
+        }
+        (raw != 0).then(|| HWND(raw as *mut _))
     }
 
     unsafe extern "system" fn tray_wnd_proc(
@@ -333,13 +380,20 @@ mod imp {
     ) -> LRESULT {
         if msg == WM_COPYDATA && lparam.0 != 0 {
             let cds = &*(lparam.0 as *const COPYDATASTRUCT);
-            handle_tray_copydata(cds);
+            if cds.dwData == 1 {
+                handle_tray_copydata(cds);
+            }
 
-            // Forward intact to real Windows Explorer Shell_TrayWnd so native taskbar stays 100% healthy!
-            let real_hwnd = REAL_EXPLORER_TRAY.load(Ordering::Relaxed);
+            // Forward intact to real Windows Explorer Shell_TrayWnd so native taskbar &
+            // Shell_NotifyIconGetRect (dwData == 3, used by Electron/Zalo) return Explorer's real result!
+            let mut real_hwnd = REAL_EXPLORER_TRAY.load(Ordering::Relaxed);
+            if real_hwnd == 0 || !IsWindow(HWND(real_hwnd as *mut _)).as_bool() {
+                real_hwnd = find_real_explorer_tray();
+                REAL_EXPLORER_TRAY.store(real_hwnd, Ordering::SeqCst);
+            }
             if real_hwnd != 0 && real_hwnd != hwnd.0 as isize {
                 let mut res: usize = 0;
-                let _ = SendMessageTimeoutW(
+                if SendMessageTimeoutW(
                     HWND(real_hwnd as *mut _),
                     WM_COPYDATA,
                     wparam,
@@ -347,14 +401,19 @@ mod imp {
                     SMTO_ABORTIFHUNG,
                     80,
                     Some(&mut res),
-                );
+                )
+                .0 != 0
+                {
+                    return LRESULT(res as isize);
+                }
             }
             return LRESULT(1);
         }
         DefWindowProcW(hwnd, msg, wparam, lparam)
     }
 
-    pub fn start_systray_host_once() {
+    pub fn start_systray_host_once(app: tauri::AppHandle) {
+        let _ = TRAY_APP.set(app);
         if TRAY_STARTED.swap(true, Ordering::SeqCst) {
             return;
         }
@@ -453,6 +512,61 @@ mod imp {
         }
     }
 
+    fn find_visible_top_window_for_pid(pid: u32) -> Option<HWND> {
+        use windows::Win32::Foundation::{BOOL, RECT};
+        use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EnumWindows, GetWindowLongW, GetWindowRect, IsWindowVisible, GWL_EXSTYLE,
+            WS_EX_TOOLWINDOW,
+        };
+        if pid == 0 {
+            return None;
+        }
+        struct Ctx {
+            pid: u32,
+            found: isize,
+        }
+        unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+            let ctx = &mut *(lparam.0 as *mut Ctx);
+            if !IsWindowVisible(hwnd).as_bool() {
+                return BOOL(1);
+            }
+            let mut wpid: u32 = 0;
+            GetWindowThreadProcessId(hwnd, Some(&mut wpid));
+            if wpid != ctx.pid {
+                return BOOL(1);
+            }
+            let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            if (ex & WS_EX_TOOLWINDOW.0) != 0 {
+                return BOOL(1);
+            }
+            let mut cloaked: u32 = 0;
+            let _ = DwmGetWindowAttribute(
+                hwnd,
+                DWMWA_CLOAKED,
+                &mut cloaked as *mut u32 as *mut _,
+                std::mem::size_of::<u32>() as u32,
+            );
+            if cloaked != 0 {
+                return BOOL(1);
+            }
+            let mut rc = RECT::default();
+            if GetWindowRect(hwnd, &mut rc).is_ok()
+                && (rc.right - rc.left) > 40
+                && (rc.bottom - rc.top) > 40
+            {
+                ctx.found = hwnd.0 as isize;
+                return BOOL(0);
+            }
+            BOOL(1)
+        }
+        let mut ctx = Ctx { pid, found: 0 };
+        unsafe {
+            let _ = EnumWindows(Some(enum_cb), LPARAM(&mut ctx as *mut Ctx as isize));
+        }
+        (ctx.found != 0).then(|| HWND(ctx.found as *mut _))
+    }
+
     pub fn invoke_tray_icon(
         hwnd_raw: isize,
         uid: u32,
@@ -460,6 +574,9 @@ mod imp {
         version: u32,
         button: &str,
     ) -> Result<(), String> {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            BringWindowToTop, GetForegroundWindow, IsIconic, ShowWindow, SW_RESTORE,
+        };
         if hwnd_raw == 0 || callback_msg == 0 {
             return Err("Invalid tray target".into());
         }
@@ -468,44 +585,77 @@ mod imp {
             if !IsWindow(hwnd).as_bool() {
                 return Err("Tray window closed".into());
             }
+            let mut target_pid: u32 = 0;
+            GetWindowThreadProcessId(hwnd, Some(&mut target_pid));
+            if target_pid != 0 {
+                let _ = AllowSetForegroundWindow(target_pid);
+            }
             let _ = AllowSetForegroundWindow(ASFW_ANY);
-            let _ = SetForegroundWindow(hwnd);
 
             let mut pt = POINT::default();
             let _ = GetCursorPos(&mut pt);
             let xy_wparam = WPARAM((pt.x as u16 as usize) | ((pt.y as u16 as usize) << 16));
             let is_v4 = version >= 4;
 
-            let send_ev = |ev: u32| {
-                if is_v4 {
+            let send_ev = |ev: u32| -> Result<(), String> {
+                let res = if is_v4 {
                     let lp = LPARAM(((ev as u16 as usize) | ((uid as u16 as usize) << 16)) as isize);
-                    let _ = PostMessageW(hwnd, callback_msg, xy_wparam, lp);
+                    PostMessageW(hwnd, callback_msg, xy_wparam, lp)
                 } else {
-                    let _ = PostMessageW(hwnd, callback_msg, WPARAM(uid as usize), LPARAM(ev as isize));
-                }
+                    PostMessageW(hwnd, callback_msg, WPARAM(uid as usize), LPARAM(ev as isize))
+                };
+                res.map_err(|_| {
+                    "Không thể gửi thao tác (app có thể đang chạy quyền Admin / UIPI)".to_string()
+                })
             };
 
             const NIN_SELECT: u32 = 0x0400;
             match button {
                 "right" => {
-                    send_ev(WM_RBUTTONDOWN);
-                    send_ev(WM_RBUTTONUP);
-                    send_ev(WM_CONTEXTMENU);
+                    let _ = SetForegroundWindow(hwnd);
+                    send_ev(WM_RBUTTONDOWN)?;
+                    send_ev(WM_RBUTTONUP)?;
+                    if is_v4 {
+                        let _ = send_ev(WM_CONTEXTMENU);
+                    }
                 }
                 "double" => {
-                    send_ev(WM_LBUTTONDBLCLK);
+                    send_ev(WM_LBUTTONDBLCLK)?;
+                    let _ = send_ev(WM_LBUTTONUP);
+                    std::thread::sleep(std::time::Duration::from_millis(90));
+                    if let Some(vis) = find_visible_top_window_for_pid(target_pid) {
+                        if IsIconic(vis).as_bool() {
+                            let _ = ShowWindow(vis, SW_RESTORE);
+                        }
+                        let _ = BringWindowToTop(vis);
+                        let _ = SetForegroundWindow(vis);
+                    }
                 }
                 _ => {
-                    send_ev(WM_LBUTTONDOWN);
-                    send_ev(WM_LBUTTONUP);
+                    let had_visible = find_visible_top_window_for_pid(target_pid);
+                    send_ev(WM_LBUTTONDOWN)?;
+                    send_ev(WM_LBUTTONUP)?;
                     if is_v4 {
-                        send_ev(NIN_SELECT);
-                    } else {
-                        // Apps like Zalo, Steam, IDM, UniKey (v0/v3 tray icons) often require double-click
-                        // to restore their main window from tray!
-                        std::thread::sleep(std::time::Duration::from_millis(25));
-                        send_ev(WM_LBUTTONDBLCLK);
-                        send_ev(WM_LBUTTONUP);
+                        let _ = send_ev(NIN_SELECT);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(90));
+                    let mut vis = find_visible_top_window_for_pid(target_pid);
+                    if !is_v4
+                        && (vis.is_none()
+                            || (had_visible == vis
+                                && vis.map(|v| GetForegroundWindow() != v).unwrap_or(false)))
+                    {
+                        let _ = send_ev(WM_LBUTTONDBLCLK);
+                        let _ = send_ev(WM_LBUTTONUP);
+                        std::thread::sleep(std::time::Duration::from_millis(90));
+                        vis = find_visible_top_window_for_pid(target_pid);
+                    }
+                    if let Some(vis_hwnd) = vis {
+                        if IsIconic(vis_hwnd).as_bool() {
+                            let _ = ShowWindow(vis_hwnd, SW_RESTORE);
+                        }
+                        let _ = BringWindowToTop(vis_hwnd);
+                        let _ = SetForegroundWindow(vis_hwnd);
                     }
                 }
             }
@@ -515,10 +665,13 @@ mod imp {
 }
 
 #[cfg(target_os = "windows")]
-pub use imp::{invoke_tray_icon, list_tray_icons, refresh_tray_icons, start_systray_host_once};
+pub use imp::{
+    find_real_explorer_tray_hwnd, invoke_tray_icon, list_tray_icons, refresh_tray_icons,
+    start_systray_host_once,
+};
 
 #[cfg(not(target_os = "windows"))]
-pub fn start_systray_host_once() {}
+pub fn start_systray_host_once(_app: tauri::AppHandle) {}
 #[cfg(not(target_os = "windows"))]
 pub fn list_tray_icons() -> Vec<TrayIconEntry> {
     Vec::new()

@@ -779,9 +779,8 @@ window.addEventListener("blur", () => {
 });
 
 void safeListen("launcher:focus", () => {
-  if (document.activeElement !== inp) {
-    inp.focus();
-  }
+  window.focus();
+  inp.focus();
 });
 
 void safeListen("window:switched", () => {

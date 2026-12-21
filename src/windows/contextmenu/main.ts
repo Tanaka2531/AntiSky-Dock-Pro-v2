@@ -693,6 +693,10 @@ ctx.addEventListener(
 );
 
 ctx.addEventListener("pointerdown", (e) => {
+  if (ctx.innerHTML.trim() === "") {
+    closeMenu();
+    return;
+  }
   if (e.button !== 0 || !currentFolder) return;
   const target = e.target as HTMLElement | null;
   if (!target || target.closest(".ctxw-x") || target.closest("input") || target.closest("button")) return;
@@ -832,6 +836,10 @@ ctx.addEventListener("pointerup", finishFolderDrag);
 ctx.addEventListener("pointercancel", finishFolderDrag);
 
 ctx.addEventListener("click", (e) => {
+  if (ctx.innerHTML.trim() === "") {
+    closeMenu();
+    return;
+  }
   if (suppressRowClick) {
     e.preventDefault();
     e.stopPropagation();

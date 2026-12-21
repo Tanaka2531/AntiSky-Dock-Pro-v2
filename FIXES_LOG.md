@@ -214,8 +214,51 @@
   2. `focus_webview_controller` trước đó bọc lại trong `app.run_on_main_thread` nên bị trễ 1 tick sau `SetForegroundWindow`, đồng thời không chặn `WM_SYSCOMMAND(SC_KEYMENU)` khi nhả phím `Alt`.
   3. `SendInput` fallback chỉ gửi mỗi `KEYEVENTF_KEYUP` khi `SetForegroundWindow` thất bại.
 - **Đã sửa:**
+  - `src-tauri/src/win/hotkey.rs`: gọi `AllowSetForegroundWindow(std::process::id())` ngay trong `WM_HOTKEY` khi nhận phím tắt `launcher` trước khi dispatch sang main thread.
   - `src-tauri/src/win/vibrancy.rs` (`install_frameless_subclass`): chặn `WM_SYSCOMMAND` khi `(wparam & 0xFFF0) == SC_KEYMENU` (`0xF100`) để nhả `Alt` không cướp focus.
-  - `src-tauri/src/core/window_manager.rs`: tách `focus_webview_controller_now` gọi đồng bộ `SetActiveWindow` + `MoveFocus(0)` + `AttachThreadInput` tới thread của `Chrome_RenderWidgetHostHWND` + `SetFocus`; `SendInput` fallback gửi đủ cặp `VK_MENU` down/up khi `Alt` không còn giữ.
-  - `src-tauri/src/commands/windows.rs` (`toggle_launcher_window`): gọi `win.eval("window.focus();...")` ngay sau `bring_popup_above_dock`, và sau khi `VK_MENU` nhả + 45ms gọi lại `bring_popup_above_dock` + `w.eval(...)`.
-- **Bất biến cần giữ:** Luôn giữ `SC_KEYMENU` filter trong `install_frameless_subclass` và `AttachThreadInput` trong `focus_webview_controller_now`.
+  - `src-tauri/src/core/window_manager.rs`: `bring_popup_above_dock` thêm fallback `SwitchToThisWindow(hwnd, true)` khi `SetForegroundWindow` trả về `false` lúc phím `Alt` vẫn đang giữ; `focus_webview_controller_now` giữ `MoveFocus(0)` và chỉ chạy `AttachThreadInput` + `SetFocus(Chrome_RenderWidgetHostHWND)` nếu `GetFocus()` vẫn rỗng hoặc nằm trên `TaoWindowClass`.
+  - `src-tauri/src/commands/windows.rs` (`toggle_launcher_window`) & `src/windows/launcher/main.ts`: bỏ guard `document.activeElement !== el` (vì `activeElement` có thể đã là `#ln-q` dù `document.hasFocus()` vẫn `false`), luôn gọi `window.focus(); el.focus();` và chạy lại `bring_popup_above_dock` ở pass trễ `90ms` sau khi nhả `Alt`.
+- **Bất biến cần giữ:** Luôn giữ `SC_KEYMENU` filter trong `install_frameless_subclass`, `AllowSetForegroundWindow` trong `WM_HOTKEY`, và `SwitchToThisWindow` fallback trong `bring_popup_above_dock`.
+
+---
+
+## 20. Sửa System Tray (`Shell_TrayWnd` forwarding, mở app từ tray không tắt/thao tác được, Zalo ẩn tray & thông báo)
+- **Nguyên nhân:**
+  1. `tray_wnd_proc` luôn trả về `LRESULT(1)` thay vì trả về kết quả thật từ `SendMessageTimeoutW` tới `Shell_TrayWnd` của `explorer.exe`, làm `Shell_NotifyIconGetRect` (`dwData == 3`, dùng bởi Zalo/Electron để định vị thông báo) và `Shell_NotifyIconW` nhận sai kết quả.
+  2. `taskbar.rs` và `status.rs` gọi `FindWindowW("Shell_TrayWnd", None)` nên bị trúng cửa sổ host `0x0` của chính antiSky Dock thay vì `explorer.exe`.
+  3. `invoke_tray_icon` gọi `SetForegroundWindow` lên cửa sổ tray ẩn (như `TTrayIcon` của XAMPP) khi click trái, gửi `WM_LBUTTONDBLCLK` mù ngay sau 25ms và gửi thừa `WM_CONTEXTMENU` cho icon `v0/v3` khi chuột phải, đồng thời chạy đồng bộ trước khi `contextmenu` kịp ẩn xong.
+  4. `pro2-bar.ts` chỉ poll inline tray mỗi 5s nên app mới thu nhỏ vào tray (như Zalo) không hiện ngay.
+- **Đã sửa:**
+  - `src-tauri/src/win/systray.rs`: xuất `find_real_explorer_tray_hwnd()`, trả về `LRESULT(res as isize)` từ Explorer trong `tray_wnd_proc`, chỉ parse icon khi `cds.dwData == 1`, phát sự kiện `systray:changed` (throttle 250ms) khi có thay đổi icon; viết lại `invoke_tray_icon` để không `SetForegroundWindow` lên hidden tray HWND khi click trái, chỉ double-click fallback khi `v0/v3` chưa bật được cửa sổ chính, tìm và focus cửa sổ hiển thị thật của `target_pid` (`EnumWindows` + `SW_RESTORE` + `SetForegroundWindow`), chỉ gửi `WM_CONTEXTMENU` với `v4`, và kiểm tra lỗi UIPI từ `PostMessageW`.
+  - `src-tauri/src/commands/windows.rs`: chuyển `invoke_systray_icon` sang `async` + `spawn_blocking` với độ trễ 35ms để `hide_window("contextmenu")` hoàn tất trước.
+  - `src-tauri/src/win/taskbar.rs`, `src-tauri/src/win/status.rs`: thay `FindWindowW("Shell_TrayWnd", None)` bằng `find_real_explorer_tray_hwnd()`.
+  - `src/components/pro2-bar.ts`: lắng nghe `systray:changed` để cập nhật inline tray tức thì.
+- **Bất biến cần giữ:** Mọi thao tác tới `Shell_TrayWnd` gốc của Windows phải đi qua `find_real_explorer_tray_hwnd()`, và `tray_wnd_proc` phải trả về `LRESULT(res as isize)` từ Explorer.
+
+---
+
+## 21. Sửa không bấm dừng được YouTube từ Dock trên một số máy / trình duyệt Chromium
+- **Nguyên nhân:**
+  1. `media_command` chỉ gọi `TryTogglePlayPauseAsync()` và bỏ qua kết quả `false`; nhiều trình duyệt Chromium (Chrome / Edge / Cốc Cốc) trên Win 10/11 đặt `IsPlayPauseToggleEnabled = false` dù vẫn hỗ trợ `TryPauseAsync()` / `TryPlayAsync()`.
+  2. `GetCurrentSession()` có thể trỏ sang session khác đang pause thay vì tab YouTube đang phát; đồng thời `commands/media.rs` đọc lại `get_media_state()` ngay ở `0ms` trước khi trình duyệt kịp cập nhật `PlaybackStatus`.
+- **Đã sửa:**
+  - `src-tauri/src/win/media.rs`: thêm `pick_best_session` ưu tiên session đang `Playing` trong `GetSessions()`; `media_command("toggle")` gọi trực tiếp `TryPauseAsync()` / `TryPlayAsync()` theo `PlaybackStatus` hiện tại, fallback sang `TryTogglePlayPauseAsync()`, rồi cuối cùng fallback sang `VK_MEDIA_PLAY_PAUSE` (`SendInput`). `next`/`prev` cũng fallback sang `VK_MEDIA_NEXT_TRACK`/`VK_MEDIA_PREV_TRACK` nếu GSMTC trả về `false`.
+  - `src-tauri/src/commands/media.rs`: chờ `75ms` sau `media_command` rồi mới đọc lại `get_media_state()` và phát `media:sync`.
+- **Bất biến cần giữ:** Luôn giữ chuỗi `TryPauseAsync`/`TryPlayAsync` → `TryTogglePlayPauseAsync` → `VK_MEDIA_PLAY_PAUSE` fallback để tương thích cả Chromium lẫn app media UWP/Win32 trên Win 10 & Win 11.
+
+---
+
+## 22. Loại bỏ vùng "bóng ma" vô hình (`HWND_TOPMOST`) chặn click vào app khác
+- **Nguyên nhân:**
+  1. `Pro2Bar` mở rộng vùng `SetWindowRgn` của cửa sổ `dock` lên `y = 0` (`160–340px` phía trên thanh Dock) khi `isCenterHovered = true`; nếu chuột rời khỏi Dock nhanh hoặc chuyển app mà `pointerleave` bị hụt, `isCenterHovered` bị kẹt `true`, tạo vùng trong suốt chặn click ngay phía trên Dock.
+  2. `show_start_menu_popup` thiếu `spawn_ctxmenu_outside_click_watcher(&app)`, và `contextmenu` có thể còn hiển thị rỗng nếu đóng/mở nhanh lệch nhịp.
+  3. Cửa sổ `preview` không có OS-level watcher tự ẩn nếu bị hụt sự kiện `mouseleave` từ `dock`/`preview`, nên có thể kẹt `visible` (hoặc trống) ở trên cùng.
+  4. Cửa sổ `island` (`380×116` `HWND_TOPMOST`) không gắn `SetWindowRgn` theo kích thước pill thật (`218×40` khi thu gọn, `372×112` khi mở rộng), nên phần nền trong suốt hai bên pill chặn click vào thanh tiêu đề/nút của app nằm phía dưới.
+- **Đã sửa:**
+  - `src/components/pro2-bar.ts`: thêm `resetCenterHover()` + watchdog `1500ms`, gọi reset ngay khi `blur`, `document mouseleave`, `window:switched` và khi bấm mở app/folder.
+  - `src/windows/contextmenu/main.ts`, `src-tauri/src/commands/windows.rs`: tự `closeMenu()` nếu click/pointerdown vào `contextmenu` lúc `innerHTML` rỗng; bổ sung `spawn_ctxmenu_outside_click_watcher(&app)` cho `show_start_menu_popup`; thêm `spawn_preview_auto_hide_watcher(&app)` (120ms, tự ẩn `preview` sau 480ms chuột nằm ngoài cả `preview` & `dock` hoặc khi click ra ngoài).
+  - `src-tauri/src/core/window_manager.rs` (`position_dynamic_island`): cắt `set_window_hit_regions` cho `island` đúng bằng kích thước pill thật (`218×40` hoặc `372×112`) để toàn bộ phần trong suốt xung quanh click-through 100%.
+- **Bất biến cần giữ:** Mọi cửa sổ `HWND_TOPMOST` có vùng trong suốt (`dock`, `island`) phải luôn giới hạn `SetWindowRgn` sát phần tử hiển thị và mọi popup (`contextmenu`, `preview`) đều phải có outside-click/auto-hide watcher phía Win32.
+
+
 

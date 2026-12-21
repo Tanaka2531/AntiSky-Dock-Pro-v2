@@ -210,7 +210,7 @@ pub fn enforce_z_order(_app: &AppHandle) {}
 pub fn focus_webview_controller_now(w: &WebviewWindow) {
     use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
     use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
-    use windows::Win32::UI::Input::KeyboardAndMouse::{SetActiveWindow, SetFocus};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetActiveWindow, SetFocus};
     use windows::Win32::UI::WindowsAndMessaging::{
         EnumChildWindows, GetClassNameW, GetWindowThreadProcessId,
     };
@@ -227,9 +227,13 @@ pub fn focus_webview_controller_now(w: &WebviewWindow) {
         let _ = ctrl.MoveFocus(std::mem::transmute(0i32));
     });
 
-    // 2) Ensure Win32 HWND focus sits on Chrome's inner widget window rather than outer TaoWindowClass
+    // 2) Only force Win32 SetFocus onto Chrome_RenderWidgetHostHWND if MoveFocus left focus on outer TaoWindowClass or NULL
     if let Ok(raw) = w.hwnd() {
         let top = HWND(raw.0);
+        let cur_focus = unsafe { GetFocus() };
+        if !cur_focus.0.is_null() && cur_focus != top {
+            return;
+        }
         struct FindChrome {
             best: HWND,
         }
@@ -359,8 +363,8 @@ pub fn bring_popup_above_dock(app: &AppHandle, win: &WebviewWindow, focus: bool)
     use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
     use windows::Win32::UI::WindowsAndMessaging::{
         AllowSetForegroundWindow, BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId,
-        SetForegroundWindow, SetWindowPos, ShowWindow, ASFW_ANY, HWND_TOPMOST, SWP_NOACTIVATE,
-        SWP_NOMOVE, SWP_NOSIZE, SW_SHOW,
+        SetForegroundWindow, SetWindowPos, ShowWindow, SwitchToThisWindow, ASFW_ANY, HWND_TOPMOST,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_SHOW,
     };
 
     if let Ok(raw) = win.hwnd() {
@@ -424,6 +428,7 @@ pub fn bring_popup_above_dock(app: &AppHandle, win: &WebviewWindow, focus: bool)
                             ];
                             let _ = SendInput(&dummy, std::mem::size_of::<INPUT>() as i32);
                         }
+                        SwitchToThisWindow(hwnd, true);
                         let _ = BringWindowToTop(hwnd);
                         let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetActiveWindow(hwnd);
                         let _ = SetForegroundWindow(hwnd);
@@ -1182,6 +1187,13 @@ pub fn position_dynamic_island(
     let ph = (lh * m.scale).round() as u32;
     let px = m.x + ((m.w - pw as i32) / 2);
     let py = m.y + (6.0 * m.scale).round() as i32;
+    let island_hit = win::vibrancy::HitRect {
+        x: if expanded { 4 } else { 81 },
+        y: 0,
+        w: if expanded { 372 } else { 218 },
+        h: if expanded { 112 } else { 40 },
+        r: if expanded { 26 } else { 20 },
+    };
 
     if let Some(island) = app.get_webview_window("island") {
         wake_webview_visibility(app, &island);
@@ -1189,6 +1201,7 @@ pub fn position_dynamic_island(
         let _ = island.set_size(PhysicalSize::new(pw, ph));
         let _ = island.set_position(PhysicalPosition::new(px, py));
         force_webview_bounds_sync(&island, pw, ph);
+        win::vibrancy::set_window_hit_regions(&island, &[island_hit]);
         win::vibrancy::strip_native_caption_buttons(&island, false);
         let _ = island.show();
         bring_popup_above_dock(app, &island, false);
@@ -1228,6 +1241,7 @@ pub fn position_dynamic_island(
                 let _ = island.set_size(PhysicalSize::new(pw, ph));
                 let _ = island.set_position(PhysicalPosition::new(px, py));
                 force_webview_bounds_sync(&island, pw, ph);
+                win::vibrancy::set_window_hit_regions(&island, &[island_hit]);
                 if crate::core::state::DYNAMIC_ISLAND_ON.load(Ordering::SeqCst) {
                     let _ = island.show();
                     bring_popup_above_dock(&app_ui, &island, false);

@@ -232,7 +232,7 @@ pub fn run() {
             }
 
             win::hotkey::spawn_emergency_hotkey(app.handle().clone());
-            win::systray::start_systray_host_once();
+            win::systray::start_systray_host_once(app.handle().clone());
             workers::spawn_all_workers(app.handle().clone());
             bridge::browser_ws::spawn_browser_ws_server(app.handle().clone());
             bridge::local_api::spawn_local_api_server(app.handle().clone());

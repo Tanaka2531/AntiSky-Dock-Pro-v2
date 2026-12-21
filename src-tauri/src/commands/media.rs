@@ -20,6 +20,7 @@ pub async fn media_control(
 ) -> Result<(), String> {
     let state = tauri::async_runtime::spawn_blocking(move || -> Result<MediaState, String> {
         win::media::media_command(&cmd, seek_secs)?;
+        std::thread::sleep(std::time::Duration::from_millis(75));
         Ok(win::media::get_media_state())
     })
     .await

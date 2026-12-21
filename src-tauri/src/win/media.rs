@@ -68,6 +68,79 @@ fn read_thumbnail_data_url(
 }
 
 #[cfg(target_os = "windows")]
+fn pick_best_session(
+    mgr: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager,
+) -> Option<windows::Media::Control::GlobalSystemMediaTransportControlsSession> {
+    use windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus;
+
+    let current = mgr.GetCurrentSession().ok();
+    if let Some(ref cur) = current {
+        let playing = cur
+            .GetPlaybackInfo()
+            .ok()
+            .and_then(|info| info.PlaybackStatus().ok())
+            .map(|s| s == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing)
+            .unwrap_or(false);
+        if playing {
+            return current;
+        }
+    }
+    if let Ok(list) = mgr.GetSessions() {
+        let count = list.Size().unwrap_or(0);
+        for i in 0..count {
+            if let Ok(s) = list.GetAt(i) {
+                let playing = s
+                    .GetPlaybackInfo()
+                    .ok()
+                    .and_then(|info| info.PlaybackStatus().ok())
+                    .map(|st| st == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing)
+                    .unwrap_or(false);
+                if playing {
+                    return Some(s);
+                }
+            }
+        }
+        if current.is_none() && count > 0 {
+            if let Ok(first) = list.GetAt(0) {
+                return Some(first);
+            }
+        }
+    }
+    current
+}
+
+#[cfg(target_os = "windows")]
+fn send_media_vk(vk: u16) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY,
+    };
+    let inputs = [
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VIRTUAL_KEY(vk),
+                    ..Default::default()
+                },
+            },
+        },
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VIRTUAL_KEY(vk),
+                    dwFlags: KEYEVENTF_KEYUP,
+                    ..Default::default()
+                },
+            },
+        },
+    ];
+    unsafe {
+        SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
+#[cfg(target_os = "windows")]
 pub fn get_media_state() -> MediaState {
     use windows::Media::Control::{
         GlobalSystemMediaTransportControlsSessionManager,
@@ -85,7 +158,7 @@ pub fn get_media_state() -> MediaState {
     let Ok(mgr) = op.get() else {
         return MediaState::default();
     };
-    let Ok(session) = mgr.GetCurrentSession() else {
+    let Some(session) = pick_best_session(&mgr) else {
         return MediaState::default();
     };
 
@@ -227,8 +300,15 @@ pub fn get_media_state() -> MediaState {
 
 #[cfg(target_os = "windows")]
 pub fn media_command(cmd: &str, seek_secs: Option<u64>) -> Result<(), String> {
-    use windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager;
+    use windows::Media::Control::{
+        GlobalSystemMediaTransportControlsSessionManager,
+        GlobalSystemMediaTransportControlsSessionPlaybackStatus,
+    };
     use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+
+    const VK_MEDIA_NEXT_TRACK: u16 = 0xB0;
+    const VK_MEDIA_PREV_TRACK: u16 = 0xB1;
+    const VK_MEDIA_PLAY_PAUSE: u16 = 0xB3;
 
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
@@ -238,17 +318,62 @@ pub fn media_command(cmd: &str, seek_secs: Option<u64>) -> Result<(), String> {
         .map_err(|e| e.to_string())?
         .get()
         .map_err(|e| e.to_string())?;
-    let session = mgr.GetCurrentSession().map_err(|e| e.to_string())?;
+    let Some(session) = pick_best_session(&mgr) else {
+        match cmd {
+            "toggle" => send_media_vk(VK_MEDIA_PLAY_PAUSE),
+            "next" => send_media_vk(VK_MEDIA_NEXT_TRACK),
+            "prev" => send_media_vk(VK_MEDIA_PREV_TRACK),
+            _ => {}
+        }
+        return Ok(());
+    };
 
     match cmd {
         "toggle" => {
-            let _ = session.TryTogglePlayPauseAsync().and_then(|o| o.get());
+            let is_playing = session
+                .GetPlaybackInfo()
+                .ok()
+                .and_then(|info| info.PlaybackStatus().ok())
+                .map(|s| s == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing)
+                .unwrap_or(false);
+            let mut ok = if is_playing {
+                session
+                    .TryPauseAsync()
+                    .and_then(|o| o.get())
+                    .unwrap_or(false)
+            } else {
+                session
+                    .TryPlayAsync()
+                    .and_then(|o| o.get())
+                    .unwrap_or(false)
+            };
+            if !ok {
+                ok = session
+                    .TryTogglePlayPauseAsync()
+                    .and_then(|o| o.get())
+                    .unwrap_or(false);
+            }
+            if !ok {
+                send_media_vk(VK_MEDIA_PLAY_PAUSE);
+            }
         }
         "next" => {
-            let _ = session.TrySkipNextAsync().and_then(|o| o.get());
+            let ok = session
+                .TrySkipNextAsync()
+                .and_then(|o| o.get())
+                .unwrap_or(false);
+            if !ok {
+                send_media_vk(VK_MEDIA_NEXT_TRACK);
+            }
         }
         "prev" => {
-            let _ = session.TrySkipPreviousAsync().and_then(|o| o.get());
+            let ok = session
+                .TrySkipPreviousAsync()
+                .and_then(|o| o.get())
+                .unwrap_or(false);
+            if !ok {
+                send_media_vk(VK_MEDIA_PREV_TRACK);
+            }
         }
         "seek" => {
             if let Some(secs) = seek_secs {
