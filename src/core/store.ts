@@ -247,7 +247,16 @@ export class AppStore {
         this.mediaFrame.live2dFile = saved.mediaFrame.live2dFile || null;
       }
       if (Array.isArray(saved.shortcuts) && saved.shortcuts.length) {
-        this.shortcuts.splice(0, this.shortcuts.length, ...saved.shortcuts);
+        const cleaned = saved.shortcuts.filter(
+          (s) =>
+            s &&
+            s.action !== "scene" &&
+            s.action !== "tnext" &&
+            s.action !== "tprev" &&
+            s.action !== "col" &&
+            (s.combo || "").trim().toLowerCase() !== "alt+s"
+        );
+        this.shortcuts.splice(0, this.shortcuts.length, ...(cleaned.length ? cleaned : INITIAL_SHORTCUTS));
       }
       if (Array.isArray(saved.scenes) && saved.scenes.length) {
         this.scenes.splice(0, this.scenes.length, ...saved.scenes);

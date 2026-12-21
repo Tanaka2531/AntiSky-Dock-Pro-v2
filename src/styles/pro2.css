@@ -398,8 +398,8 @@
 
 .dock-shell.pro2-active.pro2-maximized .pro2-app-item img,
 .dock-shell.pro2-active.pro2-maximized .pro2-trash-btn svg {
-  width: 26px;
-  height: 26px;
+  width: calc(36px - var(--p2-icon-pad, 4px) * 1.5);
+  height: calc(36px - var(--p2-icon-pad, 4px) * 1.5);
 }
 
 .dock-shell.pro2-active.pro2-maximized .pro2-folder-grid {
@@ -460,8 +460,8 @@
 }
 
 .pro2-app-item img {
-  width: calc(var(--p2-icon, 38px) - 8px);
-  height: calc(var(--p2-icon, 38px) - 8px);
+  width: calc(var(--p2-icon, 38px) - var(--p2-icon-pad, 4px) * 2);
+  height: calc(var(--p2-icon, 38px) - var(--p2-icon-pad, 4px) * 2);
   border-radius: var(--p2-radius, 22%);
   object-fit: contain;
   image-rendering: auto;
@@ -523,8 +523,8 @@
 }
 
 .pro2-trash-btn svg {
-  width: calc(var(--p2-icon, 38px) - 6px);
-  height: calc(var(--p2-icon, 38px) - 6px);
+  width: calc(var(--p2-icon, 38px) - var(--p2-icon-pad, 4px) * 2);
+  height: calc(var(--p2-icon, 38px) - var(--p2-icon-pad, 4px) * 2);
   pointer-events: none;
 }
 

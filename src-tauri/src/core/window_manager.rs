@@ -677,14 +677,10 @@ pub fn sync_dock_geometry(
             wy + wh - ph as i32 - eff_margin
         };
 
-        // For Pro 2 full-width bar (logical_h includes transparent magnification headroom),
-        // only reserve the actual 48px bar height in Windows AppBar so maximized apps sit FLUSH
-        // directly above the bar with ZERO empty wallpaper gap!
-        let appbar_h = if wm == "full" && !is_pinned {
-            (48.0 * m.scale).round() as i32
-        } else {
-            ph as i32
-        };
+        // For Pro 2 horizontal bar (logical_h includes transparent magnification headroom),
+        // ALWAYS reserve the actual 48px bar height in Windows AppBar so maximized browsers/apps
+        // sit flush right above the Dock with ZERO overlap and ZERO empty gap on Win10 & Win11!
+        let appbar_h = (48.0 * m.scale).round() as i32;
 
         (px, py, pw, ph, appbar_h)
     };

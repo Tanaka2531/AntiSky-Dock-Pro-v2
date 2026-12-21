@@ -73,6 +73,7 @@ export interface DockSettings {
   npWidth: number;
   size: number;
   dockPad?: number;
+  iconPad?: number;
   dockOffset?: number;
   iconRadius: number;
   mag: number;
@@ -485,6 +486,8 @@ export const DEFAULT_SETTINGS: DockSettings = {
   mcWidth: 220,
   npWidth: 280,
   size: 46,
+  dockPad: 10,
+  iconPad: 4,
   iconRadius: 22,
   mag: 1.55,
   col: false,
@@ -716,13 +719,8 @@ export const INITIAL_SCENES: SceneItem[] = [
 ];
 
 export const INITIAL_SHORTCUTS: ShortcutItem[] = [
-  { label: "Phát / Dừng nhạc", combo: "Alt+P", action: "play" },
   { label: "Bài sau", combo: "Alt+ArrowRight", action: "next" },
   { label: "Bài trước", combo: "Alt+ArrowLeft", action: "prev" },
-  { label: "Tab sau", combo: "Alt+]", action: "tnext" },
-  { label: "Tab trước", combo: "Alt+[", action: "tprev" },
-  { label: "Thu gọn dock", combo: "Alt+C", action: "col" },
-  { label: "Đổi cảnh", combo: "Alt+S", action: "scene" },
   { label: "Tắt / bật tiếng", combo: "Alt+M", action: "mute" },
   { label: "Mở lịch", combo: "Alt+L", action: "cal" },
   { label: "Tìm nhanh (Spotlight)", combo: "Alt+Space", action: "launcher" },

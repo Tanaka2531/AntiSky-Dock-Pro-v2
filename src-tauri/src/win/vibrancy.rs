@@ -236,18 +236,30 @@ pub fn configure_overlay_window(_window: &WebviewWindow, _no_activate: bool) {}
 #[cfg(target_os = "windows")]
 pub fn apply_dwm_theme(window: &WebviewWindow, is_light: bool) {
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
+    use windows::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWINDOWATTRIBUTE,
+    };
 
     if let Ok(raw_hwnd) = window.hwnd() {
         let hwnd = HWND(raw_hwnd.0);
         let dark: i32 = if is_light { 0 } else { 1 };
         unsafe {
-            let _ = DwmSetWindowAttribute(
+            // Win10 20H1+ / Win11 uses attribute 20; fallback to 19 for older Win10 1809–1909
+            if DwmSetWindowAttribute(
                 hwnd,
                 DWMWA_USE_IMMERSIVE_DARK_MODE,
                 &dark as *const i32 as *const _,
                 std::mem::size_of::<i32>() as u32,
-            );
+            )
+            .is_err()
+            {
+                let _ = DwmSetWindowAttribute(
+                    hwnd,
+                    DWMWINDOWATTRIBUTE(19),
+                    &dark as *const i32 as *const _,
+                    std::mem::size_of::<i32>() as u32,
+                );
+            }
         }
     }
 }
@@ -293,6 +305,7 @@ pub fn apply_acrylic_backdrop(window: &WebviewWindow, enabled: bool, is_light: b
 
     const WCA_ACCENT_POLICY: u32 = 19;
     const ACCENT_DISABLED: u32 = 0;
+    const ACCENT_ENABLE_BLURBEHIND: u32 = 3;
     const ACCENT_ENABLE_ACRYLICBLURBEHIND: u32 = 4;
 
     let Ok(raw_hwnd) = window.hwnd() else {
@@ -300,11 +313,17 @@ pub fn apply_acrylic_backdrop(window: &WebviewWindow, enabled: bool, is_light: b
     };
     strip_native_caption_buttons(window, false);
     let hwnd = HWND(raw_hwnd.0);
-    // Light translucent tint (0x26 = ~15% opacity) so live blurred desktop wallpaper shines clearly
+    // Light translucent tint (0x26 = ~15% opacity) so live blurred desktop wallpaper shines clearly.
+    // On Windows 10, use smooth ACCENT_ENABLE_BLURBEHIND (state 3) to avoid Win10 DWM Acrylic resize/move stutter.
     let tint_abgr: u32 = if is_light { 0x38_F4_F7_FC } else { 0x26_12_16_1E };
+    let win11 = is_windows_11();
     let mut policy = if enabled {
         AccentPolicy {
-            accent_state: ACCENT_ENABLE_ACRYLICBLURBEHIND,
+            accent_state: if win11 {
+                ACCENT_ENABLE_ACRYLICBLURBEHIND
+            } else {
+                ACCENT_ENABLE_BLURBEHIND
+            },
             accent_flags: 2,
             gradient_color: tint_abgr,
             animation_id: 0,

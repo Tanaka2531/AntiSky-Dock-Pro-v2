@@ -6,68 +6,8 @@
   <title>antiSky dock pro 2</title>
 </head>
 <body>
-  <div class="dock-shell" id="shell">
+  <div class="dock-shell pro2-active" id="shell">
     <div class="pro2-bar" id="pro2-bar"></div>
-    <div class="edit-bar" id="edit-bar">
-      <div class="edit-top">
-        <button class="sb on" id="btn-comp-drawer" data-ed="drawer" title="Mở kho chọn thêm/bớt Component và mẫu bố cục">＋ Thành phần ▾</button>
-        <div class="edit-acts">
-          <button class="sb" id="ed-undo" data-ed="undo" disabled title="Hoàn tác">↶</button>
-          <button class="sb" data-ed="reset" title="Đặt lại bố cục mặc định">↺</button>
-          <button class="sb on" data-ed="done" title="Hoàn tất sửa bố cục">✓ Xong</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="comp-drawer" id="comp-drawer">
-      <div class="cd-sec">
-        <span class="cd-lbl">Mẫu bố cục nhanh</span>
-        <div class="edit-presets">
-          <button class="sb" data-preset="minimal">1 hàng</button>
-          <button class="sb" data-preset="pro">2 hàng</button>
-          <button class="sb" data-preset="dashboard">3 hàng</button>
-        </div>
-      </div>
-      <div class="cd-sec">
-        <span class="cd-lbl">Thêm / Bớt Component (bật là hiện ngay)</span>
-        <div class="comp-picker" id="comp-picker"></div>
-      </div>
-    </div>
-
-    <div class="dock l-full" id="dock">
-      <div class="dock-grid" id="dock-grid"></div>
-      <div class="ctl" id="ctl">
-        <div class="ctl-items">
-          <button class="cb pw" data-c="off" title="Ẩn dock xuống thanh line">
-            <svg viewBox="0 0 24 24"><path d="M12 3v9M6.3 7a8 8 0 1 0 11.4 0" /></svg>
-          </button>
-          <button class="cb" data-c="pin" id="cbp" title="Ghim cố định (app mở ra tự chừa chỗ cho Dock)">
-            <svg viewBox="0 0 24 24"><path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" /></svg>
-          </button>
-          <button class="cb" data-c="col" id="cbc" title="Thu gọn / Mở rộng"></button>
-          <button class="cb" data-c="edit" id="cbe" title="Sửa bố cục (kéo thả lưới & thêm/bớt component)">
-            <svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
-          </button>
-          <button class="cb" data-c="set" title="Cài đặt">
-            <svg viewBox="0 0 24 24">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-            </svg>
-          </button>
-        </div>
-        <button class="cb ctl-more" id="cb-more" data-c="more" title="Menu điều khiển Dock (Nguồn / Ghim / Thu gọn / Sửa / Cài đặt)">
-          <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.8" fill="currentColor" stroke="none"/></svg>
-        </button>
-      </div>
-    </div>
-
-    <div class="dock-edge-resize" id="dock-edge-resize" title="Kéo để chỉnh độ rộng thanh Dock · Double-click đặt lại 310px">
-      <span class="dock-edge-grip"></span>
-      <span class="dock-edge-badge" id="dock-edge-badge"></span>
-    </div>
-
-    <div class="app-tip" id="app-tip"></div>
-    <div class="app-ctx" id="app-ctx"></div>
   </div>
   <script type="module" src="/src/windows/dock/main.ts"></script>
 </body>

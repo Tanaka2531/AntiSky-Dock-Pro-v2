@@ -121,17 +121,26 @@ pub fn set_replace_taskbar(
         win::taskbar::hide_windows_taskbar();
         if let Some(dock) = app.get_webview_window("dock") {
             let m = get_monitor_metrics_by_index(&app, mon_idx);
-            let phys_thick = (height.clamp(72.0, 560.0) * m.scale).round() as i32;
+            // Pro 2 maximized bar is exactly 48px tall: reserve 48px in Windows AppBar so
+            // maximized Chrome/Edge/VS Code stop cleanly right above the Dock on both Win10 & Win11!
+            let bar_logical = if height <= 64.0 { height.clamp(40.0, 64.0) } else { 48.0 };
+            let phys_thick = (bar_logical * m.scale).round() as i32;
             if let Ok(raw_hwnd) = dock.hwnd() {
-                win::appbar::set_appbar(
-                    raw_hwnd.0 as isize,
-                    AppBarEdge::from_str(&pos),
-                    m.x,
-                    m.y,
-                    m.w,
-                    m.h,
-                    phys_thick,
-                );
+                let raw_isize = raw_hwnd.0 as isize;
+                let edge_enum = AppBarEdge::from_str(&pos);
+                win::appbar::set_appbar(raw_isize, edge_enum, m.x, m.y, m.w, m.h, phys_thick);
+                // Re-assert AppBar after Win11's async ABM_SETSTATE (~160ms) settles so WorkArea stays reserved
+                let app_c = app.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(220));
+                    if get_replace_cfg().enabled {
+                        win::appbar::set_appbar(raw_isize, edge_enum, m.x, m.y, m.w, m.h, phys_thick);
+                        let app_ui = app_c.clone();
+                        let _ = app_c.run_on_main_thread(move || {
+                            crate::core::window_manager::enforce_z_order(&app_ui);
+                        });
+                    }
+                });
             }
         }
     } else {

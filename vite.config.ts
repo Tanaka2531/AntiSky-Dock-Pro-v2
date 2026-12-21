@@ -25,7 +25,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(__dirname, "index.html"),
-        calendar: resolve(__dirname, "calendar.html"),
         preview: resolve(__dirname, "preview.html"),
         contextmenu: resolve(__dirname, "contextmenu.html"),
         settings: resolve(__dirname, "settings.html"),

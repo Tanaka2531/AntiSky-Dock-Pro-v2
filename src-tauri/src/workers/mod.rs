@@ -500,6 +500,12 @@ pub fn spawn_all_workers(app: AppHandle) {
                     if LAST_MAXIMIZED_STATE.swap(maximized, Ordering::SeqCst) != maximized {
                         last_maximized = maximized;
                         let _ = app.emit("dock:maximized-state", maximized);
+                        if maximized && !GAME_FULLSCREEN_ACTIVE.load(Ordering::SeqCst) {
+                            let app_ui = app.clone();
+                            let _ = app.run_on_main_thread(move || {
+                                enforce_z_order(&app_ui);
+                            });
+                        }
                     }
                 }
             } else if LAST_MAXIMIZED_STATE.swap(false, Ordering::SeqCst) || last_maximized {

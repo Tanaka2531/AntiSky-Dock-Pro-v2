@@ -1,6 +1,5 @@
 import "../../styles/tokens.css";
 import "../../styles/popups.css";
-import "../../styles/widgets-responsive.css";
 import "../../styles/settings-pro.css";
 
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -8,12 +7,11 @@ import {
   applyThemeTokens,
   DEFAULT_SETTINGS,
   esc,
-  INITIAL_SCENES,
+  type DockAppEntry,
   type DockSettings,
   type InstalledAppEntry,
   type MacroType,
   type MonitorInfo,
-  type SceneItem,
   type ShortcutItem,
 } from "../../core/state";
 import {
@@ -23,6 +21,7 @@ import {
   exportBackup,
   focusWindowInput,
   getAutostart,
+  getDockApps,
   importBackup,
   installGithubUpdate,
   isRunningAsAdmin,
@@ -43,18 +42,18 @@ import {
   toggleDesktopIcons,
   toggleLauncherWindow,
   toggleSettingsWindow,
+  unpinApp,
   type UpdateCheckResult,
 } from "../../core/tauri-bridge";
 
-type SettingsTab = "pro2" | "widget" | "horiz" | "vert" | "system" | "widgets" | "shortcuts" | "apps";
+type SettingsTab = "pro2" | "widget" | "horiz" | "system" | "shortcuts" | "apps";
 
 const cd = document.querySelector<HTMLElement>("#cd")!;
 let S: DockSettings = { ...DEFAULT_SETTINGS };
-let SCN: SceneItem[] = INITIAL_SCENES.map((s) => ({ ...s }));
 let SC_LIST: ShortcutItem[] = [];
-let sci = -1;
 let monitors: MonitorInfo[] = [];
 let installedApps: InstalledAppEntry[] = [];
+let pinnedApps: DockAppEntry[] = [];
 let appQuery = "";
 let activeTab: SettingsTab = "pro2";
 let autostartOn = false;
@@ -177,19 +176,9 @@ const NAV_TABS: Array<[SettingsTab, string, string]> = [
     "Dock Ngang",
   ],
   [
-    "vert",
-    '<svg viewBox="0 0 24 24"><rect x="3" y="2" width="6" height="20" rx="2"/><path d="M13 6v12M17 9v6"/></svg>',
-    "Dock Dọc",
-  ],
-  [
     "system",
     '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>',
     "Game & Hệ thống",
-  ],
-  [
-    "widgets",
-    '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
-    "Thành phần",
   ],
   [
     "shortcuts",
@@ -256,6 +245,25 @@ async function refreshInstalledApps(force = false): Promise<void> {
   }
 }
 
+function findPinnedMatch(app: InstalledAppEntry): DockAppEntry | undefined {
+  const pl = app.path.toLowerCase();
+  const nl = app.name.trim().toLowerCase();
+  return pinnedApps.find((p) => {
+    if (!p.pinned) return false;
+    if (p.path.toLowerCase() === pl || p.id.toLowerCase() === pl) return true;
+    const pn = p.name.trim().toLowerCase();
+    return Boolean(pn && nl && (pn === nl || nl.endsWith(` ${pn}`) || pn.endsWith(` ${nl}`)));
+  });
+}
+
+async function refreshPinnedApps(): Promise<void> {
+  const list = await getDockApps();
+  if (list) {
+    pinnedApps = list.filter((a) => a.pinned);
+    if (activeTab === "apps") renderAppPickerList();
+  }
+}
+
 function renderAppPickerList(): void {
   const grid = document.querySelector<HTMLElement>("#ap-grid");
   if (!grid) return;
@@ -270,12 +278,14 @@ function renderAppPickerList(): void {
   }
   grid.innerHTML =
     filtered
-      .map(
-        (a, idx) =>
-          `<button class="ap-item" data-pin="${idx}" title="${esc(a.path)}">${
+      .map((a, idx) => {
+        const pinned = Boolean(findPinnedMatch(a));
+        return (
+          `<button class="ap-item${pinned ? " pinned" : ""}" data-pin="${idx}" title="${esc(a.path)}${pinned ? " (Đã ghim trên Dock — bấm để bỏ ghim)" : ""}">${
             a.iconDataUrl ? `<img src="${a.iconDataUrl}" alt="" />` : "📦"
-          }<span>${esc(a.name)}</span></button>`
-      )
+          }<span>${esc(a.name)}</span>${pinned ? `<span class="ap-pin-badge">📌 Đã ghim</span>` : ""}</button>`
+        );
+      })
       .join("") || '<div class="em">Không tìm thấy ứng dụng phù hợp</div>';
 }
 
@@ -283,9 +293,7 @@ const TAB_COLORS: Record<SettingsTab, string> = {
   pro2: "#4cc2ff",
   widget: "#b794ff",
   horiz: "#2dd4bf",
-  vert: "#2dd4bf",
   system: "#ffb454",
-  widgets: "#60a5fa",
   shortcuts: "#ff7ab6",
   apps: "#4ade80",
 };
@@ -316,16 +324,7 @@ function renderTabBody(): string {
       `</div></div>` +
       `<div class="sp-g2"><div class="sp-col">` +
       `<section class="sp-card"><h3>Kiểu thanh Dock</h3>` +
-      spRow(
-        "✨",
-        "#4cc2ff",
-        "Chế độ antiSky Dock Pro 2",
-        "3 Floating Pills · Liquid Glass",
-        `<button type="button" class="tgl${S.pro2Bar !== false ? " on" : ""}" data-t="pro2Bar" role="switch" aria-checked="${S.pro2Bar !== false}"><i></i></button>`
-      ) +
-      (S.pro2Bar !== false
-        ? spTg("pro2UnifiedBar", "🧩", "#b794ff", "Gom 3 cụm thành 1 thanh liền mạch", "Cân đối hai bên ngoài Desktop")
-        : "") +
+      spTg("pro2UnifiedBar", "🧩", "#b794ff", "Gom 3 cụm thành 1 thanh liền mạch", "Cân đối hai bên ngoài Desktop") +
       `</section>` +
       `<section class="sp-card"><h3>Chủ đề (Theme)</h3><div class="sp-tiles">` +
       TH.map(
@@ -460,38 +459,10 @@ function renderTabBody(): string {
       `<section class="sp-card sp-two"><h3>Biểu tượng & hiệu ứng hover</h3>` +
       spRow("🔳", "#4cc2ff", "Kích thước icon", "", `<div class="sp-rg"><b class="val-pill" id="l1">${S.size}px</b><input type="range" min="32" max="60" value="${S.size}" data-r="size"></div>`) +
       spRow("⭕", "#ff7ab6", "Độ bo góc khung icon", "", `<div class="sp-rg"><b class="val-pill" id="l9">${S.iconRadius ?? 22}%</b><input type="range" min="0" max="50" value="${S.iconRadius ?? 22}" data-r="iconRadius"></div>`) +
-      spRow("↔️", "#b794ff", "Khoảng trống viền Dock", "", `<div class="sp-rg"><b class="val-pill" id="l10">${S.dockPad ?? 10}px</b><input type="range" min="4" max="20" value="${S.dockPad ?? 10}" data-r="dockPad"></div>`) +
+      spRow("⬜", "#38bdf8", "Đệm trong khung icon", "Khoảng cách từ viền ô app vào hình icon", `<div class="sp-rg"><b class="val-pill" id="l15">${S.iconPad ?? 4}px</b><input type="range" min="0" max="12" value="${S.iconPad ?? 4}" data-r="iconPad"></div>`) +
+      spRow("↔️", "#b794ff", "Khoảng trống viền Dock", "Khoảng cách từ viền thanh Dock đến icon", `<div class="sp-rg"><b class="val-pill" id="l10">${S.dockPad ?? 10}px</b><input type="range" min="4" max="20" value="${S.dockPad ?? 10}" data-r="dockPad"></div>`) +
       spRow("⬆️", "#ffb454", "Độ cao so với mép màn hình", "", `<div class="sp-rg"><b class="val-pill" id="l11">${S.dockOffset ?? 10}px</b><input type="range" min="0" max="36" value="${S.dockOffset ?? 10}" data-r="dockOffset"></div>`) +
       spRow("🔍", "#4ade80", "Độ phóng to khi rê chuột", "", `<div class="sp-rg"><b class="val-pill" id="l2">${S.mag.toFixed(2)}x</b><input type="range" min="1" max="2" step="0.05" value="${S.mag}" data-r="mag"></div>`) +
-      (!isPro2 ? spTg("centerApps", "↔️", "#2dd4bf", "Căn giữa danh sách ứng dụng") : "") +
-      `</section>` +
-      (!isPro2
-        ? `<section class="sp-card"><h3>Bố cục Bento & Tự động thu gọn</h3><div style="padding:8px 18px 12px"><div class="g2">` +
-          LY.map(
-            (l) =>
-              `<div class="lc${S.layout === l[0] ? " on" : ""}" data-l="${l[0]}"><div class="wf" style="grid-template-columns:${WF[l[0]][0]}">${"<i></i>".repeat(WF[l[0]][1])}</div><b>${l[1]}</b><span>${l[2]}</span></div>`
-          ).join("") +
-          `</div></div>` +
-          spRow("👻", "#4cc2ff", "Tự động thu gọn", "", `<div class="sp-seg"><button class="sb${S.autoHideMode === "off" ? " on" : ""}" data-ah="off">Tắt</button><button class="sb${S.autoHideMode === "mini" ? " on" : ""}" data-ah="mini">Mini</button><button class="sb${S.autoHideMode === "line" ? " on" : ""}" data-ah="line">Line</button><button class="sb${S.autoHideMode === "intellihide" ? " on" : ""}" data-ah="intellihide">Thông minh</button></div>`) +
-          (S.autoHideMode === "mini" || S.autoHideMode === "line"
-            ? spRow("⏱️", "#ffb454", "Thời gian chờ", "", `<div class="sp-rg"><b class="val-pill" id="l4">${S.autoHideDelay}s</b><input type="range" min="2" max="20" value="${S.autoHideDelay}" data-r="autoHideDelay"></div>`)
-            : "") +
-          `</section>`
-        : "")
-    );
-  }
-
-  if (activeTab === "vert") {
-    return (
-      `<div class="sp-ph"><span class="sp-ic" style="--c:#2dd4bf">📐</span><div><h1>Dock Dọc</h1><p>Cấu hình thanh Dock cạnh trái / phải</p></div></div>` +
-      `<section class="sp-card"><h3>Vị trí Dock Dọc</h3>` +
-      spRow("📐", "#2dd4bf", "Đặt Dock dọc ở cạnh", "", `<div class="sp-seg"><button class="sb${S.pos === "left" ? " on" : ""}" data-pos="left">Cạnh Trái</button><button class="sb${S.pos === "right" ? " on" : ""}" data-pos="right">Cạnh Phải</button></div>`) +
-      spRow("↔️", "#4cc2ff", "Chiều rộng thanh dọc", "", `<div class="sp-rg"><b class="val-pill" id="l7">${S.verticalWidth || 310}px</b><input type="range" min="220" max="560" step="10" value="${S.verticalWidth || 310}" data-r="verticalWidth"></div>`) +
-      spRow("↕️", "#b794ff", "Độ dài theo chiều dọc", "", `<div class="sp-seg"><button class="sb${S.widthMode === "compact" ? " on" : ""}" data-wm="compact">78%</button><button class="sb${S.widthMode === "wide" ? " on" : ""}" data-wm="wide">88%</button><button class="sb${S.widthMode === "full" ? " on" : ""}" data-wm="full">Full</button></div>`) +
-      spTg("compactControls", "⋯", "#ffb454", "Thu gọn 5 nút điều khiển thành 1 nút (⋯)") +
-      spTg("centerApps", "↔️", "#4ade80", "Căn giữa danh sách ứng dụng") +
-      spRow("🔳", "#4cc2ff", "Kích thước icon", "", `<div class="sp-rg"><b class="val-pill" id="l1">${S.size}px</b><input type="range" min="32" max="60" value="${S.size}" data-r="size"></div>`) +
-      spRow("✎", "#ffb454", "Tùy chỉnh bố cục trực tiếp", "", `<div class="rw-acts"><button class="sb on" data-ed-go="1">✎ Sửa bố cục</button><button class="sb" data-ed-rst="1">↺ Đặt lại</button></div>`) +
       `</section>`
     );
   }
@@ -570,7 +541,7 @@ function renderTabBody(): string {
       ) +
       `</section>` +
       `<h3 class="sp-sec">Cập nhật, sao lưu & chẩn đoán</h3><div class="sp-acds">` +
-      `<div class="sp-acd"><span class="sp-ic" style="--c:#2dd4bf">🔄</span><div><b>Cập nhật phần mềm</b><small>v${esc(updateResult?.currentVersion || "2.0.12")} · ${esc(S.githubRepo || "antisky-stack/AntiSky-Dock-Pro-v2")}</small></div>` +
+      `<div class="sp-acd"><span class="sp-ic" style="--c:#2dd4bf">🔄</span><div><b>Cập nhật phần mềm</b><small>v${esc(updateResult?.currentVersion || "2.0.13")} · ${esc(S.githubRepo || "antisky-stack/AntiSky-Dock-Pro-v2")}</small></div>` +
       (updateError ? `<small style="color:#ff8f8f">${esc(updateError)}</small>` : "") +
       (updateResult ? `<small style="color:#8fd8ff">${updateResult.hasUpdate ? "🎉 " : "✅ "}${esc(updateResult.message)}</small>` : "") +
       `<div class="sp-ab"><button class="sb${updateChecking ? "" : " on"}" data-upd-chk="1"${updateChecking ? " disabled" : ""}>${updateChecking ? "⏳ Đang kiểm tra…" : "🔍 Kiểm tra"}</button>` +
@@ -582,68 +553,6 @@ function renderTabBody(): string {
       `<div class="sp-acd"><span class="sp-ic" style="--c:#ffb454">📂</span><div><b>Nhật ký & đặt lại</b><small>Xem log lỗi hoặc đặt lại an toàn</small></div><div class="sp-ab"><button class="sb" data-logs="1">📂 Log</button><button class="sb" data-sreset="1">🛡️ Reset</button></div></div>` +
       `<div class="sp-acd"><span class="sp-ic" style="--c:#ff7ab6">🔔</span><div><b>Kiểm tra thông báo</b><small>Gửi thử một thông báo lên Dynamic Island</small></div><div class="sp-ab"><button class="sb" data-nt="1">🔔 Gửi thử</button></div></div>` +
       `</div>`
-    );
-  }
-
-  if (activeTab === "widgets") {
-    return (
-      `<h3>Thành phần ở chế độ Thu gọn (Mini) — Bật/tắt & Sắp xếp thứ tự</h3><div class="set-card pad">` +
-      (() => {
-        const LABELS: Record<string, string> = {
-          clk: "🕒 Đồng hồ",
-          apps: "🚀 Ứng dụng",
-          np: "🎵 Nhạc",
-          wsys: "📊 Hệ thống",
-          wvol: "🔊 Âm lượng",
-          wwx: "⛅ Thời tiết",
-          sc: "⚡ Phím tắt",
-          wclip: "📋 Clipboard",
-        };
-        const ALL_MINI: DockSettings["miniWidgets"] = ["clk", "apps", "np", "wsys", "wvol", "wwx", "sc", "wclip"];
-        const rawActive: DockSettings["miniWidgets"] =
-          Array.isArray(S.miniWidgets) && S.miniWidgets.length ? [...S.miniWidgets] : ["clk", "apps", "np"];
-        if (!rawActive.includes("apps")) rawActive.splice(1, 0, "apps");
-        const active = rawActive.filter((id) => ALL_MINI.includes(id));
-        const inactive = ALL_MINI.filter((id) => !active.includes(id));
-        const activeHtml = active
-          .map(
-            (id, idx) =>
-              `<div class="sc-row" style="padding:5px 8px;margin-bottom:4px">` +
-              `<span style="font-size:12px;font-weight:600">${LABELS[id] || id}</span>` +
-              `<div class="sc-acts">` +
-              `<button class="sb" data-mini-mv="${id}:-1" title="Đẩy lên / sang trái"${idx === 0 ? " disabled style='opacity:.35'" : ""}>▲</button>` +
-              `<button class="sb" data-mini-mv="${id}:1" title="Đẩy xuống / sang phải"${idx === active.length - 1 ? " disabled style='opacity:.35'" : ""}>▼</button>` +
-              (id === "apps"
-                ? `<button class="sb on" disabled style="opacity:.6">✓</button>`
-                : `<button class="sb" data-mini-w="${id}" title="Ẩn khỏi chế độ Thu gọn">×</button>`) +
-              `</div></div>`
-          )
-          .join("");
-        const inactiveHtml = inactive.length
-          ? `<div class="th" style="margin:6px 0 4px">Thêm thành phần vào chế độ Thu gọn:</div><div class="sn">` +
-            inactive.map((id) => `<button class="sb" data-mini-w="${id}">${LABELS[id] || id} ＋</button>`).join("") +
-            `</div>`
-          : "";
-        return activeHtml + inactiveHtml;
-      })() +
-      `</div>` +
-      `<h3>Thành phần chính trên Dock (Chế độ Đầy đủ)</h3><div class="set-card">` +
-      tg("showClock", "Đồng hồ & Lịch") +
-      tg("showTabs", "Thanh Tab trình duyệt") +
-      tg("mc", "Khung nhân vật / nền động / YouTube") +
-      tg("np", "Khung nhạc đang phát") +
-      tg("sc", "Khung phím tắt (bố cục Đầy đủ)") +
-      `</div>` +
-      `<h3>Tiện ích bổ sung</h3><div class="set-card">` +
-      tg("wscn", "Chọn cảnh nhanh (Scenes)") +
-      tg("wsys", "Thông số hệ thống (CPU / RAM / GPU)") +
-      tg("wwx", "Thời tiết") +
-      tg("wvol", "Âm lượng & Độ sáng (kèm Mixer từng app)") +
-      tg("wclip", "Lịch sử Clipboard") +
-      `</div>` +
-      `<h3>Cảnh (Scenes)</h3><div class="set-card pad"><div class="sn">` +
-      SCN.map((s, i) => `<button class="sb${sci === i ? " on" : ""}" data-sc="${i}">${s.i} ${esc(s.n)}</button>`).join("") +
-      `<button class="sb" data-sv="1">+ Lưu cảnh hiện tại</button></div></div>`
     );
   }
 
@@ -721,19 +630,13 @@ function renderTabBody(): string {
 }
 
 function drawS(resetScroll = false): void {
-  const isPro2 = S.pro2Bar !== false;
-  if (isPro2 && (activeTab === "vert" || activeTab === "widgets")) {
-    activeTab = "pro2";
-  }
-  const visibleTabs = isPro2
-    ? NAV_TABS.filter(([id]) => id !== "vert" && id !== "widgets")
-    : NAV_TABS;
+  const visibleTabs = NAV_TABS;
   const prevScroll = resetScroll ? 0 : (cd.querySelector<HTMLElement>(".set-body")?.scrollTop ?? 0);
   cd.innerHTML =
     `<div class="set-head" id="drag-head">` +
     `<span class="sp-logo"><svg viewBox="0 0 24 24"><path d="M3 15h18v4H3zM7 9h10v3H7z"/></svg></span>` +
     `<strong>Cài đặt antiSky Dock</strong><span class="sp-bdg">PRO</span>` +
-    `<span class="sp-ver">v${esc(updateResult?.currentVersion || "2.0.12")}</span>` +
+    `<span class="sp-ver">v${esc(updateResult?.currentVersion || "2.0.13")}</span>` +
     `<button class="set-x" data-x="1" title="Đóng"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` +
     `</div>` +
     `<div class="set-main">` +
@@ -1432,8 +1335,20 @@ cd.addEventListener("click", (e) => {
         void pushNotification({ title: "📁 Đã thêm vào thư mục", body: chosen.name }, S.pos);
         return;
       }
-      void pinApp(chosen.name, chosen.path);
-      void pushNotification({ title: "📌 Đã ghim lên Dock", body: chosen.name }, S.pos);
+      const existing = findPinnedMatch(chosen);
+      if (existing) {
+        void unpinApp(existing.id).then((list) => {
+          if (list) pinnedApps = list.filter((a) => a.pinned);
+          renderAppPickerList();
+        });
+        void pushNotification({ title: "📌 Đã bỏ ghim khỏi Dock", body: chosen.name }, S.pos);
+      } else {
+        void pinApp(chosen.name, chosen.path).then((list) => {
+          if (list) pinnedApps = list.filter((a) => a.pinned);
+          renderAppPickerList();
+        });
+        void pushNotification({ title: "📌 Đã ghim lên Dock", body: chosen.name }, S.pos);
+      }
     }
     return;
   }
@@ -1570,6 +1485,7 @@ cd.addEventListener("input", (e) => {
   const r = inp.dataset.r as
     | "size"
     | "dockPad"
+    | "iconPad"
     | "dockOffset"
     | "iconRadius"
     | "mag"
@@ -1590,6 +1506,9 @@ cd.addEventListener("input", (e) => {
   } else if (r === "dockOpacity") {
     const l14 = document.querySelector("#l14");
     if (l14) l14.textContent = `${val}%`;
+  } else if (r === "iconPad") {
+    const l15 = document.querySelector("#l15");
+    if (l15) l15.textContent = `${val}px`;
   } else if (r === "dockPad") {
     const l10 = document.querySelector("#l10");
     if (l10) l10.textContent = `${val}px`;
@@ -1676,10 +1595,11 @@ void safeListen<DockSettings>("settings:sync", (next) => {
   drawS();
 });
 
-void safeListen<{ scenes: SceneItem[]; active: number }>("scenes:sync", (data) => {
-  SCN = data.scenes;
-  sci = data.active;
-  if (activeTab === "widgets") drawS();
+void safeListen<DockAppEntry[]>("apps:sync", (list) => {
+  if (Array.isArray(list)) {
+    pinnedApps = list.filter((a) => a.pinned);
+    if (activeTab === "apps") renderAppPickerList();
+  }
 });
 
 void safeListen<ShortcutItem[]>("shortcuts:sync", (list) => {
@@ -1696,12 +1616,8 @@ void safeListen("settings:focus-shortcuts", () => {
 void safeListen("settings:focus-apps", () => {
   activeTab = "apps";
   drawS();
+  void refreshPinnedApps();
   if (!installedApps.length) void refreshInstalledApps();
-});
-
-void safeListen("settings:focus-widgets", () => {
-  activeTab = "widgets";
-  drawS(true);
 });
 
 void safeListen<string>("update:progress", (stage) => {
@@ -1715,4 +1631,5 @@ drawS();
 window.requestAnimationFrame(() => void safeInvoke("show_settings_ready"));
 void refreshMonitors();
 void refreshAutostart();
+void refreshPinnedApps();
 void safeEmit("settings:request");

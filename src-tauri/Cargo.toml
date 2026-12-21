@@ -1,6 +1,6 @@
 [package]
 name = "antisky-dock"
-version = "2.0.12"
+version = "2.0.13"
 description = "antiSky dock pro 2 - Liquid Glass Windows 10/11 Floating Dock"
 authors = ["antiSky"]
 edition = "2021"
