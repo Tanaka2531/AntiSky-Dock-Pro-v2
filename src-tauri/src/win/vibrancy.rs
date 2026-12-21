@@ -174,7 +174,6 @@ pub fn strip_native_caption_buttons(window: &WebviewWindow, keep_thickframe: boo
             );
         }
     }
-    strip_native_caption_buttons(window, false);
 }
 
 #[cfg(not(target_os = "windows"))]
