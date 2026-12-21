@@ -14,6 +14,7 @@ import {
   executeMacro,
   getMediaState,
   mediaControl,
+  safeEmit,
   safeListen,
   setDynamicIsland,
 } from "../../core/tauri-bridge";
