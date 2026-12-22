@@ -12,7 +12,7 @@ pub struct HitRect {
 }
 
 #[cfg(target_os = "windows")]
-fn is_windows_11() -> bool {
+pub(crate) fn is_windows_11() -> bool {
     // Check build number via RtlGetVersion (accurate, never lied to by manifest)
     #[repr(C)]
     struct OsVersionInfoExW {

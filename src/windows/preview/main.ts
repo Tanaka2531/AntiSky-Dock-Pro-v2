@@ -72,6 +72,33 @@ pv.addEventListener("click", (e) => {
   }
 });
 
+let lastWheelAt = 0;
+
+pv.addEventListener(
+  "wheel",
+  (e) => {
+    if (lastData?.mode !== "multi-window" || !lastData.windows || lastData.windows.length <= 1) return;
+    e.preventDefault();
+    const now = Date.now();
+    if (now - lastWheelAt < 150) return;
+    lastWheelAt = now;
+
+    const wins = lastData.windows;
+    let curIdx = wins.findIndex((w) => w.active);
+    if (curIdx < 0) curIdx = 0;
+    const step = e.deltaY > 0 ? 1 : -1;
+    const nextIdx = (curIdx + step + wins.length) % wins.length;
+    const targetWin = wins[nextIdx];
+    lastData = {
+      ...lastData,
+      windows: wins.map((w, i) => ({ ...w, active: i === nextIdx })),
+    };
+    renderPreview(lastData);
+    void activateApp(targetWin.hwnd, "", true);
+  },
+  { passive: false }
+);
+
 pv.addEventListener("mouseenter", () => {
   void safeEmit("preview:hovered", true);
 });

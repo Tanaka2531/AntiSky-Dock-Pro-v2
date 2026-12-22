@@ -151,6 +151,20 @@ pub fn is_running_as_admin() -> bool {
 }
 
 #[tauri::command]
+pub fn quit_dock_app(app: AppHandle) {
+    crate::core::state::release_instance_mutex();
+    crate::win::appbar::remove_appbar();
+    if crate::win::taskbar::is_taskbar_hidden() {
+        crate::win::taskbar::restore_windows_taskbar();
+    }
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+        std::process::exit(0);
+    });
+    app.exit(0);
+}
+
+#[tauri::command]
 pub async fn restart_as_admin(app: AppHandle) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
@@ -276,6 +290,13 @@ pub async fn open_wifi_settings() -> Result<(), String> {
 #[tauri::command]
 pub async fn open_task_manager() -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(win::status::open_task_manager)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn open_notification_center() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(win::status::open_notification_center)
         .await
         .map_err(|e| e.to_string())?
 }

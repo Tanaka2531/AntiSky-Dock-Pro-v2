@@ -301,6 +301,36 @@ pub fn spawn_all_workers(app: AppHandle) {
                 if get_external_foreground_hwnd().is_some() {
                     let _ = app.emit("window:switched", ());
                 }
+                if !is_dock_off() && !GAME_FULLSCREEN_ACTIVE.load(Ordering::SeqCst) {
+                    let cfg = crate::core::state::get_replace_cfg();
+                    if cfg.enabled && !win::appbar::is_registered() {
+                        if let Some(dock) = app.get_webview_window("dock") {
+                            if let Ok(raw) = dock.hwnd() {
+                                let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+                                let m = get_monitor_metrics_by_index(&app, mon_idx);
+                                let bar_logical = if cfg.thickness <= 64.0 {
+                                    cfg.thickness.clamp(40.0, 64.0)
+                                } else {
+                                    48.0
+                                };
+                                let phys_thick = (bar_logical * m.scale).round() as i32;
+                                win::appbar::set_appbar(
+                                    raw.0 as isize,
+                                    win::appbar::AppBarEdge::from_str(&cfg.edge),
+                                    m.x,
+                                    m.y,
+                                    m.w,
+                                    m.h,
+                                    phys_thick,
+                                );
+                            }
+                        }
+                    }
+                    let app_ui = app.clone();
+                    let _ = app.run_on_main_thread(move || {
+                        enforce_z_order(&app_ui);
+                    });
+                }
             }
             crate::commands::windows::keep_desktop_widget_visible_on_desktop(&app);
 

@@ -107,6 +107,16 @@ pub fn open_task_manager() -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os = "windows")]
+pub fn open_notification_center() -> Result<(), String> {
+    let combo = if crate::win::vibrancy::is_windows_11() {
+        "Win+N"
+    } else {
+        "Win+A"
+    };
+    crate::win::macros::run_macro("keys", combo)
+}
+
 /// Opens the native Windows System Tray Overflow popup (`^` hidden background icons)
 /// and anchors it cleanly right beside the `^` button on the Dock!
 #[cfg(target_os = "windows")]

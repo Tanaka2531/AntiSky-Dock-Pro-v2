@@ -31,6 +31,7 @@ import {
   openLogsFolder,
   pinApp,
   pushNotification,
+  quitDockApp,
   restartAsAdmin,
   restoreSystemTaskbar,
   safeEmit,
@@ -541,7 +542,7 @@ function renderTabBody(): string {
       ) +
       `</section>` +
       `<h3 class="sp-sec">Cập nhật, sao lưu & chẩn đoán</h3><div class="sp-acds">` +
-      `<div class="sp-acd"><span class="sp-ic" style="--c:#2dd4bf">🔄</span><div><b>Cập nhật phần mềm</b><small>v${esc(updateResult?.currentVersion || "2.0.15")} · ${esc(S.githubRepo || "antisky-stack/AntiSky-Dock-Pro-v2")}</small></div>` +
+      `<div class="sp-acd"><span class="sp-ic" style="--c:#2dd4bf">🔄</span><div><b>Cập nhật phần mềm</b><small>v${esc(updateResult?.currentVersion || "2.0.16")} · ${esc(S.githubRepo || "antisky-stack/AntiSky-Dock-Pro-v2")}</small></div>` +
       (updateError ? `<small style="color:#ff8f8f">${esc(updateError)}</small>` : "") +
       (updateResult ? `<small style="color:#8fd8ff">${updateResult.hasUpdate ? "🎉 " : "✅ "}${esc(updateResult.message)}</small>` : "") +
       `<div class="sp-ab"><button class="sb${updateChecking ? "" : " on"}" data-upd-chk="1"${updateChecking ? " disabled" : ""}>${updateChecking ? "⏳ Đang kiểm tra…" : "🔍 Kiểm tra"}</button>` +
@@ -636,7 +637,7 @@ function drawS(resetScroll = false): void {
     `<div class="set-head" id="drag-head">` +
     `<span class="sp-logo"><svg viewBox="0 0 24 24"><path d="M3 15h18v4H3zM7 9h10v3H7z"/></svg></span>` +
     `<strong>Cài đặt antiSky Dock</strong><span class="sp-bdg">PRO</span>` +
-    `<span class="sp-ver">v${esc(updateResult?.currentVersion || "2.0.15")}</span>` +
+    `<span class="sp-ver">v${esc(updateResult?.currentVersion || "2.0.16")}</span>` +
     `<button class="set-x" data-x="1" title="Đóng"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` +
     `</div>` +
     `<div class="set-main">` +
@@ -647,6 +648,7 @@ function drawS(resetScroll = false): void {
           `<button class="set-tab${activeTab === id ? " on" : ""}" data-tab="${id}"><span class="sp-ic" style="--c:${TAB_COLORS[id]}">${ico}</span><span>${label}</span></button>`
       )
       .join("") +
+    `<button type="button" class="sp-doom-btn" data-doom="1" title="Đóng và tắt hoàn toàn antiSky Dock">☠ Dr. Doom</button>` +
     `<div class="sp-ft">ⓘ Thay đổi được lưu tự động</div>` +
     `</aside>` +
     `<div class="set-body">${renderTabBody()}</div>` +
@@ -730,7 +732,7 @@ cd.addEventListener("click", (e) => {
   }
 
   const t = target?.closest<HTMLElement>(
-    "[data-l],[data-th],[data-pos],[data-wm],[data-mon],[data-ah],[data-t],[data-nt],[data-sc],[data-sv],[data-rtb],[data-pin],[data-add-custom-path],[data-apps-rescan],[data-sc-vis],[data-sc-del],[data-add-macro],[data-as],[data-admin],[data-prof],[data-lowend],[data-desk-ico],[data-pick],[data-gem-eye],[data-gem-fetch],[data-gem-mdl],[data-gem-test],[data-gem-save],[data-dw-th],[data-dw-pos],[data-dw-col],[data-dock-col],[data-ln],[data-snip],[data-exp],[data-imp],[data-ed-go],[data-ed-rst],[data-logs],[data-sreset],[data-upd-chk],[data-upd-go],[data-upd-open],[data-css-save],[data-th-exp],[data-th-imp],[data-fld-add],[data-fld-sel],[data-fld-del],[data-mini-w],[data-mini-mv],[data-isl-test]"
+    "[data-l],[data-th],[data-pos],[data-wm],[data-mon],[data-ah],[data-t],[data-nt],[data-sc],[data-sv],[data-rtb],[data-pin],[data-add-custom-path],[data-apps-rescan],[data-sc-vis],[data-sc-del],[data-add-macro],[data-as],[data-admin],[data-doom],[data-prof],[data-lowend],[data-desk-ico],[data-pick],[data-gem-eye],[data-gem-fetch],[data-gem-mdl],[data-gem-test],[data-gem-save],[data-dw-th],[data-dw-pos],[data-dw-col],[data-dock-col],[data-ln],[data-snip],[data-exp],[data-imp],[data-ed-go],[data-ed-rst],[data-logs],[data-sreset],[data-upd-chk],[data-upd-go],[data-upd-open],[data-css-save],[data-th-exp],[data-th-imp],[data-fld-add],[data-fld-sel],[data-fld-del],[data-mini-w],[data-mini-mv],[data-isl-test]"
   );
   if (!t) return;
 
@@ -1191,6 +1193,11 @@ cd.addEventListener("click", (e) => {
       body: model ? `Model: ${model} · Bấm Alt+Space để chat ngay` : "Đang tải danh sách model…",
       urgency: "info",
     });
+    return;
+  }
+
+  if (t.dataset.doom) {
+    void quitDockApp();
     return;
   }
 

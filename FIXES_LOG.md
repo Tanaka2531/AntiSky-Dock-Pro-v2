@@ -319,6 +319,26 @@
   - `src/core/tauri-bridge.ts`, `src/windows/settings/main.ts`: hiển thị thông báo nếu người dùng hủy/lỗi UAC.
 - **Bất biến cần giữ:** Mọi đường thoát `AlreadyRunning` trong `acquire_single_instance_lock` phải đóng `handle` mutex, và `restart_as_admin` phải gọi `release_instance_mutex()` ngay sau khi `ShellExecuteW("runas")` thành công.
 
+---
+
+## 28. Nút thoát hoàn toàn `Dr. Doom`, sửa Z-order `Alt+Tab`, giữ popup System Tray & lăn chuột đổi tab
+- **Đã sửa:**
+  1. **Nút `Dr. Doom` đóng hoàn toàn Dock:** thêm command `quit_dock_app` ([system.rs](src-tauri/src/commands/system.rs), [lib.rs](src-tauri/src/lib.rs), [tauri-bridge.ts](src/core/tauri-bridge.ts)) nhả `release_instance_mutex()`, gỡ AppBar, khôi phục Windows Taskbar nếu đang ẩn và `app.exit(0)` (+ fallback `std::process::exit(0)`); gắn nút `☠ Dr. Doom` ở sidebar Cài đặt ([settings/main.ts](src/windows/settings/main.ts), [settings-pro.css](src/styles/settings-pro.css)).
+  2. **Lỗi `Alt + Tab` làm app đè Dock hoặc mất phần dưới:** trong `workers/mod.rs` (worker `apps`), mỗi lần `fg_seq != last_fg_seq` (`Alt + Tab` / chuyển foreground), tự kiểm tra nếu `replaceTaskbar` đang bật mà AppBar bị rớt (`!win::appbar::is_registered()`) thì đăng ký lại AppBar 48px và gọi `enforce_z_order` trên main thread.
+  3. **Popup System Tray tự đóng khi click trái/phải:** bỏ `closeMenu()` ở click trái/phải trên tile tray và miễn auto-close `blur`/`window:switched` khi `popupMode === "systray"` ([contextmenu/main.ts](src/windows/contextmenu/main.ts)); popup chỉ đóng khi click ra ngoài (`ctxmenu:outside-click`), nhấn `Esc` hoặc bấm lại nút `^`.
+  4. **Lăn chuột đổi nhanh tab/cửa sổ khi hover:** thêm listener `wheel` (throttle 150ms) trên icon nhiều cửa sổ ở Dock ([pro2-bar.ts](src/components/pro2-bar.ts)) và trên khung preview nhiều cửa sổ ([preview/main.ts](src/windows/preview/main.ts)) để cuộn lên/xuống chuyển nhanh giữa các cửa sổ và cập nhật highlight ngay.
+- **Bất biến cần giữ:** `quit_dock_app` luôn phải gỡ AppBar + khôi phục Taskbar trước khi thoát; `popupMode === "systray"` chỉ đóng qua outside-click/Esc/toggle.
+
+---
+
+## 29. Bỏ nút ghim video YouTube & thêm icon mở Trung tâm Thông báo Windows ở góc phải
+- **Đã sửa:**
+  1. **Bỏ toàn bộ khung load Video/YouTube & nút ghim:** xóa slide `.p2-mc-vidpane`, YouTube `<iframe>`, `<video>`, nút chuyển slide camera (`data-mc-slide`), `File`/`YT`/`TikTok`/`📌 Ghim` và các helper đồng bộ YouTube iframe trong `src/windows/contextmenu/main.ts`, chỉ giữ lại phần điều hướng media (ảnh bìa, tên bài/nguồn, thanh tua, nút Trước/Phát-Tạm dừng/Sau).
+  2. **Icon Trung tâm Thông báo Windows ở góc phải Dock:** thêm nút chuông (`data-p2="notif"`) ở cuối `#p2-right` trong `src/components/pro2-bar.ts`, nối với `openNotificationCenter` (`src/core/tauri-bridge.ts`) → `open_notification_center` (`src-tauri/src/commands/system.rs`, `src-tauri/src/lib.rs`, `src-tauri/src/win/status.rs`), gửi `Win+N` trên Windows 11 và `Win+A` trên Windows 10.
+- **Bất biến cần giữ:** Giữ phân nhánh `is_windows_11()` (`Win+N` vs `Win+A`) để nút thông báo hoạt động đúng trên cả Windows 10 và Windows 11.
+
+
+
 
 
 

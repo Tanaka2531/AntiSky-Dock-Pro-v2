@@ -181,8 +181,32 @@ body {
   stroke-linejoin: round;
 }
 
-.sp-ft {
+.sp-doom-btn {
   margin-top: auto;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(239, 68, 68, 0.38);
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+  font: 700 12.5px/1 inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: background 0.16s, border-color 0.16s, box-shadow 0.16s, color 0.16s;
+}
+
+.sp-doom-btn:hover {
+  background: rgba(239, 68, 68, 0.28);
+  border-color: rgba(248, 113, 113, 0.72);
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.28);
+}
+
+.sp-ft {
+  margin-top: 8px;
   display: flex;
   gap: 8px;
   align-items: center;

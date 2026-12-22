@@ -18,6 +18,7 @@ import {
   listSystrayIconsInline,
   mediaControl,
   minimizeAppWindow,
+  openNotificationCenter,
   openRecycleBin,
   openTaskManager,
   pushNotification,
@@ -118,6 +119,8 @@ export class Pro2Bar {
     string,
     { order: number[]; phase: "open" | "close"; idx: number; lastAt: number }
   >();
+  private lastWheelSwitchAt = 0;
+  private wheelIdxByApp = new Map<string, number>();
   private dragReorder: {
     pointerId: number;
     fromIdx: number;
@@ -222,6 +225,8 @@ export class Pro2Bar {
       `<svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></button>` +
       `<button type="button" class="pro2-icon-btn" data-p2="settings" title="antiSky dock pro 2 Settings">` +
       `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>` +
+      `<button type="button" class="pro2-icon-btn" data-p2="notif" title="Thông báo Windows">` +
+      `<svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></button>` +
       `</div>`;
 
     this.tipEl = document.createElement("div");
@@ -773,6 +778,54 @@ export class Pro2Bar {
       }, delay);
     });
 
+    // Mouse wheel over multi-window app icon rapidly cycles through its windows/tabs
+    this.centerPill.addEventListener(
+      "wheel",
+      (e) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-app-idx]");
+        if (!btn) return;
+        const app = this.apps[Number(btn.dataset.appIdx)];
+        const wins = app?.windows || [];
+        if (!app || wins.length <= 1) return;
+        e.preventDefault();
+        const now = Date.now();
+        if (now - this.lastWheelSwitchAt < 150) return;
+        this.lastWheelSwitchAt = now;
+
+        const sorted = [...wins].sort((a, b) => a.hwnd - b.hwnd);
+        let curIdx = sorted.findIndex((w) => w.active);
+        if (curIdx < 0) {
+          const saved = this.wheelIdxByApp.get(app.id);
+          curIdx = typeof saved === "number" && saved < sorted.length ? saved : 0;
+        }
+        const step = e.deltaY > 0 ? 1 : -1;
+        const nextIdx = (curIdx + step + sorted.length) % sorted.length;
+        const nextWin = sorted[nextIdx];
+        this.wheelIdxByApp.set(app.id, nextIdx);
+        this.apps = this.apps.map((a) =>
+          a.id === app.id
+            ? {
+                ...a,
+                hwnd: nextWin.hwnd,
+                windows: sorted.map((w, i) => ({ ...w, active: i === nextIdx })),
+              }
+            : a
+        );
+        void activateApp(nextWin.hwnd, app.path, true);
+        if (this.previewHwnd !== null) {
+          const r = btn.getBoundingClientRect();
+          this.previewHwnd = nextWin.hwnd;
+          void showMultiWindowPreview(
+            sorted.slice(0, 4).map((w) => ({ ...w, active: w.hwnd === nextWin.hwnd })),
+            Math.round(r.left + r.width / 2),
+            Math.round(r.top),
+            this.store.settings.pos
+          );
+        }
+      },
+      { passive: false }
+    );
+
     // Center Pill App & Folder Clicks & Right-Click Context Menu
     this.centerPill.addEventListener("click", (e) => {
       if (this.suppressAppClick) {
@@ -1098,6 +1151,9 @@ export class Pro2Bar {
           break;
         case "settings":
           void toggleSettingsWindow();
+          break;
+        case "notif":
+          void openNotificationCenter();
           break;
       }
     });

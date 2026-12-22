@@ -336,6 +336,10 @@ export function openTaskManager(): Promise<void> {
   return safeInvoke("open_task_manager");
 }
 
+export function openNotificationCenter(): Promise<void> {
+  return safeInvoke("open_notification_center");
+}
+
 export function openTrayOverflow(
   anchorX?: number,
   anchorY?: number,
@@ -575,6 +579,10 @@ export async function restartAsAdmin(): Promise<string | null> {
   } catch (err) {
     return err instanceof Error ? err.message : String(err);
   }
+}
+
+export function quitDockApp(): Promise<void> {
+  return safeInvoke("quit_dock_app");
 }
 
 export function broadcastSettings(settings: DockSettings): Promise<void> {
