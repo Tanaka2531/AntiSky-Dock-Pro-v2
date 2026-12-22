@@ -302,6 +302,31 @@ pub async fn open_notification_center() -> Result<(), String> {
 }
 
 #[tauri::command]
+pub async fn list_windows_notifications() -> Vec<win::notifications::WinNotificationItem> {
+    tauri::async_runtime::spawn_blocking(|| win::notifications::list_windows_notifications(30))
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+pub async fn dismiss_windows_notification(primary_id: String, tag: String, group: String) -> bool {
+    tauri::async_runtime::spawn_blocking(move || {
+        win::notifications::dismiss_windows_notification(&primary_id, &tag, &group)
+    })
+    .await
+    .unwrap_or(false)
+}
+
+#[tauri::command]
+pub async fn clear_all_windows_notifications(primary_ids: Vec<String>) -> usize {
+    tauri::async_runtime::spawn_blocking(move || {
+        win::notifications::clear_all_windows_notifications(&primary_ids)
+    })
+    .await
+    .unwrap_or(0)
+}
+
+#[tauri::command]
 pub async fn get_quick_toggles() -> win::status::QuickTogglesState {
     tauri::async_runtime::spawn_blocking(win::status::get_quick_toggles)
         .await

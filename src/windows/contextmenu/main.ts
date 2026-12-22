@@ -23,9 +23,11 @@ import {
 } from "./calendar-view";
 import {
   activateApp,
+  clearAllWindowsNotifications,
   closeAppWindow,
   connectWifiNetwork,
   disconnectWifi,
+  dismissWindowsNotification,
   executeMacro,
   focusWindowInput,
   getDockApps,
@@ -34,7 +36,9 @@ import {
   listBrightnessMonitors,
   listInstalledApps,
   listWifiNetworks,
+  listWindowsNotifications,
   mediaControl,
+  openNotificationCenter,
   openQuickSettingUri,
   openSoundSettings,
   openTaskManager,
@@ -53,13 +57,14 @@ import {
   switchInputLanguage,
   type MonitorBrightnessInfo,
   type WifiNetworkInfo,
+  type WinNotificationItem,
   toggleMute,
   toggleSettingsWindow,
   unpinApp,
   type TrayIconEntry,
 } from "../../core/tauri-bridge";
 
-type PopupMode = "menu" | "folder" | "volume" | "systray" | "start" | "quick" | "weather" | "media" | "calendar";
+type PopupMode = "menu" | "folder" | "volume" | "systray" | "start" | "quick" | "notifications" | "weather" | "media" | "calendar";
 
 const ctx = document.querySelector<HTMLElement>("#ctx")!;
 let currentPos: DockSettings["pos"] = "bottom";
@@ -448,6 +453,81 @@ function renderStartMenuPopup(): void {
       else void focusWindowInput("contextmenu").then(() => inp.focus());
     }
   }, 60);
+}
+
+let notifItems: WinNotificationItem[] = [];
+let notifLoading = false;
+const NOTIF_DISMISSED_KEY = "antisky_dismissed_notifs";
+
+function getDismissedNotifIds(): string[] {
+  try {
+    const raw = localStorage.getItem(NOTIF_DISMISSED_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveDismissedNotifIds(ids: string[]): void {
+  try {
+    localStorage.setItem(NOTIF_DISMISSED_KEY, JSON.stringify(ids.slice(-200)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function fmtNotifTime(tsMs: number): string {
+  if (!tsMs) return "";
+  const diffMin = Math.max(0, Math.floor((Date.now() - tsMs) / 60_000));
+  if (diffMin < 1) return "Vừa xong";
+  if (diffMin < 60) return `${diffMin}p trước`;
+  const diffH = Math.floor(diffMin / 60);
+  if (diffH < 24) return `${diffH}g trước`;
+  return `${Math.floor(diffH / 24)}n trước`;
+}
+
+function renderNotificationsPopup(): void {
+  popupMode = "notifications";
+  volMode = true;
+  currentFolder = null;
+  ctx.classList.remove("extract-ready");
+  const dismissed = new Set(getDismissedNotifIds());
+  const visible = notifItems.filter((n) => !dismissed.has(n.id));
+  const listHtml = notifLoading
+    ? `<div class="p2-wifi-empty">⏳ Đang tải thông báo…</div>`
+    : visible.length
+      ? `<div class="p2-nf-list">` +
+        visible
+          .map(
+            (n) =>
+              `<div class="p2-nf-item">` +
+              `<div class="p2-nf-top">` +
+              `<span class="p2-nf-app">${esc(n.app)}</span>` +
+              `<span class="p2-nf-time">${esc(fmtNotifTime(n.timestampMs))}</span>` +
+              `<button type="button" class="p2-nf-del" data-nf-del="${esc(n.id)}" title="Ẩn thông báo">×</button>` +
+              `</div>` +
+              `<div class="p2-nf-title">${esc(n.title)}</div>` +
+              (n.body ? `<div class="p2-nf-body">${esc(n.body)}</div>` : "") +
+              `</div>`
+          )
+          .join("") +
+        `</div>`
+      : `<div class="p2-wifi-empty">Không có thông báo mới</div>`;
+
+  ctx.innerHTML =
+    `<div class="p2-qs-card p2-nf-card">` +
+    `<div class="p2-qs-subhdr">` +
+    `<b>🔔 Thông báo${visible.length ? ` <span class="p2-nf-cnt">${visible.length}</span>` : ""}</b>` +
+    `<div class="p2-st-acts">` +
+    `<button type="button" class="p2-st-chip" data-nf-refresh="1" title="Làm mới">↻</button>` +
+    (visible.length
+      ? `<button type="button" class="p2-st-chip" data-nf-clear="1" title="Xóa tất cả">Xóa hết</button>`
+      : "") +
+    `<button type="button" class="p2-st-chip" data-nf-win="1" title="Mở Trung tâm thông báo Windows">↗</button>` +
+    `</div></div>` +
+    listHtml +
+    `</div>`;
 }
 
 function renderQuickSettingsPopup(): void {
@@ -1171,6 +1251,47 @@ ctx.addEventListener("click", (e) => {
     return;
   }
 
+  if (popupMode === "notifications") {
+    const delBtn = target.closest<HTMLElement>("[data-nf-del]");
+    if (delBtn?.dataset.nfDel) {
+      const delId = delBtn.dataset.nfDel;
+      const item = notifItems.find((n) => n.id === delId);
+      const next = [...new Set([...getDismissedNotifIds(), delId])];
+      saveDismissedNotifIds(next);
+      notifItems = notifItems.filter((n) => n.id !== delId);
+      renderNotificationsPopup();
+      if (item?.primaryId) {
+        void dismissWindowsNotification(item.primaryId, item.tag || "", item.group || "");
+      }
+      return;
+    }
+    if (target.closest("[data-nf-clear]")) {
+      const primaryIds = [...new Set(notifItems.map((n) => n.primaryId).filter(Boolean))];
+      const next = [...new Set([...getDismissedNotifIds(), ...notifItems.map((n) => n.id)])];
+      saveDismissedNotifIds(next);
+      notifItems = [];
+      renderNotificationsPopup();
+      void clearAllWindowsNotifications(primaryIds);
+      return;
+    }
+    if (target.closest("[data-nf-refresh]")) {
+      notifLoading = true;
+      renderNotificationsPopup();
+      void listWindowsNotifications().then((items) => {
+        notifLoading = false;
+        notifItems = items;
+        if (popupMode === "notifications") renderNotificationsPopup();
+      });
+      return;
+    }
+    if (target.closest("[data-nf-win]")) {
+      closeMenu();
+      void openNotificationCenter();
+      return;
+    }
+    return;
+  }
+
   if (target.closest("[data-vol-mute]") && volMode) {
     void toggleMute().then((st) => {
       if (st) {
@@ -1619,6 +1740,15 @@ void safeListen<{
       if (popupMode === "quick" && qsSubView === "main") renderQuickSettingsPopup();
     }
   });
+});
+
+void safeListen<{ items?: WinNotificationItem[] }>("ctxmenu:notifications", (p) => {
+  ctx.classList.remove("p2-cal-card");
+  openedAt = Date.now();
+  window.clearTimeout(blurTimer);
+  notifLoading = false;
+  notifItems = Array.isArray(p?.items) ? p.items : [];
+  renderNotificationsPopup();
 });
 
 void safeListen<WeatherForecastPayload>("ctxmenu:weather", (w) => {

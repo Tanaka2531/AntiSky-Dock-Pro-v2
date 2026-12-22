@@ -139,6 +139,7 @@ function applyAll(fromRemote = false): void {
   applyThemeTokens(S);
   void hideTabPreview();
   pro2Bar.setUnified(Boolean(S.pro2UnifiedBar));
+  pro2Bar.renderRightActions(S.rightActions);
   pro2Bar.scheduleHitRegionsSync();
 
   const isEco = Boolean(S.off || S.ecoMode || S.lowEndMode);

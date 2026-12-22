@@ -1,8 +1,10 @@
 import {
   esc,
+  normalizeRightActions,
   type AudioState,
   type DockAppEntry,
   type MediaState,
+  type RightActionId,
   type SystemStatus,
   type TabItem,
   type WeatherForecastPayload,
@@ -32,6 +34,7 @@ import {
   showFolderPopupWindow,
   showMediaPopupWindow,
   showMultiWindowPreview,
+  showNotificationsPopupWindow,
   showQuickSettingsPopupWindow,
   showSystrayPopupWindow,
   showVolumePopupWindow,
@@ -69,6 +72,21 @@ const TRASH_SVG =
 
 const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+const RIGHT_ACTION_HTML: Record<RightActionId, string> = {
+  notif:
+    `<button type="button" class="pro2-icon-btn" data-p2="notif" title="Thông báo Windows">` +
+    `<svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></button>`,
+  qs:
+    `<button type="button" class="pro2-icon-btn" data-p2="qs" title="Quick Settings">` +
+    `<svg viewBox="0 0 24 24"><line x1="4" y1="8" x2="20" y2="8"/><circle cx="9" cy="8" r="2.2" fill="currentColor"/><line x1="4" y1="16" x2="20" y2="16"/><circle cx="15" cy="16" r="2.2" fill="currentColor"/></svg></button>`,
+  taskmgr:
+    `<button type="button" class="pro2-icon-btn" data-p2="taskmgr" title="Task Manager">` +
+    `<svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></button>`,
+  settings:
+    `<button type="button" class="pro2-icon-btn" data-p2="settings" title="antiSky dock pro 2 Settings">` +
+    `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>`,
+};
+
 export class Pro2Bar {
   private apps: DockAppEntry[] = [];
   private media: MediaState | null = null;
@@ -104,6 +122,9 @@ export class Pro2Bar {
   private clockDateEl!: HTMLElement;
   private volBtn!: HTMLElement;
   private trayInlineEl!: HTMLElement;
+  private rightActionsEl!: HTMLElement;
+  private rightActionsSep!: HTMLElement;
+  private lastRightActionsSig = "";
   private magRaf = 0;
   private hitRegionTimer = 0;
   private lastHitSig = "";
@@ -218,15 +239,8 @@ export class Pro2Bar {
       `<button type="button" class="pro2-clock-btn" data-p2="cal" title="Calendar & Lunar Date">` +
       `<span class="pro2-clock-time" id="p2-time">18:01</span>` +
       `<span class="pro2-clock-date" id="p2-date">Fri 18/12/2026</span></button>` +
-      `<span class="pro2-sep"></span>` +
-      `<button type="button" class="pro2-icon-btn" data-p2="qs" title="Quick Settings">` +
-      `<svg viewBox="0 0 24 24"><line x1="4" y1="8" x2="20" y2="8"/><circle cx="9" cy="8" r="2.2" fill="currentColor"/><line x1="4" y1="16" x2="20" y2="16"/><circle cx="15" cy="16" r="2.2" fill="currentColor"/></svg></button>` +
-      `<button type="button" class="pro2-icon-btn" data-p2="taskmgr" title="Task Manager">` +
-      `<svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></button>` +
-      `<button type="button" class="pro2-icon-btn" data-p2="settings" title="antiSky dock pro 2 Settings">` +
-      `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>` +
-      `<button type="button" class="pro2-icon-btn" data-p2="notif" title="Thông báo Windows">` +
-      `<svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></button>` +
+      `<span class="pro2-sep" id="p2-actions-sep"></span>` +
+      `<div id="p2-actions" style="display:contents"></div>` +
       `</div>`;
 
     this.tipEl = document.createElement("div");
@@ -240,9 +254,12 @@ export class Pro2Bar {
     this.clockDateEl = this.root.querySelector("#p2-date")!;
     this.volBtn = this.root.querySelector("#p2-vol")!;
     this.trayInlineEl = this.root.querySelector("#p2-tray-inline")!;
+    this.rightActionsEl = this.root.querySelector("#p2-actions")!;
+    this.rightActionsSep = this.root.querySelector("#p2-actions-sep")!;
 
     this.renderLeftPill();
     this.renderCenterPill();
+    this.renderRightActions();
     this.updateClock();
     this.scheduleHitRegionsSync();
     window.addEventListener("resize", () => this.scheduleHitRegionsSync());
@@ -280,6 +297,17 @@ export class Pro2Bar {
         ? this.root
         : pill;
     return Math.round(target.getBoundingClientRect().top);
+  }
+
+  public renderRightActions(raw?: RightActionId[]): void {
+    const list = normalizeRightActions(raw ?? this.store.settings.rightActions);
+    const sig = list.join(",");
+    if (sig === this.lastRightActionsSig) return;
+    this.lastRightActionsSig = sig;
+    this.rightActionsEl.innerHTML = list.map((id) => RIGHT_ACTION_HTML[id]).join("");
+    this.rightActionsSep.style.display = list.length > 0 ? "" : "none";
+    this.lastHitSig = "";
+    this.scheduleHitRegionsSync();
   }
 
   public setUnified(unified: boolean): void {
@@ -1088,7 +1116,7 @@ export class Pro2Bar {
         return;
       }
       const key = btn.dataset.p2 || "";
-      if (["tray", "vol", "cal", "qs"].includes(key) && this.shouldToggleClose(key)) {
+      if (["tray", "vol", "cal", "qs", "notif"].includes(key) && this.shouldToggleClose(key)) {
         return;
       }
       if (this.openPopupKey) this.closeActivePopup();
@@ -1153,7 +1181,8 @@ export class Pro2Bar {
           void toggleSettingsWindow();
           break;
         case "notif":
-          void openNotificationCenter();
+          this.openPopupKey = "notif";
+          void showNotificationsPopupWindow(ax, ay, pos);
           break;
       }
     });

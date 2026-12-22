@@ -5,13 +5,16 @@ import "../../styles/settings-pro.css";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   applyThemeTokens,
+  DEFAULT_RIGHT_ACTIONS,
   DEFAULT_SETTINGS,
   esc,
+  normalizeRightActions,
   type DockAppEntry,
   type DockSettings,
   type InstalledAppEntry,
   type MacroType,
   type MonitorInfo,
+  type RightActionId,
   type ShortcutItem,
 } from "../../core/state";
 import {
@@ -299,6 +302,13 @@ const TAB_COLORS: Record<SettingsTab, string> = {
   apps: "#4ade80",
 };
 
+const RIGHT_ACTION_META: Array<{ id: RightActionId; icon: string; color: string; title: string; sub: string }> = [
+  { id: "notif", icon: "🔔", color: "#4cc2ff", title: "Thông báo Windows", sub: "Mở Action / Notification Center" },
+  { id: "qs", icon: "🎛️", color: "#b794ff", title: "Quick Settings", sub: "Wi-Fi, Bluetooth, độ sáng, âm thanh" },
+  { id: "taskmgr", icon: "📈", color: "#4ade80", title: "Task Manager", sub: "Mở trình quản lý tác vụ" },
+  { id: "settings", icon: "⚙️", color: "#ffb454", title: "Dock Settings", sub: "Mở cửa sổ cài đặt antiSky Dock" },
+];
+
 const spRow = (icon: string, color: string, title: string, sub: string, right: string) =>
   `<div class="sp-row"><span class="sp-ic" style="--c:${color}">${icon}</span><div class="sp-rt"><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</div>${right}</div>`;
 
@@ -464,7 +474,52 @@ function renderTabBody(): string {
       spRow("↔️", "#b794ff", "Khoảng trống viền Dock", "Khoảng cách từ viền thanh Dock đến icon", `<div class="sp-rg"><b class="val-pill" id="l10">${S.dockPad ?? 10}px</b><input type="range" min="4" max="20" value="${S.dockPad ?? 10}" data-r="dockPad"></div>`) +
       spRow("⬆️", "#ffb454", "Độ cao so với mép màn hình", "", `<div class="sp-rg"><b class="val-pill" id="l11">${S.dockOffset ?? 10}px</b><input type="range" min="0" max="36" value="${S.dockOffset ?? 10}" data-r="dockOffset"></div>`) +
       spRow("🔍", "#4ade80", "Độ phóng to khi rê chuột", "", `<div class="sp-rg"><b class="val-pill" id="l2">${S.mag.toFixed(2)}x</b><input type="range" min="1" max="2" step="0.05" value="${S.mag}" data-r="mag"></div>`) +
-      `</section>`
+      `</section>` +
+      (() => {
+        const activeRa = normalizeRightActions(S.rightActions);
+        const hiddenRa = RIGHT_ACTION_META.filter((m) => !activeRa.includes(m.id));
+        const metaMap = new Map(RIGHT_ACTION_META.map((m) => [m.id, m]));
+        const enabledRows = activeRa
+          .map((id, idx) => {
+            const m = metaMap.get(id)!;
+            return spRow(
+              m.icon,
+              m.color,
+              m.title,
+              m.sub,
+              `<div class="rw-acts">` +
+                `<button type="button" class="sb" data-ra-mv="${id}:-1"${idx === 0 ? " disabled" : ""} title="Lên / Sang trái">▲</button>` +
+                `<button type="button" class="sb" data-ra-mv="${id}:1"${idx === activeRa.length - 1 ? " disabled" : ""} title="Xuống / Sang phải">▼</button>` +
+                `<button type="button" class="tgl on" data-ra-tg="${id}" role="switch" aria-checked="true" aria-label="${esc(m.title)}"><i></i></button>` +
+                `</div>`
+            );
+          })
+          .join("");
+        const disabledRows = hiddenRa
+          .map((m) =>
+            spRow(
+              m.icon,
+              m.color,
+              m.title,
+              m.sub,
+              `<button type="button" class="tgl" data-ra-tg="${m.id}" role="switch" aria-checked="false" aria-label="${esc(m.title)}"><i></i></button>`
+            )
+          )
+          .join("");
+        return (
+          `<section class="sp-card"><h3>Icon chức năng góc phải</h3>` +
+          enabledRows +
+          disabledRows +
+          spRow(
+            "↺",
+            "#2dd4bf",
+            "Thứ tự mặc định",
+            "Thông báo → Quick Settings → Task Manager → Dock Settings",
+            `<button type="button" class="sb" data-ra-rst="1">↺ Đặt lại mặc định</button>`
+          ) +
+          `</section>`
+        );
+      })()
     );
   }
 
@@ -542,7 +597,7 @@ function renderTabBody(): string {
       ) +
       `</section>` +
       `<h3 class="sp-sec">Cập nhật, sao lưu & chẩn đoán</h3><div class="sp-acds">` +
-      `<div class="sp-acd"><span class="sp-ic" style="--c:#2dd4bf">🔄</span><div><b>Cập nhật phần mềm</b><small>v${esc(updateResult?.currentVersion || "2.0.16")} · ${esc(S.githubRepo || "antisky-stack/AntiSky-Dock-Pro-v2")}</small></div>` +
+      `<div class="sp-acd"><span class="sp-ic" style="--c:#2dd4bf">🔄</span><div><b>Cập nhật phần mềm</b><small>v${esc(updateResult?.currentVersion || "2.0.17")} · ${esc(S.githubRepo || "antisky-stack/AntiSky-Dock-Pro-v2")}</small></div>` +
       (updateError ? `<small style="color:#ff8f8f">${esc(updateError)}</small>` : "") +
       (updateResult ? `<small style="color:#8fd8ff">${updateResult.hasUpdate ? "🎉 " : "✅ "}${esc(updateResult.message)}</small>` : "") +
       `<div class="sp-ab"><button class="sb${updateChecking ? "" : " on"}" data-upd-chk="1"${updateChecking ? " disabled" : ""}>${updateChecking ? "⏳ Đang kiểm tra…" : "🔍 Kiểm tra"}</button>` +
@@ -637,7 +692,7 @@ function drawS(resetScroll = false): void {
     `<div class="set-head" id="drag-head">` +
     `<span class="sp-logo"><svg viewBox="0 0 24 24"><path d="M3 15h18v4H3zM7 9h10v3H7z"/></svg></span>` +
     `<strong>Cài đặt antiSky Dock</strong><span class="sp-bdg">PRO</span>` +
-    `<span class="sp-ver">v${esc(updateResult?.currentVersion || "2.0.16")}</span>` +
+    `<span class="sp-ver">v${esc(updateResult?.currentVersion || "2.0.17")}</span>` +
     `<button class="set-x" data-x="1" title="Đóng"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` +
     `</div>` +
     `<div class="set-main">` +
@@ -732,7 +787,7 @@ cd.addEventListener("click", (e) => {
   }
 
   const t = target?.closest<HTMLElement>(
-    "[data-l],[data-th],[data-pos],[data-wm],[data-mon],[data-ah],[data-t],[data-nt],[data-sc],[data-sv],[data-rtb],[data-pin],[data-add-custom-path],[data-apps-rescan],[data-sc-vis],[data-sc-del],[data-add-macro],[data-as],[data-admin],[data-doom],[data-prof],[data-lowend],[data-desk-ico],[data-pick],[data-gem-eye],[data-gem-fetch],[data-gem-mdl],[data-gem-test],[data-gem-save],[data-dw-th],[data-dw-pos],[data-dw-col],[data-dock-col],[data-ln],[data-snip],[data-exp],[data-imp],[data-ed-go],[data-ed-rst],[data-logs],[data-sreset],[data-upd-chk],[data-upd-go],[data-upd-open],[data-css-save],[data-th-exp],[data-th-imp],[data-fld-add],[data-fld-sel],[data-fld-del],[data-mini-w],[data-mini-mv],[data-isl-test]"
+    "[data-l],[data-th],[data-pos],[data-wm],[data-mon],[data-ah],[data-t],[data-nt],[data-sc],[data-sv],[data-rtb],[data-pin],[data-add-custom-path],[data-apps-rescan],[data-sc-vis],[data-sc-del],[data-add-macro],[data-as],[data-admin],[data-doom],[data-prof],[data-lowend],[data-desk-ico],[data-pick],[data-gem-eye],[data-gem-fetch],[data-gem-mdl],[data-gem-test],[data-gem-save],[data-dw-th],[data-dw-pos],[data-dw-col],[data-dock-col],[data-ln],[data-snip],[data-exp],[data-imp],[data-ed-go],[data-ed-rst],[data-logs],[data-sreset],[data-upd-chk],[data-upd-go],[data-upd-open],[data-css-save],[data-th-exp],[data-th-imp],[data-fld-add],[data-fld-sel],[data-fld-del],[data-mini-w],[data-mini-mv],[data-isl-test],[data-ra-tg],[data-ra-mv],[data-ra-rst]"
   );
   if (!t) return;
 
@@ -750,6 +805,39 @@ cd.addEventListener("click", (e) => {
       drawS();
       void safeEmit("settings:update", { miniWidgets: cur });
     }
+    return;
+  }
+
+  if (t.dataset.raTg) {
+    const id = t.dataset.raTg as RightActionId;
+    const cur = normalizeRightActions(S.rightActions);
+    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+    S.rightActions = next;
+    drawS();
+    void safeEmit("settings:update", { rightActions: next });
+    return;
+  }
+
+  if (t.dataset.raMv) {
+    const [rawId, rawDelta] = t.dataset.raMv.split(":");
+    const id = rawId as RightActionId;
+    const delta = Number(rawDelta);
+    const cur = normalizeRightActions(S.rightActions);
+    const idx = cur.indexOf(id);
+    const targetIdx = idx + delta;
+    if (idx >= 0 && targetIdx >= 0 && targetIdx < cur.length) {
+      [cur[idx], cur[targetIdx]] = [cur[targetIdx], cur[idx]];
+      S.rightActions = cur;
+      drawS();
+      void safeEmit("settings:update", { rightActions: cur });
+    }
+    return;
+  }
+
+  if (t.dataset.raRst) {
+    S.rightActions = [...DEFAULT_RIGHT_ACTIONS];
+    drawS();
+    void safeEmit("settings:update", { rightActions: S.rightActions });
     return;
   }
 

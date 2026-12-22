@@ -336,8 +336,49 @@ export function openTaskManager(): Promise<void> {
   return safeInvoke("open_task_manager");
 }
 
+export interface WinNotificationItem {
+  id: string;
+  app: string;
+  primaryId: string;
+  tag: string;
+  group: string;
+  title: string;
+  body: string;
+  timestampMs: number;
+}
+
 export function openNotificationCenter(): Promise<void> {
   return safeInvoke("open_notification_center");
+}
+
+export function listWindowsNotifications(): Promise<WinNotificationItem[]> {
+  return safeInvoke<WinNotificationItem[]>("list_windows_notifications").then((v) =>
+    Array.isArray(v) ? v : []
+  );
+}
+
+export function dismissWindowsNotification(
+  primaryId: string,
+  tag: string,
+  group: string
+): Promise<boolean> {
+  return safeInvoke<boolean>("dismiss_windows_notification", { primaryId, tag, group }).then(
+    (v) => Boolean(v)
+  );
+}
+
+export function clearAllWindowsNotifications(primaryIds: string[]): Promise<number> {
+  return safeInvoke<number>("clear_all_windows_notifications", { primaryIds }).then((v) =>
+    typeof v === "number" ? v : 0
+  );
+}
+
+export function showNotificationsPopupWindow(
+  anchorX: number,
+  anchorY: number,
+  pos: string
+): Promise<void> {
+  return safeInvoke("show_notifications_popup", { anchorX, anchorY, pos });
 }
 
 export function openTrayOverflow(

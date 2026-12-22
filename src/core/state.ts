@@ -10,6 +10,8 @@ export type ThemeMode =
 export type DockPos = "top" | "bottom" | "left" | "right";
 export type AutoHideMode = "off" | "mini" | "line" | "intellihide";
 export type DockWidthMode = "compact" | "wide" | "full";
+export type RightActionId = "notif" | "qs" | "taskmgr" | "settings";
+export const DEFAULT_RIGHT_ACTIONS: RightActionId[] = ["notif", "qs", "taskmgr", "settings"];
 
 export type WidgetId =
   | "mc"
@@ -109,6 +111,7 @@ export interface DockSettings {
   compactControls: boolean;
   pro2Bar?: boolean;
   pro2UnifiedBar?: boolean;
+  rightActions?: RightActionId[];
   dockBgColor?: string;
   dockOpacity?: number;
   desktopWidget?: boolean;
@@ -450,6 +453,18 @@ export function cloneDefaultVerticalLayout(): VerticalWidgetItem[] {
   return DEFAULT_VERTICAL_LAYOUT.map((item) => ({ ...item }));
 }
 
+export function normalizeRightActions(raw?: unknown): RightActionId[] {
+  if (!Array.isArray(raw)) return [...DEFAULT_RIGHT_ACTIONS];
+  const valid = new Set<RightActionId>(DEFAULT_RIGHT_ACTIONS);
+  const out: RightActionId[] = [];
+  for (const item of raw) {
+    if (typeof item === "string" && valid.has(item as RightActionId) && !out.includes(item as RightActionId)) {
+      out.push(item as RightActionId);
+    }
+  }
+  return out;
+}
+
 export function normalizeVerticalLayout(raw?: VerticalWidgetItem[]): VerticalWidgetItem[] {
   const byId = new Map<WidgetId, VerticalWidgetItem>();
   if (Array.isArray(raw)) {
@@ -520,6 +535,7 @@ export const DEFAULT_SETTINGS: DockSettings = {
   autoHideOnSwitch: false,
   autoCheckUpdate: true,
   compactControls: false,
+  rightActions: [...DEFAULT_RIGHT_ACTIONS],
   centerApps: false,
   miniWidgets: ["clk", "apps", "np"],
   dynamicIsland: false,

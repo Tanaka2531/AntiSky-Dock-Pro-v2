@@ -337,6 +337,21 @@
   2. **Icon Trung tâm Thông báo Windows ở góc phải Dock:** thêm nút chuông (`data-p2="notif"`) ở cuối `#p2-right` trong `src/components/pro2-bar.ts`, nối với `openNotificationCenter` (`src/core/tauri-bridge.ts`) → `open_notification_center` (`src-tauri/src/commands/system.rs`, `src-tauri/src/lib.rs`, `src-tauri/src/win/status.rs`), gửi `Win+N` trên Windows 11 và `Win+A` trên Windows 10.
 - **Bất biến cần giữ:** Giữ phân nhánh `is_windows_11()` (`Win+N` vs `Win+A`) để nút thông báo hoạt động đúng trên cả Windows 10 và Windows 11.
 
+### #30 · Tùy chỉnh thứ tự & bật/tắt icon chức năng góc phải Dock
+- **Files:** `src/core/state.ts`, `src/components/pro2-bar.ts`, `src/windows/dock/main.ts`, `src/windows/settings/main.ts`.
+- **Đã sửa:**
+  1. Thêm `rightActions?: RightActionId[]` (`"notif" | "qs" | "taskmgr" | "settings"`) vào `DockSettings` với thứ tự mặc định `["notif", "qs", "taskmgr", "settings"]` (Thông báo → Quick Settings → Task Manager → Dock Settings) và helper `normalizeRightActions`.
+  2. Chuyển 4 nút chức năng góc phải trong `Pro2Bar` sang render động qua `renderRightActions()` trong `#p2-actions` (`display:contents`), tự ẩn `#p2-actions-sep` nếu tắt hết và reset `lastHitSig` + gọi `scheduleHitRegionsSync()`.
+  3. Thêm mục **Icon chức năng góc phải** trong `Cài đặt → Dock Ngang` (`▲`/`▼` đổi vị trí, công tắc bật/tắt từng icon, nút `↺ Đặt lại mặc định`).
+- **Bất biến cần giữ:** Luôn giữ `display:contents` cho `#p2-actions` và reset `lastHitSig` + resync hit-region mỗi khi danh sách `rightActions` thay đổi để không lệch vùng click trên Win32.
+
+### #31 · Popup Thông báo riêng kiểu Quick Settings
+- **Files:** `src-tauri/Cargo.toml`, `src-tauri/src/win/mod.rs`, `src-tauri/src/win/notifications.rs`, `src-tauri/src/commands/system.rs`, `src-tauri/src/commands/windows.rs`, `src-tauri/src/lib.rs`, `src/core/tauri-bridge.ts`, `src/components/pro2-bar.ts`, `src/windows/contextmenu/main.ts`, `src/styles/popups.css`.
+- **Đã sửa:**
+  1. Thêm `win::notifications::list_windows_notifications(30)` đọc bản sao tạm của `%LOCALAPPDATA%\Microsoft\Windows\Notifications\wpndatabase.db` bằng `winsqlite3.dll` (hỗ trợ cả Win 10 & Win 11), parse `<text>` XML toast thành danh sách `WinNotificationItem`.
+  2. Thêm `show_notifications_popup` & `list_windows_notifications`, đổi nút chuông (`data-p2="notif"`) mở popup `.p2-qs-card` riêng (toggle khi bấm lại) có nút làm mới `↻`, xóa từng thông báo `×` / `Xóa hết` (vừa ẩn trong popup vừa xóa thật trong Action Center của Windows qua `ToastNotificationManager::History()` — `RemoveGroupedTagWithId` / `ClearWithId`) và nút `↗` mở Trung tâm thông báo gốc của Windows khi cần.
+- **Bất biến cần giữ:** Luôn copy `wpndatabase.db` (+ `-wal`/`-shm`) ra thư mục tạm rồi đọc chỉ đọc (`SQLITE_OPEN_READONLY`) để không khóa service thông báo của Windows.
+
 
 
 

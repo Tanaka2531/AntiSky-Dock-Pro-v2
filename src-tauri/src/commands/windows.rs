@@ -897,6 +897,38 @@ pub fn show_start_menu_popup(
 }
 
 #[tauri::command]
+pub fn show_notifications_popup(
+    app: AppHandle,
+    anchor_x: f64,
+    anchor_y: f64,
+    pos: String,
+) -> Result<(), String> {
+    let Some(ctx) = app.get_webview_window("contextmenu") else {
+        return Ok(());
+    };
+    let items = win::notifications::list_windows_notifications(30);
+    let mon_idx = ACTIVE_MONITOR_IDX.load(Ordering::SeqCst);
+    let m = get_monitor_metrics_by_index(&app, mon_idx);
+    let size = clamp_popup_size(m, 356.0, 340.0);
+
+    let _ = ctx.set_size(size);
+    win::vibrancy::apply_rounded_rgn_win10(&ctx, size.width, size.height, (8.0 * m.scale).round() as i32);
+    if let Some(target_pos) =
+        compute_anchored_popup_pos(&app, size, anchor_x, anchor_y, &pos, PopupAlign::Center)
+    {
+        let _ = ctx.set_position(target_pos);
+    }
+
+    let _ = app.emit("ctxmenu:notifications", serde_json::json!({ "items": items }));
+    wake_webview_visibility(&app, &ctx);
+    win::vibrancy::strip_native_caption_buttons(&ctx, false);
+    let _ = ctx.show();
+    bring_popup_above_dock(&app, &ctx, true);
+    let _ = app.emit("popup:visibility", serde_json::json!({ "label": "contextmenu", "open": true }));
+    Ok(())
+}
+
+#[tauri::command]
 pub fn show_quick_settings_popup(
     app: AppHandle,
     online: bool,
